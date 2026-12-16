@@ -99,7 +99,55 @@
         <nav class="flex-1 py-4 overflow-y-auto">
           <ul class="space-y-1 px-3">
           <li v-for="item in navItems" :key="item.path">
+            <!-- 带二级子菜单的一级菜单（工具） -->
+            <template v-if="item.children">
+              <button
+                type="button"
+                class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors relative"
+                :class="isGroupActive(item)
+                  ? 'bg-white/10 text-white'
+                  : 'text-gray-300 hover:bg-white/10 hover:text-white'"
+                :aria-expanded="isGroupOpen(item.path)"
+                aria-controls="nav-group-tools"
+                @click="toggleGroup(item.path)"
+              >
+                <span class="text-lg">{{ item.icon }}</span>
+                <span class="truncate flex-1 text-left">{{ item.label }}</span>
+                <svg
+                  class="w-3.5 h-3.5 shrink-0 transition-transform duration-200"
+                  :class="isGroupOpen(item.path) ? 'rotate-90' : ''"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <ul
+                v-show="isGroupOpen(item.path)"
+                id="nav-group-tools"
+                class="mt-1 space-y-1 pl-4 ml-3 border-l border-white/10"
+              >
+                <li v-for="child in item.children" :key="child.path">
+                  <router-link
+                    :to="child.path"
+                    class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors relative"
+                    :class="isActive(child.path)
+                      ? 'bg-primary-600 text-white font-medium shadow-sm'
+                      : 'text-gray-400 hover:bg-white/10 hover:text-white'"
+                    :aria-current="isActive(child.path) ? 'page' : undefined"
+                    @click="onNavClick"
+                  >
+                    <span class="text-base leading-none">{{ child.icon }}</span>
+                    <span class="truncate">{{ child.label }}</span>
+                  </router-link>
+                </li>
+              </ul>
+            </template>
+
+            <!-- 普通一级菜单（原有逻辑不变） -->
             <router-link
+              v-else
               :to="item.path"
               class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors relative"
               :class="isActive(item.path)
@@ -191,15 +239,42 @@ const monitorStore = useMonitorStore()
 /** 设备连接状态由 App.vue 通过 provide 注入，保持原有逻辑不变 */
 const deviceConnected = inject('deviceConnected', ref(false))
 
-/** 导航菜单项（与改造前一致 + 新增独立「服务监控」模块入口） */
+/** 导航菜单项（与改造前一致 + 新增独立「服务监控」模块入口；「工具」为可展开二级菜单） */
 const navItems = [
   { path: '/', label: '首页', icon: '🏠' },
   { path: '/chat', label: 'AI 对话', icon: '💬' },
   { path: '/cast', label: '投屏接收', icon: '📺' },
   { path: '/message', label: '消息', icon: '💬', hasBadge: true },
   { path: '/http-tool', label: 'HTTP 调试', icon: '🧪' },
+  {
+    path: '/tools',
+    label: '工具',
+    icon: '🧰',
+    children: [
+      { path: '/tools/json', label: 'JSON 工具', icon: '🧩' },
+      { path: '/tools/timestamp', label: '时间戳转换', icon: '🕒' },
+      { path: '/tools/text', label: '文本处理', icon: '📝' },
+      { path: '/tools/magnet', label: '磁力下载', icon: '🧲' },
+    ],
+  },
   { path: '/monitor', label: '服务监控', icon: '🖥️', monitor: true },
 ]
+
+/** 二级菜单展开状态：默认展开「工具」，进入工具子路由时自动展开 */
+const expandedGroups = ref({ '/tools': true })
+
+function isGroupOpen(path) {
+  return !!expandedGroups.value[path]
+}
+
+function toggleGroup(path) {
+  expandedGroups.value[path] = !expandedGroups.value[path]
+}
+
+/** 一级菜单是否处于激活态（其下任一子菜单被选中） */
+function isGroupActive(item) {
+  return (item.children || []).some((child) => isActive(child.path))
+}
 
 const deviceStatusClass = computed(() =>
   deviceConnected.value ? 'bg-green-400' : 'bg-yellow-400'
@@ -230,6 +305,11 @@ watch(() => route.fullPath, () => {
     ui.closeSidebar()
   }
 })
+
+// 进入「工具」子路由时自动展开其二级菜单
+watch(() => route.path, (path) => {
+  if (path.startsWith('/tools')) expandedGroups.value['/tools'] = true
+}, { immediate: true })
 </script>
 
 <style scoped>

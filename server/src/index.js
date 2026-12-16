@@ -60,6 +60,9 @@ const authWhitelist = [
   '/api/v1/device/register',
   '/api/v1/device/bind-by-code',
   '/api/v1/device/pair-code',
+  // 磁力下载的流媒体 / 文件下载接口：<video>/<audio> 标签与下载链接无法携带自定义认证头，
+  // 仅放行 GET 流接口（任务 UUID 不可枚举）；任务的创建/查询/删除等仍走全局设备认证。
+  '/api/v1/magnet-tool/stream',
   // 注意：/api/v1/device/bind 已从白名单移除，必须经由 deviceAuth 校验调用方身份，
   // 避免任意客户端伪造 X-Device-UUID 头与任意目标设备建立绑定（P0-2）。
 ];
@@ -191,6 +194,13 @@ async function shutdown(signal) {
 
   // 停止临时文件清理
   stopScheduler();
+
+  // 关闭磁力下载模块（停止下载任务、落盘历史）
+  try {
+    await require('./modules/magnet-tool').shutdown();
+  } catch (err) {
+    logger.warn(`[Magnet] 关闭模块失败: ${err.message}`);
+  }
 
   // 关闭 WebSocket Server
   await new Promise((resolve) => {

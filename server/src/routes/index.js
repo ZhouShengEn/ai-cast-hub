@@ -22,6 +22,8 @@ const statsRoutes = require('./stats');
 const monitorModule = require('../modules/server-monitor');
 // 独立 HTTP 接口调试工具模块（接口列表/请求记录存服务端，全局共享一份）
 const httpToolModule = require('../modules/http-tool');
+// 独立磁力链接下载工具模块（WebTorrent 服务端下载、边下边播、历史持久化）
+const magnetToolModule = require('../modules/magnet-tool');
 
 const router = Router();
 
@@ -105,5 +107,8 @@ router.use('/server-monitor', monitorModule.router);
 
 // ---- HTTP 接口调试工具（独立路由，复用全局设备认证） ----
 router.use('/http-tool', httpToolModule.router);
+
+// ---- 磁力链接下载工具（/stream/** 流媒体接口在 index.js 白名单放行） ----
+router.use('/magnet-tool', magnetToolModule.router);
 
 module.exports = router;
