@@ -28,6 +28,7 @@
   "overrides": {
     "webtorrent": {
       "uint8-util": "2.2.5"
-    }
+    },
+    "fs-native-extensions": "1.5.5"
   }
 }
