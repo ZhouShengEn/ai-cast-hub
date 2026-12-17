@@ -16,9 +16,22 @@ const deviceRegisterSchema = z.object({
 
 // ---- 对话发送 ----
 const chatSendSchema = z.object({
-  conversationId: z.string().optional(),
+  // 兼容前端可能传数字 id，统一规整为字符串
+  conversationId: z.union([z.string(), z.number().int().positive()])
+    .transform((v) => String(v))
+    .optional(),
   content: z.string().min(1, '消息内容不能为空').max(10000, '消息内容最多10000个字符'),
   model: z.string().min(1, '模型标识不能为空'),
+  // 对话级参数（可选，向下兼容旧客户端）
+  temperature: z.number().min(0).max(2).optional(),
+  contextWindow: z.number().int().min(1000).max(10000000).optional(),
+  maxTokens: z.number().int().min(1).max(32768).optional(),
+});
+
+const chatConfigSchema = z.object({
+  model: z.string().min(1).optional(),
+  contextWindow: z.number().int().min(1000).max(10000000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
 });
 
 // ---- API Key ----
@@ -41,6 +54,7 @@ const fileTransferInitSchema = z.object({
 module.exports = {
   deviceRegisterSchema,
   chatSendSchema,
+  chatConfigSchema,
   apiKeySchema,
   fileTransferInitSchema,
 };

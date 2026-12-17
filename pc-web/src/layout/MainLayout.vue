@@ -108,7 +108,7 @@
                   ? 'bg-white/10 text-white'
                   : 'text-gray-300 hover:bg-white/10 hover:text-white'"
                 :aria-expanded="isGroupOpen(item.path)"
-                aria-controls="nav-group-tools"
+                :aria-controls="navGroupId(item.path)"
                 @click="toggleGroup(item.path)"
               >
                 <span class="text-lg">{{ item.icon }}</span>
@@ -125,7 +125,7 @@
               </button>
               <ul
                 v-show="isGroupOpen(item.path)"
-                id="nav-group-tools"
+                :id="navGroupId(item.path)"
                 class="mt-1 space-y-1 pl-4 ml-3 border-l border-white/10"
               >
                 <li v-for="child in item.children" :key="child.path">
@@ -202,16 +202,20 @@
       <slot />
     </main>
 
-    <!-- PC 端折叠状态下的展开浮层按钮（侧边栏收起时出现，点击恢复） -->
+    <!-- PC 端折叠状态下的展开浮层按钮（侧边栏收起时出现，支持拖动位置，点击恢复） -->
     <Transition name="fade">
       <button
         v-if="!ui.isMobile && ui.pcSidebarCollapsed"
         type="button"
-        class="fixed top-3 left-3 z-40 w-10 h-10 flex items-center justify-center rounded-lg
+        class="fixed z-40 w-10 h-10 flex items-center justify-center rounded-lg select-none touch-none
                bg-surface-800 text-white shadow-lg hover:bg-surface-700 transition-colors"
+        :class="fabDragging ? 'cursor-grabbing' : 'cursor-grab'"
+        :style="{ left: fabPos.left + 'px', top: fabPos.top + 'px' }"
         :aria-label="'展开侧边栏'"
-        title="展开侧边栏"
-        @click="ui.togglePcSidebar()"
+        title="展开侧边栏（可拖动）"
+        data-sidebar-fab
+        @mousedown="onFabMouseDown"
+        @click="onFabClick"
       >
         <!-- 汉堡图标 -->
         <span class="block w-5 h-4 relative">
@@ -225,7 +229,7 @@
 </template>
 
 <script setup>
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { useMessageStore } from '../stores/message'
@@ -242,9 +246,18 @@ const deviceConnected = inject('deviceConnected', ref(false))
 /** 导航菜单项（与改造前一致 + 新增独立「服务监控」模块入口；「工具」为可展开二级菜单） */
 const navItems = [
   { path: '/', label: '首页', icon: '🏠' },
-  { path: '/chat', label: 'AI 对话', icon: '💬' },
+  { path: '/chat', label: 'AI 对话', icon: '🤖' },
   { path: '/cast', label: '投屏接收', icon: '📺' },
-  { path: '/message', label: '消息', icon: '💬', hasBadge: true },
+  {
+    path: '/message',
+    label: '消息',
+    icon: '💬',
+    children: [
+      { path: '/message', label: 'app 消息', icon: '💬', hasBadge: true },
+      { path: '/message-archive', label: '消息留存', icon: '🗃️' },
+    ],
+  },
+  { path: '/markdown-tool', label: 'Markdown On', icon: '📝' },
   { path: '/http-tool', label: 'HTTP 调试', icon: '🧪' },
   {
     path: '/tools',
@@ -260,8 +273,13 @@ const navItems = [
   { path: '/monitor', label: '服务监控', icon: '🖥️', monitor: true },
 ]
 
-/** 二级菜单展开状态：默认展开「工具」，进入工具子路由时自动展开 */
-const expandedGroups = ref({ '/tools': true })
+/** 二级菜单展开状态：页面初始化默认全部收起，只展示一级菜单，点击一级菜单再展开 */
+const expandedGroups = ref({})
+
+/** 二级菜单容器 id（按一级菜单路径生成，避免多个分组重复 id） */
+function navGroupId(path) {
+  return 'nav-group-' + String(path || '').replace(/^\//, '').replace(/\//g, '-')
+}
 
 function isGroupOpen(path) {
   return !!expandedGroups.value[path]
@@ -286,9 +304,9 @@ const deviceStatusText = computed(() =>
 
 /** 判断当前路由是否激活（沿用原有逻辑） */
 function isActive(path) {
-  if (path === '/') {
-    return route.path === '/'
-  }
+  if (path === '/') return route.path === '/'
+  // 消息的两个子路由互不干扰：/message 不再匹配 /message-archive
+  if (path === '/message') return route.path === '/message'
   return route.path.startsWith(path)
 }
 
@@ -299,17 +317,80 @@ function onNavClick() {
   }
 }
 
-// 路由变化（含返回键、代码跳转）时收起，避免浮层残留
+// 路由变化时不自动收起二级菜单：点击二级菜单跳转后保持该分组持续展开（移动端仅收起浮层）
 watch(() => route.fullPath, () => {
   if (ui.isMobile) {
     ui.closeSidebar()
   }
 })
 
-// 进入「工具」子路由时自动展开其二级菜单
-watch(() => route.path, (path) => {
-  if (path.startsWith('/tools')) expandedGroups.value['/tools'] = true
-}, { immediate: true })
+// ---------- 侧边栏收起状态下悬浮展开按钮支持鼠标拖动 ----------
+const FAB_POS_KEY = 'aicast:sidebar-fab-pos'
+function clampFab(left, top) {
+  const maxLeft = Math.max(4, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 44)
+  const maxTop = Math.max(4, (typeof window !== 'undefined' ? window.innerHeight : 720) - 44)
+  return {
+    left: Math.round(Math.min(maxLeft, Math.max(4, Number(left) || 0))),
+    top: Math.round(Math.min(maxTop, Math.max(4, Number(top) || 0))),
+  }
+}
+function loadFabPos() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAB_POS_KEY) || 'null')
+    if (raw && Number.isFinite(Number(raw.left)) && Number.isFinite(Number(raw.top))) {
+      return clampFab(Number(raw.left), Number(raw.top))
+    }
+  } catch (_) {
+    /* 忽略本地存储异常 */
+  }
+  return { left: 12, top: 12 }
+}
+const fabPos = ref(loadFabPos())
+const fabDragging = ref(false)
+let fabDragState = null
+let fabSuppressClick = false
+
+function onFabMouseDown(event) {
+  if (event.button !== 0) return
+  event.preventDefault()
+  fabDragState = {
+    startX: event.clientX,
+    startY: event.clientY,
+    origLeft: fabPos.value.left,
+    origTop: fabPos.value.top,
+    moved: false,
+  }
+  window.addEventListener('mousemove', onFabMouseMove)
+  window.addEventListener('mouseup', onFabMouseUp)
+}
+function onFabMouseMove(event) {
+  if (!fabDragState) return
+  const dx = event.clientX - fabDragState.startX
+  const dy = event.clientY - fabDragState.startY
+  if (!fabDragState.moved && Math.abs(dx) + Math.abs(dy) < 4) return
+  fabDragState.moved = true
+  fabDragging.value = true
+  fabPos.value = clampFab(fabDragState.origLeft + dx, fabDragState.origTop + dy)
+}
+function onFabMouseUp() {
+  if (fabDragState?.moved) {
+    try { localStorage.setItem(FAB_POS_KEY, JSON.stringify(fabPos.value)) } catch (_) {}
+    fabSuppressClick = true
+    setTimeout(() => { fabSuppressClick = false }, 80)
+  }
+  fabDragState = null
+  fabDragging.value = false
+  window.removeEventListener('mousemove', onFabMouseMove)
+  window.removeEventListener('mouseup', onFabMouseUp)
+}
+function onFabClick() {
+  if (fabSuppressClick) return
+  ui.togglePcSidebar()
+}
+onUnmounted(() => {
+  window.removeEventListener('mousemove', onFabMouseMove)
+  window.removeEventListener('mouseup', onFabMouseUp)
+})
 </script>
 
 <style scoped>

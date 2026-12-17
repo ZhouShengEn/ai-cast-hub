@@ -8,6 +8,7 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class GeminiProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -57,7 +58,7 @@ class GeminiProvider extends ProviderBase {
    * @returns {AsyncGenerator<string>}
    */
   async *chat(messages, options = {}) {
-    const modelName = options.model || 'gemini-1.5-pro';
+    const modelName = options.model || catalog.getDefaultModel('gemini');
     const { systemInstruction, history, lastMessage } = this._convertMessages(messages);
 
     try {
@@ -88,7 +89,7 @@ class GeminiProvider extends ProviderBase {
    * @returns {Promise<string>}
    */
   async chatSync(messages, options = {}) {
-    const modelName = options.model || 'gemini-1.5-pro';
+    const modelName = options.model || catalog.getDefaultModel('gemini');
     const { systemInstruction, history, lastMessage } = this._convertMessages(messages);
 
     try {
@@ -112,7 +113,7 @@ class GeminiProvider extends ProviderBase {
    * @param {string} model
    * @returns {Promise<number>}
    */
-  async countTokens(messages, model = 'gemini-1.5-pro') {
+  async countTokens(messages, model = catalog.getDefaultModel('gemini')) {
     try {
       const { systemInstruction, history, lastMessage } = this._convertMessages(messages);
       const geminiModel = this.genAI.getGenerativeModel({ model });
@@ -138,7 +139,7 @@ class GeminiProvider extends ProviderBase {
    * @returns {Array<string>}
    */
   getModels() {
-    return ['gemini-1.5-pro', 'gemini-1.5-flash'];
+    return catalog.getModelsForProvider('gemini');
   }
 }
 

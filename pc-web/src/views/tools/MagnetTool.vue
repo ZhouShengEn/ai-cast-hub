@@ -140,7 +140,7 @@
                 <span class="font-mono" :title="task.infoHash">特征码 {{ shortHash(task.infoHash) }}</span>
                 <span>创建于 {{ formatTime(task.createdAt) }}</span>
                 <span v-if="task.status === 'downloading'">
-                  速度 {{ formatSpeed(task.downloadSpeed) }} · 节点 {{ task.peers }} 个
+                  速度 {{ formatSpeed(task.downloadSpeed) }} · 节点 {{ task.peers }} 个<template v-if="Number(task.discoveredPeers) > 0">（候选 {{ task.discoveredPeers }} 个）</template>
                 </span>
                 <span v-if="task.finishedAt && (task.status === 'done' || task.status === 'error')">
                   {{ task.status === 'done' ? '完成于' : '失败于' }} {{ formatTime(task.finishedAt) }}
@@ -219,7 +219,9 @@
             >
               {{ task.peers > 0
                 ? '已发现节点，等待开始传输数据，下载进度暂时为 0；请稍候…'
-                : '暂未连接到可用节点，下载进度暂时为 0；请稍候等待连接，或稍后重试。' }}
+                : Number(task.discoveredPeers) > 0
+                  ? `已发现 ${task.discoveredPeers} 个候选节点，正在尝试连接；若长时间无法连接，可能节点已离线或当前网络无法直连。`
+                  : '暂未连接到可用节点，正在通过 Tracker / DHT 持续搜索；若长时间无进度，可能该资源在公共 BT 网络已无做种节点（部分客户端能下载通常因其云端已缓存该资源）。' }}
             </div>
           </div>
           <div v-else-if="task.status === 'metadata'" class="mt-3 flex items-center gap-2 text-xs text-gray-500">
@@ -405,7 +407,8 @@ const toast = (message, type = 'info') => {
 const route = useRoute()
 
 /** 产品指定示例（40 位十六进制特征码） */
-const EXAMPLES = ['magnet:?xt=urn:btih:22AB29DBB126BF403048F78F43C5D61D9C183B0F']
+// 示例使用公开无版权动画短片 Sintel（WebTorrent 官方示例资源，Tracker / DHT 节点活跃）
+const EXAMPLES = ['magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10&dn=Sintel']
 const MAGNET_IN_TEXT_RE = /magnet:\?[^\s"'<>]+/i
 const POLL_INTERVAL_MS = 2000
 
@@ -536,14 +539,10 @@ async function browserDownloadFile(task, file) {
     toast?.('文件尚未下载完成或任务未在下载中，暂时无法下载', 'error')
     return
   }
-  // 下载中但该文件还没有任何数据（进度 0%）：服务端无数据可流出，直接提示，避免探测请求长时间悬挂
-  if (task.status === 'downloading' && Number(file.progress) <= 0) {
-    toast?.(
-      task.peers > 0
-        ? '该文件尚未下载到数据（进度 0%），请稍候片刻再试'
-        : '暂未连接到可用节点，文件还没有数据（进度 0%），暂时无法下载',
-      'error'
-    )
+  // 下载中但该文件还没有任何数据（进度 0%）：已发现节点时允许直接走流式下载（服务端按需拉取分片）；
+  // 完全没有节点时服务端无数据可流出，提前提示避免探测请求长时间悬挂
+  if (task.status === 'downloading' && Number(file.progress) <= 0 && !(Number(task.peers) > 0)) {
+    toast?.('暂未连接到可用节点，文件还没有数据（进度 0%），暂时无法下载；请稍候重试', 'error')
     return
   }
   const url = magnetApi.getMagnetStreamUrl(task.id, file.index, true)

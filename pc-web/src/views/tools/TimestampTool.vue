@@ -1,61 +1,64 @@
 <template>
-  <div class="p-4 md:p-6 w-full space-y-4">
-    <!-- ==================== Unix 时间戳定义 ==================== -->
-    <section class="tool-card tool-card-pad">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-surface-100">
+  <div class="p-3 md:p-4 w-full h-full min-h-0 flex flex-col gap-3 overflow-hidden ts-page">
+    <!-- ==================== 当前时间戳 ==================== -->
+    <section class="tool-card shrink-0">
+      <div class="tool-card-header">
         <div class="flex items-center gap-2">
-          <span class="text-lg">🕒</span>
-          <h2 class="tool-section-title">Unix 时间戳定义</h2>
+          <span class="text-base leading-none">🕒</span>
+          <h2 class="tool-section-title">当前时间戳</h2>
+          <span class="text-[11px] text-gray-400">{{ timezoneLabel }} · 每秒刷新</span>
+          <span v-if="paused" class="text-[11px] text-amber-600">● 已暂停</span>
         </div>
-        <span class="text-xs text-gray-400">每秒刷新一次 · 当前时区：{{ timezoneLabel }}</span>
+        <button
+          type="button"
+          class="tool-btn-sm shrink-0"
+          :class="paused ? '!border-amber-300 !text-amber-700' : ''"
+          @click="togglePause"
+        >{{ paused ? '▶ 继续' : '⏸ 暂停' }}</button>
       </div>
 
-      <div class="mt-4 space-y-4">
-        <!-- 现在的当地时间 -->
-        <div class="flex flex-wrap items-center gap-2.5">
-          <label class="w-44 shrink-0 text-sm text-gray-600" for="ts-now-date">现在的当地时间为:</label>
-          <input
-            id="ts-now-date"
-            :value="currentDateTime"
-            readonly
-            class="tool-input tool-input-mono w-full sm:w-[280px] bg-surface-50 text-surface-900"
-            aria-label="现在的当地时间"
-          />
-          <button type="button" class="tool-btn w-[92px]" :class="paused ? '!border-amber-300 !text-amber-700' : ''" @click="togglePause">
-            {{ paused ? '▶ 继续' : '⏸ 暂停' }}
-          </button>
-          <button type="button" class="tool-btn" @click="copyValue(currentDateTime, '当地时间', 'now-date')">
-            {{ copiedKey === 'now-date' ? '已复制 ✓' : '复制' }}
-          </button>
-          <span v-if="paused" class="text-xs text-amber-600">● 已暂停，时间已冻结</span>
+      <div class="p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <div class="ts-metric">
+          <label class="ts-metric-label" for="ts-now-date">当地时间</label>
+          <div class="flex items-center gap-1.5">
+            <input
+              id="ts-now-date"
+              :value="currentDateTime"
+              readonly
+              class="tool-input tool-input-mono ts-metric-input flex-1 min-w-0"
+              aria-label="现在的当地时间"
+            />
+            <button type="button" class="tool-btn-sm shrink-0" @click="copyValue(currentDateTime, '当地时间', 'now-date')">
+              {{ copiedKey === 'now-date' ? '已复制' : '复制' }}
+            </button>
+          </div>
         </div>
-
-        <!-- 现在的 Unix 时间戳 -->
-        <div class="flex flex-wrap items-center gap-2.5">
-          <label class="w-44 shrink-0 text-sm text-gray-600" for="ts-now-seconds">现在的Unix时间戳:</label>
+        <div class="ts-metric">
+          <label class="ts-metric-label" for="ts-now-seconds">Unix 时间戳 · 秒</label>
           <div class="flex items-center gap-1.5">
             <input
               id="ts-now-seconds"
               :value="currentSeconds"
               readonly
-              class="tool-input tool-input-mono w-[140px] bg-surface-50"
+              class="tool-input tool-input-mono ts-metric-input flex-1 min-w-0"
               aria-label="当前 Unix 时间戳（秒）"
             />
-            <span class="text-sm text-gray-500">秒</span>
-            <button type="button" class="tool-btn-sm" @click="copyValue(String(currentSeconds), '秒级时间戳', 'now-s')">
-              {{ copiedKey === 'now-s' ? '已复制 ✓' : '复制' }}
+            <button type="button" class="tool-btn-sm shrink-0" @click="copyValue(String(currentSeconds), '秒级时间戳', 'now-s')">
+              {{ copiedKey === 'now-s' ? '已复制' : '复制' }}
             </button>
           </div>
+        </div>
+        <div class="ts-metric">
+          <label class="ts-metric-label">Unix 时间戳 · 毫秒</label>
           <div class="flex items-center gap-1.5">
             <input
               :value="currentMillis"
               readonly
-              class="tool-input tool-input-mono w-[176px] bg-surface-50"
+              class="tool-input tool-input-mono ts-metric-input flex-1 min-w-0"
               aria-label="当前 Unix 时间戳（毫秒）"
             />
-            <span class="text-sm text-gray-500">毫秒</span>
-            <button type="button" class="tool-btn-sm" @click="copyValue(String(currentMillis), '毫秒级时间戳', 'now-ms')">
-              {{ copiedKey === 'now-ms' ? '已复制 ✓' : '复制' }}
+            <button type="button" class="tool-btn-sm shrink-0" @click="copyValue(String(currentMillis), '毫秒级时间戳', 'now-ms')">
+              {{ copiedKey === 'now-ms' ? '已复制' : '复制' }}
             </button>
           </div>
         </div>
@@ -63,104 +66,118 @@
     </section>
 
     <!-- ==================== 批量转换 ==================== -->
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-      <!-- Unix 时间戳 → 当地时间 -->
-      <section class="tool-card tool-card-pad flex flex-col">
-        <div class="flex items-center justify-between gap-2 pb-3 border-b border-surface-100">
-          <h2 class="tool-section-title">Unix时间戳 转 当地时间批量转换</h2>
-          <span class="tool-chip">时间戳 → 本地时间</span>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 flex-1 min-h-0">
+      <!-- 时间戳 → 本地时间 -->
+      <section class="tool-card flex flex-col overflow-hidden min-h-0">
+        <div class="tool-card-header shrink-0">
+          <div class="flex items-center gap-2">
+            <h2 class="tool-section-title">时间戳转时间 · 批量</h2>
+            <span class="tool-chip !py-0.5 !text-[10px]">时间戳 → 本地时间</span>
+          </div>
+          <button type="button" class="tool-btn-ghost" @click="fillTimestampExample">填入示例</button>
         </div>
 
-        <div class="mt-4 flex flex-col sm:flex-row sm:items-start gap-2.5">
-          <textarea
-            ref="tsInputRef"
-            v-model="tsInput"
-            rows="1"
-            spellcheck="false"
-            class="tool-input tool-input-mono flex-1 min-w-0 min-h-[56px] resize-none overflow-y-auto"
-            placeholder="输入 Unix 时间戳，如 1797406066790（批量可换行 / 空格 / 逗号分隔）"
-            @input="handleInput($event, 'ts')"
-            @keydown.ctrl.enter="convertTsToDate"
-          ></textarea>
-          <select v-model="tsUnit" class="tool-select shrink-0 sm:w-[118px]" aria-label="时间戳单位">
-            <option value="ms">毫秒(ms)</option>
-            <option value="s">秒(s)</option>
-          </select>
-          <button type="button" class="tool-btn-primary shrink-0 sm:w-[80px]" @click="convertTsToDate">转换</button>
-        </div>
+        <div class="p-3 flex-1 min-h-0 flex flex-col gap-2.5">
+          <div>
+            <div class="ts-field-label">输入原文</div>
+            <div class="grid grid-cols-[1fr_112px_72px] gap-1.5">
+              <textarea
+                ref="tsInputRef"
+                v-model="tsInput"
+                rows="2"
+                spellcheck="false"
+                class="tool-input tool-input-mono ts-editor"
+                placeholder="每行一条时间戳，支持换行 / 空格 / 逗号分隔"
+                @input="handleInput($event, 'ts')"
+                @keydown.ctrl.enter="convertTsToDate"
+              ></textarea>
+              <select v-model="tsUnit" class="tool-select ts-control" aria-label="时间戳单位">
+                <option value="ms">毫秒(ms)</option>
+                <option value="s">秒(s)</option>
+              </select>
+              <button type="button" class="tool-btn-primary ts-control !px-0" @click="convertTsToDate">转换</button>
+            </div>
+          </div>
 
-        <div class="mt-2.5 flex flex-col sm:flex-row sm:items-start gap-2.5">
-          <textarea
-            ref="tsResultRef"
-            :value="tsResult"
-            rows="1"
-            readonly
-            spellcheck="false"
-            class="tool-input tool-input-mono flex-1 min-w-0 min-h-[56px] bg-surface-50 resize-none overflow-y-auto"
-            :class="tsError ? '!border-red-300' : ''"
-            placeholder="转换结果：2026-12-16 15:27:46.790"
-          ></textarea>
-          <button type="button" class="tool-btn shrink-0 sm:w-[80px] sm:h-[40px]" :disabled="!tsResult" @click="copyValue(tsResult, '转换结果', 'ts-result')">
-            {{ copiedKey === 'ts-result' ? '已复制 ✓' : '复制' }}
-          </button>
-        </div>
+          <div class="flex-1 min-h-0 flex flex-col">
+            <div class="ts-field-label">转换结果</div>
+            <div class="grid grid-cols-[1fr_72px] gap-1.5 flex-1 min-h-0">
+              <textarea
+                ref="tsResultRef"
+                :value="tsResult"
+                rows="2"
+                readonly
+                spellcheck="false"
+                class="tool-input tool-input-mono ts-editor h-full"
+                :class="tsError ? '!border-red-300' : 'bg-surface-50'"
+                placeholder="转换结果：2026-12-16 15:27:46.790"
+              ></textarea>
+              <button type="button" class="tool-btn ts-control !px-0" :disabled="!tsResult" @click="copyValue(tsResult, '转换结果', 'ts-result')">
+                {{ copiedKey === 'ts-result' ? '已复制' : '复制' }}
+              </button>
+            </div>
+          </div>
 
-        <div class="mt-2.5 flex items-center justify-between gap-2">
-          <p v-if="tsError" class="text-sm text-red-500">✗ {{ tsError }}</p>
-          <p v-else-if="tsResult" class="text-xs text-green-600">✓ 已转换 {{ tsResultCount }} 条，当前显示本地时间（YYYY-MM-DD HH:mm:ss.SSS）</p>
-          <p v-else class="text-xs text-gray-400">支持批量转换，结果按输入顺序逐行输出；毫秒单位的结果带 3 位毫秒</p>
-          <button type="button" class="tool-btn-ghost shrink-0" @click="fillTimestampExample">填入示例</button>
+          <p class="text-[11px] shrink-0" :class="tsError ? 'text-red-500' : tsResult ? 'text-emerald-600' : 'text-gray-400'">
+            {{ tsError ? `✗ ${tsError}` : tsResult ? `✓ 已转换 ${tsResultCount} 条 · YYYY-MM-DD HH:mm:ss.SSS` : '毫秒单位保留 3 位毫秒，结果按输入顺序逐行输出' }}
+          </p>
         </div>
       </section>
 
-      <!-- 当地时间 → Unix 时间戳 -->
-      <section class="tool-card tool-card-pad flex flex-col">
-        <div class="flex items-center justify-between gap-2 pb-3 border-b border-surface-100">
-          <h2 class="tool-section-title">当地时间 转 Unix时间戳批量转换</h2>
-          <span class="tool-chip">本地时间 → 时间戳</span>
+      <!-- 本地时间 → 时间戳 -->
+      <section class="tool-card flex flex-col overflow-hidden min-h-0">
+        <div class="tool-card-header shrink-0">
+          <div class="flex items-center gap-2">
+            <h2 class="tool-section-title">时间转时间戳 · 批量</h2>
+            <span class="tool-chip !py-0.5 !text-[10px]">本地时间 → 时间戳</span>
+          </div>
+          <button type="button" class="tool-btn-ghost" @click="fillDateExample">填入当前时间</button>
         </div>
 
-        <div class="mt-4 flex flex-col sm:flex-row sm:items-start gap-2.5">
-          <textarea
-            ref="dateInputRef"
-            v-model="dateInput"
-            rows="1"
-            spellcheck="false"
-            class="tool-input tool-input-mono flex-1 min-w-0 min-h-[56px] resize-none overflow-y-auto"
-            placeholder="输入当地时间，如 2026-12-16 15:27:46.790（批量每行一条）"
-            @input="handleInput($event, 'date')"
-            @keydown.ctrl.enter="convertDateToTimestamp"
-          ></textarea>
-          <button type="button" class="tool-btn-primary shrink-0 sm:w-[80px]" @click="convertDateToTimestamp">转换</button>
-        </div>
+        <div class="p-3 flex-1 min-h-0 flex flex-col gap-2.5">
+          <div>
+            <div class="ts-field-label">输入原文</div>
+            <div class="grid grid-cols-[1fr_72px] gap-1.5">
+              <textarea
+                ref="dateInputRef"
+                v-model="dateInput"
+                rows="2"
+                spellcheck="false"
+                class="tool-input tool-input-mono ts-editor"
+                placeholder="每行一条时间，如 2026-12-16 15:27:46.790"
+                @input="handleInput($event, 'date')"
+                @keydown.ctrl.enter="convertDateToTimestamp"
+              ></textarea>
+              <button type="button" class="tool-btn-primary ts-control !px-0" @click="convertDateToTimestamp">转换</button>
+            </div>
+          </div>
 
-        <div class="mt-2.5 flex flex-col sm:flex-row sm:items-start gap-2.5">
-          <textarea
-            ref="dateResultRef"
-            :value="dateResult"
-            rows="1"
-            readonly
-            spellcheck="false"
-            class="tool-input tool-input-mono flex-1 min-w-0 min-h-[56px] bg-surface-50 resize-none overflow-y-auto"
-            :class="dateError ? '!border-red-300' : ''"
-            placeholder="转换结果：1797406066790"
-          ></textarea>
-          <select v-model="dateUnit" class="tool-select shrink-0 sm:w-[118px]" aria-label="输出时间戳单位">
-            <option value="ms">毫秒(ms)</option>
-            <option value="s">秒(s)</option>
-          </select>
-          <button type="button" class="tool-btn shrink-0 sm:w-[80px] sm:h-[40px]" :disabled="!dateResult" @click="copyValue(dateResult, '转换结果', 'date-result')">
-            {{ copiedKey === 'date-result' ? '已复制 ✓' : '复制' }}
-          </button>
-        </div>
+          <div class="flex-1 min-h-0 flex flex-col">
+            <div class="ts-field-label">转换结果</div>
+            <div class="grid grid-cols-[1fr_112px_72px] gap-1.5 flex-1 min-h-0">
+              <textarea
+                ref="dateResultRef"
+                :value="dateResult"
+                rows="2"
+                readonly
+                spellcheck="false"
+                class="tool-input tool-input-mono ts-editor h-full"
+                :class="dateError ? '!border-red-300' : 'bg-surface-50'"
+                placeholder="转换结果：1797406066790"
+              ></textarea>
+              <select v-model="dateUnit" class="tool-select ts-control" aria-label="输出时间戳单位">
+                <option value="ms">毫秒(ms)</option>
+                <option value="s">秒(s)</option>
+              </select>
+              <button type="button" class="tool-btn ts-control !px-0" :disabled="!dateResult" @click="copyValue(dateResult, '转换结果', 'date-result')">
+                {{ copiedKey === 'date-result' ? '已复制' : '复制' }}
+              </button>
+            </div>
+          </div>
 
-        <div class="mt-2.5 flex items-center justify-between gap-2">
-          <p v-if="dateError" class="text-sm text-red-500">✗ {{ dateError }}</p>
-          <p v-else-if="dateResult" class="text-xs text-green-600">✓ 已转换 {{ dateResultCount }} 条，结果为{{ dateUnit === 'ms' ? '毫秒' : '秒' }}级 Unix 时间戳</p>
-          <p v-else class="text-xs text-gray-400">
-            支持格式：YYYY-MM-DD HH:mm:ss.SSS / YYYY-MM-DD HH:mm:ss / YYYY-MM-DD（也支持 / 分隔），按本地时区计算
+          <p class="text-[11px] shrink-0" :class="dateError ? 'text-red-500' : dateResult ? 'text-emerald-600' : 'text-gray-400'">
+            {{ dateError ? `✗ ${dateError}` : dateResult ? `✓ 已转换 ${dateResultCount} 条 · ${dateUnit === 'ms' ? '毫秒' : '秒'}级` : '支持 YYYY-MM-DD HH:mm:ss.SSS / HH:mm:ss / YYYY-MM-DD' }}
           </p>
-          <button type="button" class="tool-btn-ghost shrink-0" @click="fillDateExample">填入当前时间</button>
         </div>
       </section>
     </div>
@@ -347,3 +364,52 @@ onUnmounted(() => {
 </script>
 
 <style scoped src="./tools-ui.css"></style>
+
+<style scoped>
+.ts-page {
+  max-height: 100vh;
+}
+.ts-metric {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.ts-metric-label {
+  display: block;
+  margin-bottom: 5px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.ts-metric-input {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  padding: 2px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  background: #fff;
+}
+.ts-field-label {
+  margin-bottom: 5px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.ts-editor {
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  line-height: 1.6;
+  resize: none;
+}
+.ts-control {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+</style>

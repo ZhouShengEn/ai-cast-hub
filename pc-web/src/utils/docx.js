@@ -1,0 +1,614 @@
+/**
+ * Word (.docx) 导入 / 导出工具（零依赖）
+ *
+ * - 导出：将 Markdown 转成最小可用的 OOXML 包（store 方式 ZIP，无需压缩），
+ *   包含 [Content_Types].xml、_rels/.rels、word/document.xml、word/styles.xml。
+ * - 导入：读取 .docx 的 word/document.xml（支持 store / deflate-raw 解压），
+ *   解析标题、段落、列表、加粗/斜体/删除线/行内代码、表格并转为 Markdown。
+ *
+ * 依赖浏览器 / Node 22 的 Blob、TextEncoder、DecompressionStream 与 DOMParser。
+ */
+
+const XML_NS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const XML_NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+// ---------------- 通用 ----------------
+function xmlEscape(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+function encodeUtf8(text) {
+  return new TextEncoder().encode(String(text ?? ''))
+}
+
+// ---------------- CRC32（ZIP 必需） ----------------
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i++) {
+    let c = i
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    }
+    table[i] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(bytes) {
+  let crc = 0xffffffff
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+// ---------------- ZIP 写入（STORE） ----------------
+function buildZip(files) {
+  const localParts = []
+  const centralParts = []
+  let offset = 0
+  const entries = files.map((f) => ({
+    nameBytes: encodeUtf8(f.name),
+    data: f.data instanceof Uint8Array ? f.data : encodeUtf8(f.data),
+  }))
+  entries.forEach((entry) => {
+    const crc = crc32(entry.data)
+    const localHeader = new Uint8Array(30 + entry.nameBytes.length)
+    const lv = new DataView(localHeader.buffer)
+    lv.setUint32(0, 0x04034b50, true)
+    lv.setUint16(4, 20, true) // version needed
+    lv.setUint16(6, 0x0800, true) // UTF-8 flag
+    lv.setUint16(8, 0, true) // method store
+    lv.setUint16(10, 0, true) // mod time
+    lv.setUint16(12, 0x21, true) // mod date (1980-01-01)
+    lv.setUint32(14, crc, true)
+    lv.setUint32(18, entry.data.length, true)
+    lv.setUint32(22, entry.data.length, true)
+    lv.setUint16(26, entry.nameBytes.length, true)
+    lv.setUint16(28, 0, true)
+    localHeader.set(entry.nameBytes, 30)
+    localParts.push(localHeader, entry.data)
+
+    const central = new Uint8Array(46 + entry.nameBytes.length)
+    const cv = new DataView(central.buffer)
+    cv.setUint32(0, 0x02014b50, true)
+    cv.setUint16(4, 20, true)
+    cv.setUint16(6, 20, true)
+    cv.setUint16(8, 0x0800, true)
+    cv.setUint16(10, 0, true)
+    cv.setUint16(12, 0, true)
+    cv.setUint16(14, 0x21, true)
+    cv.setUint32(16, crc, true)
+    cv.setUint32(20, entry.data.length, true)
+    cv.setUint32(24, entry.data.length, true)
+    cv.setUint16(28, entry.nameBytes.length, true)
+    cv.setUint16(30, 0, true)
+    cv.setUint16(32, 0, true)
+    cv.setUint16(34, 0, true)
+    cv.setUint16(36, 0, true)
+    cv.setUint32(38, 0, true)
+    cv.setUint32(42, offset, true)
+    central.set(entry.nameBytes, 46)
+    centralParts.push(central)
+    offset += localHeader.length + entry.data.length
+  })
+  const centralSize = centralParts.reduce((n, p) => n + p.length, 0)
+  const eocd = new Uint8Array(22)
+  const ev = new DataView(eocd.buffer)
+  ev.setUint32(0, 0x06054b50, true)
+  ev.setUint16(4, 0, true)
+  ev.setUint16(6, 0, true)
+  ev.setUint16(8, entries.length, true)
+  ev.setUint16(10, entries.length, true)
+  ev.setUint32(12, centralSize, true)
+  ev.setUint32(16, offset, true)
+  ev.setUint16(20, 0, true)
+
+  const total = offset + centralSize + eocd.length
+  const out = new Uint8Array(total)
+  let pos = 0
+  for (const part of [...localParts, ...centralParts, eocd]) {
+    out.set(part, pos)
+    pos += part.length
+  }
+  return out
+}
+
+// ---------------- ZIP 读取 ----------------
+async function inflateRawBytes(bytes) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('当前环境不支持解压 docx')
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+  const buffer = await new Response(stream).arrayBuffer()
+  return new Uint8Array(buffer)
+}
+
+async function readZipEntry(arrayBuffer, targetName) {
+  const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  // 从尾部查找 EOCD
+  const min = Math.max(0, bytes.length - 65557)
+  let eocd = -1
+  for (let i = bytes.length - 22; i >= min; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break }
+  }
+  if (eocd < 0) throw new Error('不是有效的 docx（ZIP）文件')
+  const total = view.getUint16(eocd + 10, true)
+  let ptr = view.getUint32(eocd + 16, true)
+  for (let i = 0; i < total; i++) {
+    if (ptr + 46 > bytes.length || view.getUint32(ptr, true) !== 0x02014b50) break
+    const method = view.getUint16(ptr + 10, true)
+    const compSize = view.getUint32(ptr + 20, true)
+    const nameLen = view.getUint16(ptr + 28, true)
+    const extraLen = view.getUint16(ptr + 30, true)
+    const commentLen = view.getUint16(ptr + 32, true)
+    const localOffset = view.getUint32(ptr + 42, true)
+    const name = new TextDecoder().decode(bytes.slice(ptr + 46, ptr + 46 + nameLen))
+    ptr += 46 + nameLen + extraLen + commentLen
+    if (name !== targetName) continue
+    const lNameLen = view.getUint16(localOffset + 26, true)
+    const lExtraLen = view.getUint16(localOffset + 28, true)
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen
+    const raw = bytes.slice(dataStart, dataStart + compSize)
+    if (method === 0) return raw
+    if (method === 8) return inflateRawBytes(raw)
+    throw new Error(`不支持的 docx 压缩方式：${method}`)
+  }
+  return null
+}
+
+// ---------------- XML 解析辅助 ----------------
+function tagLocal(el) {
+  return String(el?.tagName || el?.nodeName || '').split(':').pop().toLowerCase()
+}
+
+function isTag(el, name) {
+  return !!el && el.nodeType === 1 && tagLocal(el) === String(name).toLowerCase()
+}
+
+function childEls(node, name) {
+  const out = []
+  if (!node?.childNodes) return out
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType === 1 && (!name || isTag(child, name))) out.push(child)
+  }
+  return out
+}
+
+function attrVal(el, name) {
+  if (!el) return ''
+  return el.getAttribute(`w:${name}`) || el.getAttribute(name) || ''
+}
+
+function findFirst(node, name) {
+  if (!node) return null
+  for (const child of Array.from(node.childNodes || [])) {
+    if (child.nodeType !== 1) continue
+    if (isTag(child, name)) return child
+    const found = findFirst(child, name)
+    if (found) return found
+  }
+  return null
+}
+
+function parseXml(xml) {
+  const Parser = typeof DOMParser !== 'undefined'
+    ? DOMParser
+    : (typeof window !== 'undefined' ? window.DOMParser : null)
+  if (!Parser) throw new Error('当前环境不支持解析 docx')
+  return new Parser().parseFromString(xml, 'application/xml')
+}
+
+function runTextMarkdown(runEl) {
+  const rPr = childEls(runEl, 'rPr')[0] || null
+  const has = (tag) => {
+    const el = rPr ? childEls(rPr, tag)[0] : null
+    if (!el) return false
+    const val = attrVal(el, 'val')
+    return !(val === '0' || val === 'false')
+  }
+  const bold = has('b')
+  const italic = has('i')
+  const strike = has('strike') || has('dstrike')
+  const rFonts = rPr ? childEls(rPr, 'rFonts')[0] : null
+  const shd = rPr ? childEls(rPr, 'shd')[0] : null
+  const code = (/consolas|menlo/i.test(`${attrVal(rFonts, 'ascii')} ${attrVal(rFonts, 'hAnsi')}`) && /F1F5F9/i.test(attrVal(shd, 'fill')))
+  let text = ''
+  const walk = (node) => {
+    for (const child of Array.from(node.childNodes || [])) {
+      if (child.nodeType !== 1) continue
+      const tag = tagLocal(child)
+      if (tag === 'rpr') continue
+      if (tag === 't') text += child.textContent || ''
+      else if (tag === 'tab') text += '\t'
+      else if (tag === 'br' || tag === 'cr') text += '\n'
+      else if (tag === 'instrtext' || tag === 'deltext') {
+        if (tag === 'deltext') text += child.textContent || ''
+      } else walk(child)
+    }
+  }
+  walk(runEl)
+  if (!text) return ''
+  if (strike) text = `~~${text}~~`
+  if (bold && italic) text = `***${text}***`
+  else if (bold) text = `**${text}**`
+  else if (italic) text = `*${text}*`
+  if (code) text = `\`${text}\``
+  return text
+}
+
+function collectRuns(node, out = []) {
+  for (const child of Array.from(node.childNodes || [])) {
+    if (child.nodeType !== 1) continue
+    if (isTag(child, 'r')) {
+      const md = runTextMarkdown(child)
+      if (md) out.push(md)
+    } else {
+      collectRuns(child, out)
+    }
+  }
+  return out
+}
+
+function paragraphStyle(pEl) {
+  const pPr = childEls(pEl, 'pPr')[0] || null
+  if (!pPr) return ''
+  return attrVal(childEls(pPr, 'pStyle')[0], 'val')
+}
+
+function collectRawText(node, out = []) {
+  for (const child of Array.from(node.childNodes || [])) {
+    if (child.nodeType !== 1) continue
+    const tag = tagLocal(child)
+    if (tag === 'rpr' || tag === 'ppr') continue
+    if (tag === 't') out.push(child.textContent || '')
+    else if (tag === 'tab') out.push('\t')
+    else if (tag === 'br' || tag === 'cr') out.push('\n')
+    else collectRawText(child, out)
+  }
+  return out.join('')
+}
+
+function paragraphToMarkdown(pEl) {
+  const pPr = childEls(pEl, 'pPr')[0] || null
+  let level = 0
+  let isList = false
+  let style = ''
+  if (pPr) {
+    const pStyle = childEls(pPr, 'pStyle')[0]
+    style = attrVal(pStyle, 'val')
+    if (style) {
+      let m = style.match(/^heading\s*([1-6])$/i) || style.match(/^标题\s*([1-6])$/)
+      if (m) level = Number(m[1])
+      else if (/^title$/i.test(style)) level = 1
+    }
+    const outline = childEls(pPr, 'outlineLvl')[0]
+    if (!level && outline) {
+      const lvl = Number(attrVal(outline, 'val'))
+      if (Number.isFinite(lvl) && lvl >= 0 && lvl <= 5) level = lvl + 1
+    }
+    const numPr = childEls(pPr, 'numPr')[0]
+    if (numPr) {
+      const numId = childEls(numPr, 'numId')[0]
+      const idVal = attrVal(numId, 'val')
+      if (!numId || (idVal !== '0' && idVal !== '')) isList = true
+    }
+  }
+  const text = collectRuns(pEl).join('').trim()
+  if (!text) return ''
+  if (level) return `${'#'.repeat(level)} ${text}`
+  if (/^quote$/i.test(style)) return `> ${text}`
+  if (/^listparagraph$/i.test(style) || isList) {
+    if (/^☑\s+/.test(text)) return `- [x] ${text.replace(/^☑\s+/, '')}`
+    if (/^☐\s+/.test(text)) return `- [ ] ${text.replace(/^☐\s+/, '')}`
+    if (/^•\s*/.test(text)) return `- ${text.replace(/^•\s*/, '')}`
+    if (/^\d+\.\s/.test(text)) return text
+    return isList ? `- ${text}` : text
+  }
+  return text
+}
+
+function tableToMarkdown(tblEl) {
+  const rows = childEls(tblEl, 'tr')
+  const matrix = rows.map((tr) => childEls(tr, 'tc').map((tc) => {
+    const cellLines = []
+    const walkParagraphs = (node) => {
+      for (const child of Array.from(node.childNodes || [])) {
+        if (child.nodeType !== 1) continue
+        if (isTag(child, 'p')) {
+          const txt = collectRuns(child).join('').trim()
+          if (txt) cellLines.push(txt)
+        } else if (!isTag(child, 'tcPr')) {
+          walkParagraphs(child)
+        }
+      }
+    }
+    walkParagraphs(tc)
+    return cellLines.join(' ').replace(/\|/g, '\\|')
+  }))
+  const nonEmpty = matrix.filter((r) => r.some((c) => c !== ''))
+  if (!nonEmpty.length) return ''
+  const width = Math.max(...nonEmpty.map((r) => r.length))
+  const norm = nonEmpty.map((r) => Array.from({ length: width }, (_, i) => r[i] || ''))
+  const head = norm[0]
+  const body = norm.slice(1)
+  const lines = [
+    `| ${head.join(' | ')} |`,
+    `| ${head.map(() => '---').join(' | ')} |`,
+    ...body.map((r) => `| ${r.join(' | ')} |`),
+  ]
+  return lines.join('\n')
+}
+
+/** 将 word/document.xml 字符串转换为 Markdown */
+export function docxXmlToMarkdown(xml) {
+  const doc = parseXml(xml)
+  const body = findFirst(doc.documentElement || doc, 'body') || doc.documentElement || doc
+  const blocks = []
+  let codeBuf = []
+  const flushCode = () => {
+    if (!codeBuf.length) return
+    blocks.push('```\n' + codeBuf.join('\n') + '\n```')
+    codeBuf = []
+  }
+  const walk = (node) => {
+    for (const child of childEls(node)) {
+      const name = tagLocal(child)
+      if (name === 'p') {
+        if (/^codeblock$/i.test(paragraphStyle(child))) {
+          codeBuf.push(collectRawText(child).replace(/\n$/, ''))
+          continue
+        }
+        flushCode()
+        const md = paragraphToMarkdown(child)
+        if (md) blocks.push(md)
+      } else if (name === 'tbl') {
+        flushCode()
+        const md = tableToMarkdown(child)
+        if (md) blocks.push(md)
+      } else if (name === 'sdt' || name === 'sdtcontent') {
+        walk(child)
+      } else if (name === 'sectpr') {
+        /* 页面设置忽略 */
+      }
+    }
+  }
+  walk(body)
+  flushCode()
+  return blocks.join('\n\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/** 导入 .docx 文件（ArrayBuffer）并转为 Markdown 文本 */
+export async function docxToMarkdown(arrayBuffer) {
+  const xmlBytes = await readZipEntry(arrayBuffer, 'word/document.xml')
+  if (!xmlBytes) throw new Error('docx 中缺少 word/document.xml')
+  const xml = new TextDecoder('utf-8').decode(xmlBytes)
+  return docxXmlToMarkdown(xml)
+}
+
+// ---------------- Markdown → DOCX ----------------
+function escapeMdInline(text) {
+  return String(text ?? '')
+}
+
+function runsXml(text) {
+  const source = String(text ?? '')
+  if (!source) return ''
+  const re = /(\*\*\*([^*]+)\*\*\*|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|`([^`]+)`|\*([^*\n]+)\*)/g
+  let out = ''
+  let last = 0
+  let m
+  const pushRun = (content, props = {}) => {
+    if (!content) return
+    const rPr = []
+    if (props.bold) rPr.push('<w:b/>')
+    if (props.italic) rPr.push('<w:i/>')
+    if (props.strike) rPr.push('<w:strike/>')
+    if (props.code) rPr.push('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:eastAsia="Consolas"/>', '<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>')
+    const lines = String(content).split('\n')
+    const parts = lines.map((line, idx) => `${idx ? '<w:br/>' : ''}<w:t xml:space="preserve">${xmlEscape(line)}</w:t>`).join('')
+    out += `<w:r>${rPr.length ? `<w:rPr>${rPr.join('')}</w:rPr>` : ''}${parts}</w:r>`
+  }
+  while ((m = re.exec(source))) {
+    if (m.index > last) pushRun(source.slice(last, m.index))
+    if (m[2] !== undefined) pushRun(m[2], { bold: true, italic: true })
+    else if (m[3] !== undefined) pushRun(m[3], { bold: true })
+    else if (m[4] !== undefined) pushRun(m[4], { bold: true })
+    else if (m[5] !== undefined) pushRun(m[5], { strike: true })
+    else if (m[6] !== undefined) pushRun(m[6], { code: true })
+    else if (m[7] !== undefined) pushRun(m[7], { italic: true })
+    last = m.index + m[0].length
+  }
+  if (last < source.length) pushRun(source.slice(last))
+  return out
+}
+
+function paragraphXml(runs, { style = '', align = '', indent = 0, spacingAfter = 120, borderBottom = false, borderLeft = false, shade = '' } = {}) {
+  const pPr = []
+  if (style) pPr.push(`<w:pStyle w:val="${style}"/>`)
+  if (borderBottom) pPr.push('<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="E5E7EB"/></w:pBdr>')
+  if (borderLeft) pPr.push('<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="4F46E5"/></w:pBdr>')
+  if (shade) pPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${shade}"/>`)
+  if (indent) pPr.push(`<w:ind w:left="${indent}"/>`)
+  if (align) pPr.push(`<w:jc w:val="${align}"/>`)
+  if (spacingAfter != null) pPr.push(`<w:spacing w:after="${spacingAfter}"/>`)
+  return `<w:p>${pPr.length ? `<w:pPr>${pPr.join('')}</w:pPr>` : ''}${runs || '<w:r><w:t xml:space="preserve"></w:t></w:r>'}</w:p>`
+}
+
+function tableXml(rows) {
+  if (!rows.length) return ''
+  const width = Math.max(...rows.map((r) => r.length))
+  const cell = (text, header) => {
+    const runs = runsXml(text) || '<w:r><w:t xml:space="preserve"></w:t></w:r>'
+    const headerRuns = header ? `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>` : runs
+    return `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr><w:p>${headerRuns}</w:p></w:tc>`
+  }
+  const rowXml = (row, header) => `<w:tr>${Array.from({ length: width }, (_, i) => cell(row[i] || '', header)).join('')}</w:tr>`
+  const borders = '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/><w:left w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/><w:right w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/></w:tblBorders>'
+  return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>${borders}</w:tblPr>${rows.map((r, i) => rowXml(r, i === 0)).join('')}</w:tbl>`
+}
+
+function splitTableRow(line) {
+  return line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
+}
+
+/** 将 Markdown 转为 word/document.xml 段落 XML */
+export function markdownToDocxBodyXml(title, markdown) {
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const parts = []
+  if (title) {
+    parts.push(paragraphXml(runsXml(title), { style: 'Title', spacingAfter: 240 }))
+  }
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    const trimmed = line.trim()
+    if (!trimmed) { i++; continue }
+
+    const fence = trimmed.match(/^```([\w+-]*)\s*$/)
+    if (fence) {
+      i++
+      const codeLines = []
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i])
+        i++
+      }
+      if (i < lines.length) i++
+      for (const codeLine of codeLines) {
+        const runs = `<w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:eastAsia="Consolas"/><w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/></w:rPr><w:t xml:space="preserve">${xmlEscape(codeLine)}</w:t></w:r>`
+        parts.push(paragraphXml(runs, { style: 'CodeBlock', shade: 'F8FAFC', spacingAfter: 0 }))
+      }
+      continue
+    }
+
+    const heading = trimmed.match(/^(#{1,6})\s+(.+)$/)
+    if (heading) {
+      const level = heading[1].length
+      parts.push(paragraphXml(runsXml(heading[2]), { style: `Heading${level}` }))
+      i++
+      continue
+    }
+
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      parts.push(paragraphXml('', { borderBottom: true }))
+      i++
+      continue
+    }
+
+    if (trimmed.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]*-[\s|:-]*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+      const rows = [splitTableRow(trimmed)]
+      i += 2
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        rows.push(splitTableRow(lines[i]))
+        i++
+      }
+      parts.push(tableXml(rows))
+      parts.push(paragraphXml('', { spacingAfter: 60 }))
+      continue
+    }
+
+    if (/^>\s?/.test(trimmed)) {
+      const buf = []
+      while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        buf.push(lines[i].trim().replace(/^>\s?/, ''))
+        i++
+      }
+      parts.push(paragraphXml(runsXml(buf.join('\n')), { style: 'Quote', borderLeft: true, indent: 360, shade: 'F8FAFC' }))
+      continue
+    }
+
+    const task = trimmed.match(/^[-*+]\s+\[([ xX])\]\s+(.*)$/)
+    if (task) {
+      const checked = task[1].toLowerCase() === 'x'
+      parts.push(paragraphXml(runsXml(`${checked ? '☑' : '☐'} ${task[2]}`), { style: 'ListParagraph', indent: 360 }))
+      i++
+      continue
+    }
+
+    const unordered = trimmed.match(/^[-*+]\s+(.*)$/)
+    if (unordered) {
+      parts.push(paragraphXml(runsXml(`• ${unordered[1]}`), { style: 'ListParagraph', indent: 360 }))
+      i++
+      continue
+    }
+
+    const ordered = trimmed.match(/^(\d+)\.\s+(.*)$/)
+    if (ordered) {
+      parts.push(paragraphXml(runsXml(`${ordered[1]}. ${ordered[2]}`), { style: 'ListParagraph', indent: 360 }))
+      i++
+      continue
+    }
+
+    // 普通段落：连续非块级行合并为一段（换行用 <w:br/>）
+    const para = [trimmed]
+    i++
+    while (i < lines.length) {
+      const next = lines[i].trim()
+      if (!next) break
+      if (/^(#{1,6}\s|>|```|[-*+]\s|\d+\.\s)/.test(next)) break
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(next)) break
+      para.push(next)
+      i++
+    }
+    parts.push(paragraphXml(runsXml(para.join('\n'))))
+  }
+  if (!parts.length) parts.push(paragraphXml(''))
+  return parts.join('')
+}
+
+const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="${XML_NS_W}">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/><w:sz w:val="22"/></w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/></w:rPr></w:style>
+  ${[1, 2, 3, 4, 5, 6].map((n) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="${n === 1 ? 240 : 160}" w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="${Math.max(24, 40 - (n - 1) * 4)}"/></w:rPr></w:style>`).join('\n  ')}
+  <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="360"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="475569"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:eastAsia="Consolas"/><w:sz w:val="19"/></w:rPr></w:style>
+</w:styles>`
+
+/** 导出 docx 二进制内容（Uint8Array） */
+export function buildDocxBytes({ title = '', markdown = '' } = {}) {
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${XML_NS_W}" xmlns:r="${XML_NS_R}">
+  <w:body>${markdownToDocxBodyXml(title, markdown)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
+</w:document>`
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`
+  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`
+  const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`
+  return buildZip([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: rootRels },
+    { name: 'word/document.xml', data: documentXml },
+    { name: 'word/_rels/document.xml.rels', data: docRels },
+    { name: 'word/styles.xml', data: STYLES_XML },
+  ])
+}
+
+/** 导出 docx Blob（浏览器下载用） */
+export function buildDocxBlob(options = {}) {
+  const bytes = buildDocxBytes(options)
+  return new Blob([bytes], { type: DOCX_MIME })
+}
+
+export { DOCX_MIME }

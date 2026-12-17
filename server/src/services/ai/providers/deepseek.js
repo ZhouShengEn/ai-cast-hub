@@ -8,6 +8,7 @@
 const OpenAI = require('openai');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class DeepSeekProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -26,7 +27,8 @@ class DeepSeekProvider extends ProviderBase {
    * 流式对话
    */
   async *chat(messages, options = {}) {
-    const model = options.model || 'deepseek-chat';
+    // 旧模型 id（如 deepseek-v4.1-flash）映射到官方当前名称，避免 400 invalid_request_error
+    const model = catalog.resolveModelName('deepseek', options.model || catalog.getDefaultModel('deepseek'));
 
     try {
       const stream = await this.client.chat.completions.create({
@@ -37,12 +39,18 @@ class DeepSeekProvider extends ProviderBase {
         temperature: options.temperature !== undefined ? options.temperature : 0.7,
       });
 
+      let chunkCount = 0;
+      let charCount = 0;
       for await (const chunk of stream) {
-        const content = chunk.choices?.[0]?.delta?.content;
+        chunkCount += 1;
+        const delta = chunk.choices?.[0]?.delta || {};
+        const content = delta.content;
         if (content) {
+          charCount += String(content).length;
           yield content;
         }
       }
+      logger.debug(`[DeepSeek] 流式结束 model=${model} chunks=${chunkCount} chars=${charCount}`);
     } catch (err) {
       logger.error(`[DeepSeek] 流式调用失败: ${err.message}`);
       throw err;
@@ -53,7 +61,7 @@ class DeepSeekProvider extends ProviderBase {
    * 非流式对话
    */
   async chatSync(messages, options = {}) {
-    const model = options.model || 'deepseek-chat';
+    const model = catalog.resolveModelName('deepseek', options.model || catalog.getDefaultModel('deepseek'));
 
     try {
       const response = await this.client.chat.completions.create({
@@ -71,7 +79,7 @@ class DeepSeekProvider extends ProviderBase {
   }
 
   getModels() {
-    return ['deepseek-chat', 'deepseek-coder'];
+    return catalog.getModelsForProvider('deepseek');
   }
 }
 

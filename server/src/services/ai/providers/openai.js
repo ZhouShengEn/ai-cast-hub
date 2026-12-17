@@ -8,6 +8,7 @@
 const OpenAI = require('openai');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class OpenaiProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -25,7 +26,7 @@ class OpenaiProvider extends ProviderBase {
    * @returns {AsyncGenerator<string>}
    */
   async *chat(messages, options = {}) {
-    const model = options.model || 'gpt-4o';
+    const model = options.model || catalog.getDefaultModel('openai');
 
     try {
       const stream = await this.client.chat.completions.create({
@@ -55,7 +56,7 @@ class OpenaiProvider extends ProviderBase {
    * @returns {Promise<string>}
    */
   async chatSync(messages, options = {}) {
-    const model = options.model || 'gpt-4o';
+    const model = options.model || catalog.getDefaultModel('openai');
 
     try {
       const response = await this.client.chat.completions.create({
@@ -93,7 +94,7 @@ class OpenaiProvider extends ProviderBase {
    * @returns {Array<string>}
    */
   getModels() {
-    return ['gpt-4o', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+    return catalog.getModelsForProvider('openai');
   }
 }
 

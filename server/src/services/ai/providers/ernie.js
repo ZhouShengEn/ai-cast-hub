@@ -11,6 +11,7 @@
 const OpenAI = require('openai');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class ErnieProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -103,7 +104,7 @@ class ErnieProvider extends ProviderBase {
    * 流式对话
    */
   async *chat(messages, options = {}) {
-    const model = options.model || 'ernie-4.0-8k';
+    const model = options.model || catalog.getDefaultModel('ernie');
 
     try {
       await this._ensureToken();
@@ -132,7 +133,7 @@ class ErnieProvider extends ProviderBase {
    * 非流式对话
    */
   async chatSync(messages, options = {}) {
-    const model = options.model || 'ernie-4.0-8k';
+    const model = options.model || catalog.getDefaultModel('ernie');
 
     try {
       await this._ensureToken();
@@ -152,7 +153,7 @@ class ErnieProvider extends ProviderBase {
   }
 
   getModels() {
-    return ['ernie-4.0-8k', 'ernie-3.5-8k', 'ernie-speed-8k', 'ernie-lite-8k'];
+    return catalog.getModelsForProvider('ernie');
   }
 }
 

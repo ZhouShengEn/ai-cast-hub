@@ -5,7 +5,6 @@
  */
 
 const TokenUsageModel = require('../../models/TokenUsage');
-const logger = require('../../utils/logger');
 
 /**
  * 记录一次 Token 用量
@@ -14,10 +13,11 @@ const logger = require('../../utils/logger');
  * @param {string} provider - 提供商
  * @param {number} inputTokens - 输入 token 数
  * @param {number} outputTokens - 输出 token 数
+ * @param {object} [extra] - { conversationId, cost }
  * @returns {Promise<object>} 记录结果
  */
-async function recordUsage(deviceId, modelName, provider, inputTokens, outputTokens) {
-  return TokenUsageModel.record(deviceId, modelName, provider, inputTokens, outputTokens);
+async function recordUsage(deviceId, modelName, provider, inputTokens, outputTokens, extra = {}) {
+  return TokenUsageModel.record(deviceId, modelName, provider, inputTokens, outputTokens, extra);
 }
 
 /**
@@ -29,6 +29,21 @@ async function recordUsage(deviceId, modelName, provider, inputTokens, outputTok
  */
 async function getStats(deviceId, startDate, endDate) {
   return TokenUsageModel.aggregateByModel(deviceId, startDate, endDate);
+}
+
+/** 按会话聚合（当前设备） */
+async function getConversationStats(deviceId, startDate, endDate) {
+  return TokenUsageModel.aggregateByConversation(deviceId, startDate, endDate);
+}
+
+/** 当前设备汇总 */
+async function getDeviceSummary(deviceId, startDate, endDate) {
+  return TokenUsageModel.summary(deviceId, startDate, endDate);
+}
+
+/** 全局汇总（全部设备） */
+async function getGlobalSummary(startDate, endDate) {
+  return TokenUsageModel.summary(null, startDate, endDate);
 }
 
 /**
@@ -52,4 +67,12 @@ async function getUsageRecords(deviceId, startDate, endDate) {
   return TokenUsageModel.queryByDevice(deviceId, startDate, endDate);
 }
 
-module.exports = { recordUsage, getStats, getTotalStats, getUsageRecords };
+module.exports = {
+  recordUsage,
+  getStats,
+  getConversationStats,
+  getDeviceSummary,
+  getGlobalSummary,
+  getTotalStats,
+  getUsageRecords,
+};

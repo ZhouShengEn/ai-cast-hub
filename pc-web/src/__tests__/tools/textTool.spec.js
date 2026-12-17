@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   addAffix,
   cleanAll,
+  convertCase,
   normalizeSeparator,
+  regexFilter,
   removeLiteral,
   removeEscapes,
   removeNewlines,
@@ -113,5 +115,75 @@ describe('removeLiteral 去除指定文字/字符', () => {
 
   it('空目标返回错误', () => {
     expect(removeLiteral('abc', '')).toHaveProperty('error', '请先填写要去除的文字或字符')
+  })
+})
+
+describe('英文字符大小写转换', () => {
+  it('全部大写 / 全部小写', () => {
+    expect(convertCase('Hello World', 'upper').text).toBe('HELLO WORLD')
+    const lower = convertCase('Hello World', 'lower')
+    expect(lower.text).toBe('hello world')
+    expect(lower.label).toContain('小写')
+  })
+
+  it('首字母大写（Title Case）', () => {
+    expect(convertCase('hello WORLD', 'title').text).toBe('Hello World')
+  })
+
+  it('句首大写（Sentence case）', () => {
+    expect(convertCase('hello. world\nagain', 'sentence').text).toBe('Hello. World\nAgain')
+  })
+
+  it('大小写互换', () => {
+    expect(convertCase('Hello World', 'toggle').text).toBe('hELLO wORLD')
+  })
+
+  it('改变字符数统计正确，未变化时为 0', () => {
+    expect(convertCase('HELLO', 'upper').changed).toBe(0)
+    expect(convertCase('hello', 'upper').changed).toBe(5)
+  })
+
+  it('中文原样保留', () => {
+    expect(convertCase('中文 ABC', 'lower').text).toBe('中文 abc')
+  })
+})
+
+describe('正则匹配筛选', () => {
+  it('保留匹配行', () => {
+    const res = regexFilter('apple\nbanana\napricot', '^a', { mode: 'keep' })
+    expect(res.text).toBe('apple\napricot')
+    expect(res.count).toBe(2)
+    expect(res.total).toBe(3)
+  })
+
+  it('删除匹配行', () => {
+    const res = regexFilter('apple\nbanana\napricot', '^a', { mode: 'remove' })
+    expect(res.text).toBe('banana')
+    expect(res.count).toBe(2)
+  })
+
+  it('提取匹配内容（每项一行）', () => {
+    const res = regexFilter('a1 b22 c333', '\\d+', { mode: 'extract' })
+    expect(res.text).toBe('1\n22\n333')
+    expect(res.count).toBe(3)
+  })
+
+  it('支持 /pattern/flags 写法与忽略大小写', () => {
+    const res = regexFilter('HELLO hello', '/hello/i', { mode: 'extract' })
+    expect(res.text).toBe('HELLO\nhello')
+    expect(res.count).toBe(2)
+  })
+
+  it('flags 去重，避免重复 g 报错', () => {
+    const res = regexFilter('aaa', 'a', { flags: 'gg', mode: 'extract' })
+    expect(res.count).toBe(3)
+  })
+
+  it('空正则返回错误', () => {
+    expect(regexFilter('abc', '')).toHaveProperty('error', '请先填写正则表达式')
+  })
+
+  it('非法正则返回错误', () => {
+    expect(regexFilter('abc', '[')).toHaveProperty('error')
   })
 })

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildForcedFoldInfo,
   buildJsonTree,
   collectContainerPaths,
+  detectEscapedJson,
   diffInputs,
   escapeJsonText,
   forceFormatJsonText,
@@ -212,5 +214,77 @@ describe('forceFormatJsonText 缺失值修正', () => {
     expect(res.ok).toBe(true)
     expect(res.text).toBe('{\n  "a": 1,\n  "b": null\n}')
     expect(JSON.parse(res.text)).toEqual({ a: 1, b: null })
+  })
+})
+
+describe('detectEscapedJson 自动识别转义 JSON', () => {
+  it('识别合法 JSON 字符串字面量包裹的 JSON', () => {
+    const res = detectEscapedJson('"{\\"a\\":1,\\"b\\":[1,2]}"')
+    expect(res.ok).toBe(true)
+    expect(res.value).toEqual({ a: 1, b: [1, 2] })
+    expect(res.formatted).toBe('{\n  "a": 1,\n  "b": [\n    1,\n    2\n  ]\n}')
+    expect(res.levels).toBeGreaterThanOrEqual(1)
+  })
+
+  it('识别裸露的转义 JSON 文本', () => {
+    const res = detectEscapedJson('{\\"a\\":1}')
+    expect(res.ok).toBe(true)
+    expect(res.value).toEqual({ a: 1 })
+    expect(res.formatted).toBe('{\n  "a": 1\n}')
+  })
+
+  it('支持多层嵌套转义', () => {
+    const inner = '{"a":1}'
+    const twice = JSON.stringify(JSON.stringify(inner))
+    const res = detectEscapedJson(twice)
+    expect(res.ok).toBe(true)
+    expect(res.value).toEqual({ a: 1 })
+    expect(res.levels).toBeGreaterThanOrEqual(2)
+  })
+
+  it('普通合法 JSON（非字符串字面量）不触发识别', () => {
+    expect(detectEscapedJson('{"a":1}').ok).toBe(false)
+  })
+
+  it('空内容与非法内容返回 ok:false', () => {
+    expect(detectEscapedJson('').ok).toBe(false)
+    expect(detectEscapedJson('   ').ok).toBe(false)
+    expect(detectEscapedJson('\"not a json\"').ok).toBe(false)
+  })
+})
+
+describe('buildForcedFoldInfo 强制格式化折叠信息', () => {
+  const line = (indent, text) => ({ indent, tokens: [{ text }] })
+
+  it('识别可折叠的对象块与内层块', () => {
+    const lines = [
+      line(0, '{'),
+      line(1, '"a": {'),
+      line(2, '"b": 1'),
+      line(1, '}'),
+      line(0, '}'),
+    ]
+    const info = buildForcedFoldInfo(lines)
+    expect(info[0]).toEqual({ foldable: true, closeIndex: 4, closeChar: '}', innerCount: 3 })
+    expect(info[1]).toEqual({ foldable: true, closeIndex: 3, closeChar: '}', innerCount: 1 })
+    expect(info[2].foldable).toBe(false)
+  })
+
+  it('识别可折叠的数组块', () => {
+    const lines = [line(0, '['), line(1, '1'), line(1, '2'), line(0, ']')]
+    const info = buildForcedFoldInfo(lines)
+    expect(info[0]).toEqual({ foldable: true, closeIndex: 3, closeChar: ']', innerCount: 2 })
+  })
+
+  it('非容器行与未闭合容器不可折叠', () => {
+    const lines = [line(0, '{'), line(1, '"a": 1')]
+    const info = buildForcedFoldInfo(lines)
+    expect(info[0].foldable).toBe(false)
+    expect(info[1].foldable).toBe(false)
+  })
+
+  it('空输入返回空数组', () => {
+    expect(buildForcedFoldInfo([])).toEqual([])
+    expect(buildForcedFoldInfo(null)).toEqual([])
   })
 })

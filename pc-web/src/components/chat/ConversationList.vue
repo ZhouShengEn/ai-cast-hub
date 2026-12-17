@@ -1,13 +1,28 @@
 <template>
-  <aside class="w-[280px] bg-white border-r border-gray-200 flex flex-col shrink-0 h-full">
-    <!-- 顶部新建按钮 -->
-    <div class="p-3 border-b border-gray-100">
+  <aside
+    class="relative bg-white border-r border-gray-200 flex flex-col shrink-0 h-full"
+    :style="{ width: width + 'px' }"
+    :class="resizing ? 'select-none' : ''"
+    data-conv-panel
+    :data-conv-width="width"
+  >
+    <!-- 顶部新建按钮 + 收起对话列表 -->
+    <div class="p-3 border-b border-gray-100 flex items-center gap-2">
       <button
-        class="w-full py-2 px-4 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors text-sm font-medium"
+        class="flex-1 min-w-0 py-2 px-4 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors text-sm font-medium"
+        data-create-conversation
         @click="$emit('create')"
       >
         ✨ 新建对话
       </button>
+      <button
+        type="button"
+        class="shrink-0 w-9 h-9 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-primary-600 transition-colors"
+        title="收起对话列表"
+        aria-label="收起对话列表"
+        data-toggle-conversations
+        @click="$emit('collapse')"
+      >◂</button>
     </div>
 
     <!-- 对话列表 -->
@@ -22,27 +37,71 @@
           v-for="conv in conversations"
           :key="conv.id"
           class="group relative cursor-pointer border-l-2 transition-colors"
-          :class="conv.id === activeId
+          :class="String(conv.id) === String(activeId)
             ? 'bg-primary-50 border-l-primary-600'
             : 'border-l-transparent hover:bg-surface-50'"
-          @click="$emit('select', conv.id)"
+          :data-conversation-item="conv.id"
+          @click="editingId === conv.id ? null : $emit('select', conv.id)"
         >
-          <div class="px-4 py-3 pr-10">
-            <p class="text-sm font-medium text-gray-800 truncate">{{ conv.title || '新对话' }}</p>
-            <p class="text-xs text-gray-400 mt-0.5">{{ formatTime(conv.updatedAt || conv.createdAt) }}</p>
+          <div class="px-4 py-3 pr-14">
+            <!-- 标题：双击或点击 ✎ 进入内联编辑 -->
+            <template v-if="editingId === conv.id">
+              <input
+                ref="renameInput"
+                v-model="draftTitle"
+                maxlength="60"
+                class="w-full px-1.5 py-0.5 text-sm font-medium text-gray-800 border border-primary-400 rounded outline-none bg-white"
+                data-conv-rename-input
+                @click.stop
+                @keydown.enter.prevent="commitRename(conv)"
+                @keydown.esc.prevent="cancelRename"
+                @blur="commitRename(conv)"
+              />
+            </template>
+            <p v-else class="text-sm font-medium text-gray-800 truncate" :title="conv.title || '新对话'" @dblclick.stop="startRename(conv)">
+              {{ conv.title || '新对话' }}
+              <span
+                v-if="conv.isPrimary || conv.is_primary"
+                class="ml-1.5 text-[10px] font-normal px-1.5 py-0.5 rounded-full bg-surface-100 text-gray-500"
+              >主对话</span>
+            </p>
+            <p class="text-xs text-gray-400 mt-0.5">{{ formatTime(conv.updatedAt || conv.createdAt || conv.updated_at || conv.created_at) }}</p>
           </div>
 
-          <!-- 悬停删除按钮 -->
-          <button
-            class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 text-red-500 hover:bg-red-50 transition-all"
-            @click.stop="showDeleteConfirm(conv)"
-            title="删除对话"
+          <!-- 悬停操作：重命名 / 删除 -->
+          <div
+            v-if="editingId !== conv.id"
+            class="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
           >
-            🗑
-          </button>
+            <button
+              type="button"
+              class="w-6 h-6 rounded flex items-center justify-center text-gray-500 hover:bg-primary-50 hover:text-primary-600"
+              title="修改对话标题"
+              :data-rename-conv="conv.id"
+              @click.stop="startRename(conv)"
+            >✎</button>
+            <button
+              v-if="!(conv.isPrimary || conv.is_primary)"
+              type="button"
+              class="w-6 h-6 rounded flex items-center justify-center text-red-500 hover:bg-red-50"
+              title="删除对话"
+              :data-delete-conv="conv.id"
+              @click.stop="showDeleteConfirm(conv)"
+            >🗑</button>
+          </div>
         </li>
       </ul>
     </div>
+
+    <!-- 拖拽改宽手柄 -->
+    <div
+      class="absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary-400/60 transition-colors"
+      :class="resizing ? 'bg-primary-500/70' : ''"
+      title="拖动调整对话列表宽度"
+      data-resize-conv-list
+      @mousedown.stop.prevent="startResize"
+      @dblclick.stop="width = DEFAULT_WIDTH"
+    ></div>
 
     <!-- 删除确认弹窗 -->
     <Teleport to="body">
@@ -65,6 +124,7 @@
             </button>
             <button
               class="px-4 py-2 text-sm rounded-lg bg-red-500 text-white hover:bg-red-600"
+              data-confirm-delete-conv
               @click="confirmDelete"
             >
               删除
@@ -77,7 +137,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { nextTick, onUnmounted, ref } from 'vue'
 
 const props = defineProps({
   /** 对话列表 */
@@ -86,7 +146,59 @@ const props = defineProps({
   activeId: { type: String, default: null },
 })
 
-const emit = defineEmits(['create', 'select', 'delete'])
+const emit = defineEmits(['create', 'select', 'delete', 'rename', 'collapse'])
+
+const DEFAULT_WIDTH = 280
+const width = ref(DEFAULT_WIDTH)
+const resizing = ref(false)
+let startX = 0
+let startWidth = DEFAULT_WIDTH
+
+/** 拖拽调整对话列表宽度 */
+function startResize(event) {
+  resizing.value = true
+  startX = event.clientX
+  startWidth = width.value
+  window.addEventListener('mousemove', onResizeMove)
+  window.addEventListener('mouseup', stopResize)
+}
+function onResizeMove(event) {
+  const next = startWidth + (event.clientX - startX)
+  width.value = Math.round(Math.max(200, Math.min(480, next)))
+}
+function stopResize() {
+  resizing.value = false
+  window.removeEventListener('mousemove', onResizeMove)
+  window.removeEventListener('mouseup', stopResize)
+}
+onUnmounted(stopResize)
+
+/** 朝内联编辑对话标题 */
+const editingId = ref(null)
+const draftTitle = ref('')
+const renameInput = ref(null)
+
+function startRename(conv) {
+  editingId.value = conv.id
+  draftTitle.value = conv.title || ''
+  nextTick(() => {
+    const el = Array.isArray(renameInput.value) ? renameInput.value[0] : renameInput.value
+    el?.focus?.()
+    el?.select?.()
+  })
+}
+function cancelRename() {
+  editingId.value = null
+  draftTitle.value = ''
+}
+function commitRename(conv) {
+  if (String(editingId.value) !== String(conv.id)) return
+  const name = draftTitle.value.replace(/\s+/g, ' ').trim().slice(0, 60)
+  editingId.value = null
+  draftTitle.value = ''
+  if (!name || name === (conv.title || '')) return
+  emit('rename', conv.id, name)
+}
 
 /** 待删除的对话 */
 const deleteTarget = ref(null)

@@ -9,6 +9,7 @@
 const logger = require('../../utils/logger');
 const cryptoService = require('../cryptoService');
 const ApiKeyModel = require('../../models/ApiKey');
+const catalog = require('./modelCatalog');
 
 // Provider 构造器映射
 const providerConstructors = {
@@ -31,6 +32,8 @@ const providerInstances = new Map();
  */
 async function initializeProviders() {
   try {
+    // 历史数据兼容：确保每个厂商有一条生效 Key
+    await ApiKeyModel.ensureActiveFlags();
     // 遍历所有已知 provider，从数据库查询对应的 API Key
     for (const [providerName, Constructor] of Object.entries(providerConstructors)) {
       try {
@@ -93,7 +96,7 @@ function route(providerName) {
  * @returns {AsyncGenerator<string>} token 生成器
  */
 async function* chat(messages, options = {}) {
-  const modelId = options.model || 'openai:gpt-3.5-turbo';
+  const modelId = options.model || 'openai:gpt-6.3';
   const { provider: providerName, modelName } = parseModelId(modelId);
 
   const provider = route(providerName);
@@ -112,7 +115,7 @@ async function* chat(messages, options = {}) {
  * @returns {Promise<string>} 完整响应内容
  */
 async function chatSync(messages, options = {}) {
-  const modelId = options.model || 'openai:gpt-3.5-turbo';
+  const modelId = options.model || 'openai:gpt-6.3';
   const { provider: providerName, modelName } = parseModelId(modelId);
 
   const provider = route(providerName);
@@ -179,30 +182,40 @@ function removeProvider(providerName) {
 }
 
 /**
- * 获取所有可用模型列表（从所有已配置 Provider 聚合）
- * @returns {Array<{provider: string, models: Array<string>}>}
+ * 获取所有可用模型列表（扁平模型数组 + 厂商分组信息）
+ * @returns {{models: Array<{id:string,provider:string,name:string,label:string,configured:boolean}>, providers: Array<{provider:string,label:string,configured:boolean,defaultModel:string}>}}
  */
-/** 各 Provider 的已知模型列表（无需实例化即可获取） */
-const STATIC_MODEL_LISTS = {
-  openai: ['gpt-4o', 'gpt-4-turbo', 'gpt-3.5-turbo'],
-  claude: ['claude-3-5-sonnet-20241022', 'claude-3-opus-20240229'],
-  gemini: ['gemini-1.5-pro', 'gemini-1.5-flash'],
-  qwen: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-plus-latest'],
-  ernie: ['ernie-4.0-8k', 'ernie-3.5-8k', 'ernie-speed-8k', 'ernie-lite-8k'],
-  deepseek: ['deepseek-chat', 'deepseek-coder'],
-  glm: ['glm-4', 'glm-4-flash'],
-};
-
 function getAllModels() {
-  const result = [];
-  for (const [name, models] of Object.entries(STATIC_MODEL_LISTS)) {
-    result.push({
-      provider: name,
-      models,
-      configured: providerInstances.has(name),
+  const models = [];
+  const providers = [];
+  for (const meta of catalog.PROVIDERS) {
+    const configured = providerInstances.has(meta.provider);
+    const list = catalog.PROVIDER_MODELS[meta.provider] || [];
+    for (const model of list) {
+      // 已淘汰模型不进入下拉清单，但保留在目录数据中供版本比对
+      if (model.retired) continue;
+      models.push({
+        id: `${meta.provider}:${model.name}`,
+        provider: meta.provider,
+        name: model.name,
+        label: model.label || model.name,
+        configured,
+        releasedAt: model.releasedAt || '',
+        inputPrice: model.inputPrice,
+        outputPrice: model.outputPrice,
+        contextWindow: model.contextWindow || 128000,
+        latest: model.latest === true,
+      });
+    }
+    providers.push({
+      provider: meta.provider,
+      label: meta.label,
+      homepage: meta.homepage || '',
+      configured,
+      defaultModel: `${meta.provider}:${catalog.getDefaultModel(meta.provider)}`,
     });
   }
-  return result;
+  return { models, providers, version: catalog.CATALOG_VERSION };
 }
 
 module.exports = {
@@ -216,4 +229,5 @@ module.exports = {
   removeProvider,
   getAllModels,
   parseModelId,
+  isKnownProvider: catalog.isKnownProvider,
 };

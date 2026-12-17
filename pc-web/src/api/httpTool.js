@@ -22,6 +22,44 @@ export default {
   async deleteApi(id) {
     return client.delete(`/http-tool/apis/${id}`)
   },
+  async copyApi(id, payload = {}) {
+    return client.post(`/http-tool/apis/${id}/copy`, payload)
+  },
+  async moveApi(id, folderId) {
+    return client.post(`/http-tool/apis/${id}/move`, { folderId })
+  },
+  /** 拖拽排序接口：移动到 folderId，插到 beforeId 之前（可为 null） */
+  async reorderApi(id, folderId, beforeId = null) {
+    return client.post(`/http-tool/apis/${id}/reorder`, { folderId, beforeId })
+  },
+
+  // ---- 目录 ----
+  /** @returns {Promise<{list: Array}>} 扁平目录列表（根目录为虚拟节点，不在此列表） */
+  async listFolders() {
+    return client.get('/http-tool/folders')
+  },
+  async createFolder(payload) {
+    return client.post('/http-tool/folders', payload)
+  },
+  /** 编辑目录：{ name?, parentId? }（根目录禁止编辑） */
+  async updateFolder(id, payload) {
+    return client.put(`/http-tool/folders/${id}`, payload)
+  },
+  async deleteFolder(id) {
+    return client.delete(`/http-tool/folders/${id}`)
+  },
+  /** 拖拽排序目录：移动到 parentId 下，插到 beforeId 之前（均可为 null） */
+  async reorderFolder(id, parentId, beforeId = null) {
+    return client.post(`/http-tool/folders/${id}/reorder`, { parentId, beforeId })
+  },
+
+  // ---- 导入 / 导出 ----
+  async exportAll() {
+    return client.get('/http-tool/export')
+  },
+  async importAll(payload, mode = 'merge') {
+    return client.post(`/http-tool/import?mode=${encodeURIComponent(mode)}`, payload)
+  },
 
   // ---- 请求记录 ----
   /** @returns {Promise<{list: Array}>} 已按时间倒序 */

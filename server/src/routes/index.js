@@ -24,6 +24,12 @@ const monitorModule = require('../modules/server-monitor');
 const httpToolModule = require('../modules/http-tool');
 // 独立磁力链接下载工具模块（WebTorrent 服务端下载、边下边播、历史持久化）
 const magnetToolModule = require('../modules/magnet-tool');
+// 独立 Markdown 在线工具模块（文件列表与正文持久化）
+const markdownToolModule = require('../modules/markdown-tool');
+// 独立消息留存模块（会话/文字/文件持久化，文件浏览器下载）
+const messageArchiveModule = require('../modules/message-archive');
+// AI 对话附件模块（输入区上传文件/图片，单文件上限 50MB）
+const chatAttachmentsRoutes = require('../modules/chat-attachments/routes');
 
 const router = Router();
 
@@ -97,6 +103,7 @@ router.get('/webrtc/config', (req, res) => {
 
 // ---- 子路由挂载 ----
 router.use('/device', deviceRoutes);
+router.use('/chat/attachments', chatAttachmentsRoutes);
 router.use('/chat', chatRoutes);
 router.use('/model', modelRoutes);
 router.use('/file', fileRoutes);
@@ -110,5 +117,11 @@ router.use('/http-tool', httpToolModule.router);
 
 // ---- 磁力链接下载工具（/stream/** 流媒体接口在 index.js 白名单放行） ----
 router.use('/magnet-tool', magnetToolModule.router);
+
+// ---- Markdown 在线工具（文件列表 / 正文持久化） ----
+router.use('/markdown-tool', markdownToolModule.router);
+
+// ---- 消息留存（会话 / 文字 / 文件持久化） ----
+router.use('/message-archive', messageArchiveModule.router);
 
 module.exports = router;

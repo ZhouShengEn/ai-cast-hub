@@ -1185,3 +1185,112 @@ export function forceFormatJsonText(text) {
     fixedCount,
   }
 }
+
+// ============================================================
+// 转义 JSON 自动识别 & 强制格式化折叠辅助
+// ============================================================
+
+/**
+ * 自动识别「转义 JSON 字符串」并去转义
+ *
+ * 支持两类输入：
+ *  1. 合法 JSON 字符串字面量包裹 JSON：`"{\"a\":1}"`（支持多层嵌套转义）
+ *  2. 裸露的转义 JSON 文本：`{\"a\":1}`（本身不是合法 JSON，含反斜杠转义）
+ *
+ * @param {string} text
+ * @returns {{ok:true, value:any, formatted:string, text:string, levels:number}|{ok:false}}
+ */
+export function detectEscapedJson(text) {
+  const source = String(text ?? '')
+  const trimmed = source.trim()
+  if (!trimmed) return { ok: false }
+
+  const tryParse = (s) => {
+    try {
+      return { ok: true, value: JSON.parse(s) }
+    } catch (_) {
+      return { ok: false }
+    }
+  }
+
+  // 路径 1：输入本身是合法 JSON
+  const direct = tryParse(trimmed)
+  if (direct.ok) {
+    if (typeof direct.value !== 'string') return { ok: false }
+    let inner = direct.value
+    let levels = 1
+    let state = tryParse(inner)
+    let guard = 0
+    // 多层嵌套的字符串字面量：继续剥壳直到得到真正的 JSON 值
+    while (state.ok && typeof state.value === 'string' && guard < 3) {
+      inner = state.value
+      levels += 1
+      state = tryParse(inner)
+      guard += 1
+    }
+    if (!state.ok) return { ok: false }
+    // 仅当最终结果是对象 / 数组（或数字 / 布尔 / null）时，才认定为转义 JSON
+    if (state.value !== null && typeof state.value === 'object') {
+      return {
+        ok: true,
+        value: state.value,
+        formatted: JSON.stringify(state.value, null, 2),
+        text: inner,
+        levels,
+      }
+    }
+    return { ok: false }
+  }
+
+  // 路径 2：裸露的转义文本（如 {\"a\":1} 或双重转义）
+  let raw = source.trim()
+  for (let level = 1; level <= 3; level += 1) {
+    const unescaped = unescapeJsonText(raw)
+    if (!unescaped.ok) return { ok: false }
+    raw = unescaped.text.trim()
+    const state = tryParse(raw)
+    if (state.ok) {
+      if (state.value !== null && typeof state.value === 'object') {
+        return {
+          ok: true,
+          value: state.value,
+          formatted: JSON.stringify(state.value, null, 2),
+          text: raw,
+          levels: level,
+        }
+      }
+      return { ok: false }
+    }
+    if (!/\\["\\/bfnrtu]/.test(raw)) return { ok: false }
+  }
+  return { ok: false }
+}
+
+/**
+ * 计算强制格式化结果的可折叠块信息
+ * 以「行首缩进 + 行尾以 { 或 [ 结束」识别容器起始行，向后寻找同缩进的闭合行。
+ *
+ * @param {Array<{indent:number,tokens:Array<{text:string}>}>} lines
+ * @returns {Array<{foldable:boolean, closeIndex:number, closeChar:string, innerCount:number}>}
+ */
+export function buildForcedFoldInfo(lines) {
+  const list = Array.isArray(lines) ? lines : []
+  const texts = list.map((line) => (line.tokens || []).map((t) => t.text).join('').trim())
+  return list.map((line, index) => {
+    const trimmed = texts[index] || ''
+    const opens = trimmed.endsWith('{') || trimmed.endsWith('[')
+    if (!opens) return { foldable: false, closeIndex: -1, closeChar: '', innerCount: 0 }
+    const indent = Number(line.indent) || 0
+    const openChar = trimmed.endsWith('{') ? '{' : '['
+    const closeChar = openChar === '{' ? '}' : ']'
+    for (let j = index + 1; j < list.length; j += 1) {
+      const t = texts[j] || ''
+      if (!t) continue
+      if ((Number(list[j].indent) || 0) <= indent && t.startsWith(closeChar)) {
+        return { foldable: true, closeIndex: j, closeChar, innerCount: j - index - 1 }
+      }
+      if ((Number(list[j].indent) || 0) <= indent) break
+    }
+    return { foldable: false, closeIndex: -1, closeChar: '', innerCount: 0 }
+  })
+}

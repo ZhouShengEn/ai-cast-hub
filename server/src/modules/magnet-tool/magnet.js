@@ -11,15 +11,37 @@
  * 走 TCP 的 HTTPS Tracker 仍可发现节点。
  */
 const DEFAULT_TRACKERS = [
+  // HTTP(S) Tracker：TCP 传输，在屏蔽 UDP 的网络环境中仍可发现节点
   'https://tracker.opentrackr.org:443/announce',
   'http://tracker.opentrackr.org:1337/announce',
   'http://zer0day.ch:1337/announce',
+  'https://1337.abcvg.info:443/announce',
+  'http://1337.abcvg.info:80/announce',
+  'http://t.acg.rip:6699/announce',
+  'http://share.camoe.cn:8080/announce',
+  'https://tracker.kuroy.me:443/announce',
+  'https://tracker.lilithraws.org:443/announce',
+  // UDP Tracker：节点发现主力（BEP 15）
   'udp://tracker.opentrackr.org:1337/announce',
   'udp://open.stealth.si:80/announce',
   'udp://tracker.torrent.eu.org:451/announce',
   'udp://exodus.desync.com:6969/announce',
+  'udp://open.demonii.com:1337/announce',
+  'udp://tracker.dler.org:6969/announce',
+  'udp://tracker1.bt.moack.co.kr:80/announce',
+  'udp://tracker2.dler.org:80/announce',
+  'udp://tracker3.dler.org:2710/announce',
+  'udp://tracker4.dler.org:2710/announce',
+  'udp://tracker.bittor.pw:1337/announce',
+  'udp://tracker.qu.ax:6969/announce',
+  'udp://tracker.theoks.net:6969/announce',
+  'udp://tracker-udp.gbitt.info:80/announce',
   'udp://tracker.openbittorrent.com:6969/announce',
-  'https://tracker.torrent.eu.org:443/announce',
+  // WebSocket Tracker：走 TCP/WSS，可发现支持 WebRTC 的对等节点
+  'wss://tracker.openwebtorrent.com',
+  'wss://tracker.webtorrent.dev',
+  'wss://tracker.files.fm:7073/announce',
+  'wss://tracker.novage.com.ua:443/announce',
 ]
 
 const HEX40_RE = /^[0-9a-fA-F]{40}$/

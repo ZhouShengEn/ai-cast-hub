@@ -103,8 +103,32 @@ function verifyTorrentInfoHash(buf, infoHash) {
   }
 }
 
+/** 单次拉取某个缓存地址的 .torrent（失败/非 200/体积异常返回 null） */
+async function fetchCacheOnce(url, timeoutMs) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), Math.max(300, timeoutMs))
+  if (timer.unref) timer.unref()
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: { 'User-Agent': 'ai-cast-hub-magnet/1.0', Accept: 'application/x-bittorrent,*/*' },
+    })
+    if (!res.ok) return null
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.length < 100 || buf.length > MAX_TORRENT_BYTES) return null
+    return buf
+  } catch (_) {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * 从公共元数据缓存获取 .torrent 字节
+ * 多个缓存地址并行竞争（先返回且校验通过的胜出），任一地址抖动不影响整体耗时；
+ * 单轮均失败时在总超时预算内再重试。
  * @param {string} infoHash 40 位十六进制 infoHash
  * @param {number} [timeoutMs]
  * @returns {Promise<Buffer|null>}
@@ -113,31 +137,19 @@ async function fetchTorrentFromCache(infoHash, timeoutMs = CACHE_TIMEOUT_MS) {
   if (!/^[0-9a-f]{40}$/i.test(String(infoHash || ''))) return null
   const deadline = Date.now() + Math.max(500, timeoutMs)
   const urls = cacheUrls(infoHash)
-  // 交替尝试各个缓存地址，避免某个地址抖动时耗尽全部预算
   for (let attempt = 0; attempt < ATTEMPTS_PER_URL; attempt++) {
-    for (const url of urls) {
-      const remaining = deadline - Date.now()
-      if (remaining <= 500) return null
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), Math.min(ATTEMPT_TIMEOUT_MS, remaining))
-      if (timer.unref) timer.unref()
-      try {
-        const res = await fetch(url, {
-          signal: controller.signal,
-          redirect: 'follow',
-          headers: { 'User-Agent': 'ai-cast-hub-magnet/1.0', Accept: 'application/x-bittorrent,*/*' },
-        })
-        if (!res.ok) continue
-        const buf = Buffer.from(await res.arrayBuffer())
-        if (buf.length < 100 || buf.length > MAX_TORRENT_BYTES) continue
-        if (!verifyTorrentInfoHash(buf, infoHash)) continue
-        return buf
-      } catch (_) {
-        /* 超时/网络抖动：继续尝试下一个地址或重试 */
-      } finally {
-        clearTimeout(timer)
-      }
-    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 500) return null
+    const perAttempt = Math.min(ATTEMPT_TIMEOUT_MS, remaining)
+    const results = await Promise.all(
+      urls.map(async (url) => {
+        const buf = await fetchCacheOnce(url, perAttempt)
+        return buf && verifyTorrentInfoHash(buf, infoHash) ? buf : null
+      })
+    )
+    const hit = results.find(Boolean)
+    if (hit) return hit
+    if (deadline - Date.now() <= 500) return null
   }
   return null
 }

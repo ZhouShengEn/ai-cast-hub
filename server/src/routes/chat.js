@@ -8,7 +8,7 @@
  */
 
 const { Router } = require('express');
-const { chatSendSchema } = require('../utils/validators');
+const { chatSendSchema, chatConfigSchema } = require('../utils/validators');
 const conversationService = require('../services/ai/conversation');
 const ConversationModel = require('../models/Conversation');
 const logger = require('../utils/logger');
@@ -22,7 +22,8 @@ const router = Router();
  */
 router.post('/send', async (req, res, next) => {
   try {
-    const { conversationId, content, model } = chatSendSchema.parse(req.body);
+    const { conversationId, content, model, temperature, contextWindow, maxTokens } = chatSendSchema.parse(req.body);
+    const chatConfig = { temperature, contextWindow, maxTokens };
 
     // 设置 SSE 响应头
     res.setHeader('Content-Type', 'text/event-stream');
@@ -34,11 +35,14 @@ router.post('/send', async (req, res, next) => {
     req.setTimeout(300000);
     res.setTimeout(300000);
 
-    // 客户端中途断开（关页面/超时）时中止后续写入，避免向已关闭 socket 写入与无谓的 LLM 调用
+    // 客户端中途断开（关页面/超时）时中止后续写入，避免向已关闭 socket 写入与无谓的 LLM 调用。
+    // 注意：必须用 res 的 close 事件；req 的 close 在请求体读完后即触发（Node 16+），
+    // 会导致 SSE 刚输出第一帧就被误判为客户端断开。
     let clientClosed = false;
-    req.on('close', () => {
+    res.on('close', () => {
+      if (res.writableEnded) return;
       clientClosed = true;
-      logger.info(`[Chat] 客户端已断开，终止 SSE 流: ${convId || '(新建)'}`);
+      logger.info(`[Chat] 客户端已断开，终止 SSE 流: ${conversationId || '(新建)'}`);
     });
 
     let convId = conversationId;
@@ -66,7 +70,7 @@ router.post('/send', async (req, res, next) => {
     // 流式发送
     let totalOutputTokens = 0;
     try {
-      for await (const event of conversationService.sendMessage(convId, content, model)) {
+      for await (const event of conversationService.sendMessage(convId, content, model, chatConfig)) {
         if (clientClosed) {
           logger.info(`[Chat] SSE 流因客户端断开提前结束`);
           break;
@@ -77,7 +81,12 @@ router.post('/send', async (req, res, next) => {
           totalOutputTokens = event.usage?.outputTokens || 0;
           res.write(`data: ${JSON.stringify({ type: 'done', usage: event.usage })}\n\n`);
         } else if (event.type === 'error') {
-          res.write(`data: ${JSON.stringify({ type: 'error', error: event.error })}\n\n`);
+          res.write(`data: ${JSON.stringify({
+            type: 'error',
+            error: event.error,
+            errorType: event.errorType || 'unknown',
+            detail: event.detail || '',
+          })}\n\n`);
         }
       }
     } catch (streamErr) {
@@ -108,11 +117,15 @@ router.post('/send', async (req, res, next) => {
  */
 router.post('/conversations', async (req, res, next) => {
   try {
-    const { model } = req.body;
+    const { model, config } = req.body;
     if (!model) {
       return res.status(400).json({ code: 400, data: null, message: 'model 不能为空' });
     }
-    const conv = await conversationService.createConversation(req.deviceUuid, model);
+    const conv = await conversationService.createConversation(
+      req.deviceUuid,
+      model,
+      config || {}
+    );
     res.json({ code: 0, data: conv, message: 'ok' });
   } catch (err) {
     next(err);
@@ -151,6 +164,27 @@ router.get('/conversations', async (req, res, next) => {
 });
 
 /**
+ * PUT /api/v1/chat/conversation/:id/config
+ * 更新对话级配置（模型 / 上下文窗口 / 推理强度）
+ */
+router.put('/conversation/:id/config', async (req, res, next) => {
+  try {
+    const convId = parseInt(req.params.id, 10);
+    if (isNaN(convId)) {
+      return res.status(400).json({ code: 400, data: null, message: '对话 ID 格式无效' });
+    }
+    const config = chatConfigSchema.parse(req.body || {});
+    const conv = await conversationService.updateConversationConfig(convId, config);
+    if (!conv) {
+      return res.status(404).json({ code: 404, data: null, message: '对话不存在' });
+    }
+    res.json({ code: 0, data: conv, message: 'ok' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * GET /api/v1/chat/conversation/:id/messages
  * 获取对话消息历史
  */
@@ -178,6 +212,36 @@ router.get('/conversation/:id/messages', async (req, res, next) => {
 });
 
 /**
+ * PUT /api/v1/chat/conversation/:id
+ * 修改对话标题
+ * Body: { title }
+ */
+router.put('/conversation/:id', async (req, res, next) => {
+  try {
+    const convId = parseInt(req.params.id, 10);
+    if (isNaN(convId)) {
+      return res.status(400).json({ code: 400, data: null, message: '对话 ID 格式无效' });
+    }
+    const title = String(req.body?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!title) {
+      return res.status(400).json({ code: 400, data: null, message: '对话标题不能为空' });
+    }
+    const updated = await ConversationModel.updateTitle(convId, title);
+    if (!updated) {
+      return res.status(404).json({ code: 404, data: null, message: '对话不存在' });
+    }
+    const conv = await ConversationModel.findById(convId);
+    res.json({
+      code: 0,
+      data: { ...conv, isPrimary: conv?.is_primary === true },
+      message: '对话标题已更新',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * DELETE /api/v1/chat/conversation/:id
  * 删除对话
  */
@@ -192,13 +256,13 @@ router.delete('/conversation/:id', async (req, res, next) => {
       });
     }
 
-    const deleted = await conversationService.deleteConversation(convId);
+    const result = await conversationService.deleteConversation(convId);
 
-    if (!deleted) {
-      return res.status(404).json({
-        code: 404,
+    if (!result.ok) {
+      return res.status(result.code).json({
+        code: result.code,
         data: null,
-        message: '对话不存在',
+        message: result.message,
       });
     }
 

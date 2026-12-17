@@ -24,9 +24,20 @@ const DATA_ROOT = path.join(__dirname, '..', '..', '..', 'data', 'magnet-tool')
 const DOWNLOAD_ROOT = path.join(DATA_ROOT, 'downloads')
 
 /** 获取种子元数据超时 / 下载长期无进度判定超时（毫秒），可用环境变量覆盖 */
-const METADATA_TIMEOUT_MS = Math.max(3000, Number(process.env.MAGNET_METADATA_TIMEOUT_MS) || 30000)
-const STALL_TIMEOUT_MS = Math.max(10000, Number(process.env.MAGNET_STALL_TIMEOUT_MS) || 180000)
+const METADATA_TIMEOUT_MS = Math.max(3000, Number(process.env.MAGNET_METADATA_TIMEOUT_MS) || 45000)
+const STALL_TIMEOUT_MS = Math.max(10000, Number(process.env.MAGNET_STALL_TIMEOUT_MS) || 300000)
 const TICK_INTERVAL_MS = 1000
+/** 无节点 / 获取元数据阶段定期重新向 Tracker 通告，尽快发现新节点 */
+const REANNOUNCE_INTERVAL_MS = Math.max(5000, Number(process.env.MAGNET_REANNOUNCE_INTERVAL_MS) || 30000)
+
+/** 补充公共 DHT 引导节点（WebTorrent 内置默认之外，提高被墙 / 丢包环境下的节点发现率） */
+const DHT_BOOTSTRAP_NODES = [
+  'router.bittorrent.com:6881',
+  'router.utorrent.com:6881',
+  'dht.transmissionbt.com:6881',
+  'dht.libtorrent.org:25401',
+  'router.bitcomet.com:6881',
+]
 
 const ACTIVE_STATUSES = history.ACTIVE_STATUSES
 
@@ -62,6 +73,16 @@ function savePathFor(id) {
   return path.join(DOWNLOAD_ROOT, id)
 }
 
+/** 检测本机是否可用 uTP（utp-native 原生模块）：不可用时自动回退为仅 TCP */
+let utpSupportPromise = null
+async function detectUtpSupport() {
+  if (utpSupportPromise) return utpSupportPromise
+  utpSupportPromise = import('utp-native')
+    .then(() => true)
+    .catch(() => false)
+  return utpSupportPromise
+}
+
 /** 延迟加载 WebTorrent（ESM 包，Node 20/22 均可通过动态 import 引入） */
 async function getClient() {
   if (!clientPromise) {
@@ -69,9 +90,17 @@ async function getClient() {
       const mod = await import('webtorrent')
       const WebTorrent = mod.default || mod
       fs.mkdirSync(DOWNLOAD_ROOT, { recursive: true })
-      // 关闭 UPnP / NAT-PMP（Windows 下会调用 wmic）与 uTP，保留 DHT + Tracker
-      const client = new WebTorrent({ natUpnp: false, natPmp: false, utp: false })
+      // 关闭 UPnP / NAT-PMP（Windows 下会调用 wmic）；保留 DHT + Tracker
+      // uTP：很多节点（尤其 NAT 后 / 仅 uTP 的节点）只能通过 uTP 连通，检测到原生模块可用时启用
+      const utp = await detectUtpSupport()
+      const client = new WebTorrent({
+        natUpnp: false,
+        natPmp: false,
+        utp,
+        dht: { bootstrap: DHT_BOOTSTRAP_NODES },
+      })
       client.on('error', (err) => logger.error(`[Magnet] WebTorrent client error: ${err.message || err}`))
+      logger.info(`[Magnet] WebTorrent 客户端已初始化（uTP=${utp ? '启用' : '不可用，仅 TCP'}，DHT=${DHT_BOOTSTRAP_NODES.length} 个引导节点）`)
       return client
     })().catch((err) => {
       clientPromise = null
@@ -121,6 +150,7 @@ function serialize(task) {
     downloadSpeed: task.downloadSpeed || 0,
     uploadSpeed: task.uploadSpeed || 0,
     peers: task.peers || 0,
+    discoveredPeers: task.discoveredPeers || 0,
     files: (task.files || []).map((f) => ({
       index: f.index,
       name: f.name,
@@ -189,6 +219,29 @@ function syncLive(task) {
   return changed
 }
 
+/** 记录从 Tracker / DHT / PEX 发现的候选节点（即使最终无法建立连接，也便于失败时给出可读诊断） */
+function trackDiscoveredPeer(task, peer) {
+  const addr =
+    typeof peer === 'string'
+      ? peer
+      : (peer && (peer.addr || peer.remoteAddress || peer.host)) || ''
+  if (!addr) return
+  if (!task.peerAddrSet) task.peerAddrSet = new Set()
+  if (task.peerAddrSet.has(addr)) return
+  task.peerAddrSet.add(addr)
+  task.discoveredPeers = task.peerAddrSet.size
+  task.peersDirty = true
+}
+
+/** 清理当前没有节点候选时的可读原因 */
+function describeNoPeerReason(task) {
+  const discovered = Number(task.discoveredPeers) || 0
+  if (discovered > 0) {
+    return `已发现 ${discovered} 个候选节点但均无法建立连接（节点可能已离线或当前网络无法直连）`
+  }
+  return 'Tracker / DHT 未发现任何可用节点（公共 BT 网络可能已无做种；若其他客户端能下载，通常因其云端已缓存该资源）'
+}
+
 function hasActiveTask() {
   for (const task of tasks.values()) {
     if (ACTIVE_STATUSES.includes(task.status)) return true
@@ -205,6 +258,29 @@ function ensureTicker() {
       activeCount += 1
       if (task.torrent) {
         const changed = syncLive(task)
+        // 获取元数据 / 下载中但无节点：定期重新向 Tracker 通告，提高节点发现率
+        if (
+          task.status === 'metadata' ||
+          (task.status === 'downloading' && (Number(task.peers) || 0) === 0)
+        ) {
+          const now = Date.now()
+          if (now - (task.lastAnnounceAt || 0) >= REANNOUNCE_INTERVAL_MS) {
+            task.lastAnnounceAt = now
+            try {
+              const discovery = task.torrent.discovery
+              const tracker = discovery && discovery.tracker
+              if (tracker && typeof tracker.update === 'function') {
+                tracker.update({ numwant: 100 })
+              }
+              // DHT 启动较慢或首次 bootstrap 失败时，定期重新发起 announce/lookup
+              if (discovery && typeof discovery._dhtAnnounce === 'function') {
+                discovery._dhtAnnounce()
+              }
+            } catch (err) {
+              logger.debug && logger.debug(`[Magnet] 重新通告 Tracker 失败 ${task.id}: ${err.message}`)
+            }
+          }
+        }
         // 下载中：长期没有任何进度且没有节点 → 判定失败，避免任务永远卡在「下载中」
         if (
           task.status === 'downloading' &&
@@ -212,11 +288,12 @@ function ensureTicker() {
         ) {
           failTask(
             task,
-            `下载失败：超过 ${Math.round(STALL_TIMEOUT_MS / 1000)} 秒没有下载进度（可能没有可用节点），请稍后重试`
+            `下载失败：超过 ${Math.round(STALL_TIMEOUT_MS / 1000)} 秒没有下载进度（${describeNoPeerReason(task)}），请稍后重试或更换资源`
           )
           continue
         }
-        if (changed) {
+        if (changed || task.peersDirty) {
+          task.peersDirty = false
           task.updatedAt = Date.now()
           persist(task)
         }
@@ -259,6 +336,10 @@ function hydrate() {
       metadataTimer: null,
       lastDownloaded: record.downloaded || 0,
       lastProgressAt: Date.now(),
+      lastAnnounceAt: 0,
+      discoveredPeers: Number(record.discoveredPeers) || 0,
+      peerAddrSet: new Set(),
+      peersDirty: false,
     }
     // 服务重启前仍在下载的任务：运行时已丢失，标记为中断，历史仍保留，可手动重试
     if (ACTIVE_STATUSES.includes(task.status)) {
@@ -344,7 +425,7 @@ function startMetadataTimer(task, torrent) {
     if (task.status === 'metadata' && task.torrent === torrent) {
       failTask(
         task,
-        `获取种子元数据超时（${Math.round(METADATA_TIMEOUT_MS / 1000)} 秒内未发现可用节点），请检查链接是否正确或稍后重试`
+        `获取种子元数据超时（${Math.round(METADATA_TIMEOUT_MS / 1000)} 秒）：${describeNoPeerReason(task)}，请检查链接是否正确或稍后重试`
       )
     }
   }, METADATA_TIMEOUT_MS)
@@ -401,6 +482,11 @@ function bindTorrentEvents(task, torrent, parsed) {
   })
   torrent.on('warning', (err) => {
     logger.warn(`[Magnet] torrent warning (${task.id}): ${(err && err.message) || err}`)
+  })
+  // 记录发现到的候选节点（Tracker / DHT / PEX），用于失败时区分「没找到节点」与「节点连不上」
+  torrent.on('peer', (peer) => {
+    if (task.torrent !== torrent) return
+    trackDiscoveredPeer(task, peer)
   })
   torrent.on('done', () => {
     if (task.torrent !== torrent) return
@@ -566,6 +652,10 @@ async function createTask(rawMagnet) {
     existing.torrent = null
     existing.lastDownloaded = 0
     existing.lastProgressAt = now
+    existing.lastAnnounceAt = 0
+    existing.discoveredPeers = 0
+    existing.peerAddrSet = new Set()
+    existing.peersDirty = false
     persist(existing)
     await addTorrent(existing, parsed)
     return { task: serialize(existing), reused: true }
@@ -594,6 +684,10 @@ async function createTask(rawMagnet) {
     metadataTimer: null,
     lastDownloaded: 0,
     lastProgressAt: now,
+    lastAnnounceAt: 0,
+    discoveredPeers: 0,
+    peerAddrSet: new Set(),
+    peersDirty: false,
   }
   tasks.set(id, task)
   persist(task)

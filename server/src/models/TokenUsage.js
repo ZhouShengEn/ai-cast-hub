@@ -1,29 +1,70 @@
 /**
- * TokenUsage 数据模型 — 内存降级方案
+ * TokenUsage 数据模型 — dataStore 持久化
+ *
+ * 每次对话调用记录一条用量：设备、会话、模型、输入/输出 token 与人民币成本。
+ * 支持按模型聚合、按会话聚合，以及设备级 / 全局汇总。
  */
 
-/** @type {Array<object>} */
-const _records = [];
+const { dataStore } = require('../config/database');
 
-async function record(deviceId, modelName, provider, inputTokens, outputTokens) {
-  const now = new Date().toISOString();
+const KEY = 'ai.tokenUsage';
+
+function readAll() {
+  const value = dataStore.get(KEY);
+  return Array.isArray(value) ? value : [];
+}
+
+function writeAll(list) {
+  dataStore.set(KEY, list);
+}
+
+function nextId(list) {
+  return list.reduce((max, item) => Math.max(max, Number(item?.id) || 0), 0) + 1;
+}
+
+function emptyBucket() {
+  return {
+    total_input_tokens: 0,
+    total_output_tokens: 0,
+    total_tokens: 0,
+    total_cost: 0,
+    request_count: 0,
+  };
+}
+
+function accumulate(bucket, r) {
+  bucket.total_input_tokens += Number(r.input_tokens) || 0;
+  bucket.total_output_tokens += Number(r.output_tokens) || 0;
+  bucket.total_tokens += (Number(r.input_tokens) || 0) + (Number(r.output_tokens) || 0);
+  bucket.total_cost += Number(r.cost) || 0;
+  bucket.request_count += 1;
+}
+
+function roundCost(v) {
+  return Math.round((Number(v) || 0) * 1e6) / 1e6;
+}
+
+async function record(deviceId, modelName, provider, inputTokens, outputTokens, extra = {}) {
+  const list = readAll();
   const rec = {
-    id: _records.length + 1,
+    id: nextId(list),
     device_id: deviceId,
+    conversation_id: extra.conversationId ?? null,
     model_name: modelName,
     model_provider: provider,
-    input_tokens: inputTokens,
-    output_tokens: outputTokens,
-    cost: 0,
-    created_at: now,
+    input_tokens: Number(inputTokens) || 0,
+    output_tokens: Number(outputTokens) || 0,
+    cost: Number(extra.cost) || 0,
+    created_at: new Date().toISOString(),
   };
-  _records.push(rec);
+  list.push(rec);
+  writeAll(list);
   return rec;
 }
 
 function _filter(deviceId, startDate, endDate) {
-  return _records.filter(r => {
-    if (r.device_id !== deviceId) return false;
+  return readAll().filter((r) => {
+    if (deviceId && r.device_id !== deviceId) return false;
     if (startDate && r.created_at < startDate) return false;
     if (endDate && r.created_at > endDate) return false;
     return true;
@@ -45,47 +86,63 @@ async function aggregateByModel(deviceId, startDate, endDate) {
       map.set(key, {
         model_name: r.model_name,
         model_provider: r.model_provider,
-        total_input_tokens: 0,
-        total_output_tokens: 0,
-        total_tokens: 0,
-        total_cost: 0,
-        request_count: 0,
+        ...emptyBucket(),
       });
     }
-    const s = map.get(key);
-    s.total_input_tokens += r.input_tokens;
-    s.total_output_tokens += r.output_tokens;
-    s.total_tokens += r.input_tokens + r.output_tokens;
-    s.total_cost += r.cost;
-    s.request_count++;
+    accumulate(map.get(key), r);
   }
-  return Array.from(map.values()).sort((a, b) => b.total_tokens - a.total_tokens);
+  return Array.from(map.values())
+    .map((item) => ({ ...item, total_cost: roundCost(item.total_cost) }))
+    .sort((a, b) => b.total_tokens - a.total_tokens);
+}
+
+/** 按会话聚合（当前设备维度） */
+async function aggregateByConversation(deviceId, startDate, endDate) {
+  const rows = _filter(deviceId, startDate, endDate);
+  const map = new Map();
+  for (const r of rows) {
+    const key = r.conversation_id == null ? 'unknown' : String(r.conversation_id);
+    if (!map.has(key)) {
+      map.set(key, {
+        conversation_id: r.conversation_id ?? null,
+        ...emptyBucket(),
+      });
+    }
+    accumulate(map.get(key), r);
+  }
+  return Array.from(map.values())
+    .map((item) => ({ ...item, total_cost: roundCost(item.total_cost) }))
+    .sort((a, b) => b.total_tokens - a.total_tokens);
+}
+
+/** 汇总（deviceId 为空时统计全部设备 = 全局） */
+async function summary(deviceId, startDate, endDate) {
+  const rows = _filter(deviceId, startDate, endDate);
+  const bucket = emptyBucket();
+  for (const r of rows) accumulate(bucket, r);
+  bucket.total_cost = roundCost(bucket.total_cost);
+  return bucket;
 }
 
 async function aggregateByDevice(startDate, endDate) {
-  let rows = _records;
-  if (startDate) rows = rows.filter(r => r.created_at >= startDate);
-  if (endDate) rows = rows.filter(r => r.created_at <= endDate);
+  const rows = _filter(null, startDate, endDate);
   const map = new Map();
   for (const r of rows) {
     if (!map.has(r.device_id)) {
-      map.set(r.device_id, {
-        device_id: r.device_id,
-        total_input_tokens: 0,
-        total_output_tokens: 0,
-        total_tokens: 0,
-        total_cost: 0,
-        request_count: 0,
-      });
+      map.set(r.device_id, { device_id: r.device_id, ...emptyBucket() });
     }
-    const s = map.get(r.device_id);
-    s.total_input_tokens += r.input_tokens;
-    s.total_output_tokens += r.output_tokens;
-    s.total_tokens += r.input_tokens + r.output_tokens;
-    s.total_cost += r.cost;
-    s.request_count++;
+    accumulate(map.get(r.device_id), r);
   }
-  return Array.from(map.values()).sort((a, b) => b.total_tokens - a.total_tokens);
+  return Array.from(map.values())
+    .map((item) => ({ ...item, total_cost: roundCost(item.total_cost) }))
+    .sort((a, b) => b.total_tokens - a.total_tokens);
 }
 
-module.exports = { record, queryByDevice, aggregateByModel, aggregateByDevice };
+module.exports = {
+  record,
+  queryByDevice,
+  aggregateByModel,
+  aggregateByConversation,
+  aggregateByDevice,
+  summary,
+};

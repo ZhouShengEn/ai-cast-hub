@@ -1,99 +1,125 @@
 <template>
-  <div class="card">
+  <div data-token-usage>
     <!-- 标题栏 -->
-    <div class="flex items-center justify-between mb-4">
+    <div class="flex items-center justify-between mb-2">
       <h3 class="text-sm font-semibold text-gray-700">📊 Token 用量</h3>
       <button
+        type="button"
         class="text-xs text-primary-600 hover:text-primary-700"
+        data-toggle-token-detail
         @click="collapsed = !collapsed"
       >
-        {{ collapsed ? '展开' : '收起' }}
+        {{ collapsed ? '展开明细' : '收起明细' }}
       </button>
     </div>
 
-    <!-- 今日概览 -->
-    <div class="grid grid-cols-2 gap-3 mb-4">
-      <div class="bg-blue-50 rounded-lg p-3 text-center">
-        <p class="text-xs text-gray-500">📥 输入 Tokens</p>
-        <p class="text-lg font-bold text-blue-700">{{ formatNum(todayInput) }}</p>
+    <!-- 全局 / 当前设备汇总 -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+      <div class="rounded-lg border border-primary-100 bg-primary-50/60 px-3 py-2" data-token-global>
+        <p class="text-[11px] text-gray-500 mb-0.5">🌐 全局总消耗（全部设备）</p>
+        <p class="text-base font-bold text-primary-700 leading-tight">
+          {{ formatNum(global.totalTokens) }} <span class="text-[11px] font-normal text-gray-500">tokens</span>
+        </p>
+        <p class="text-[11px] text-gray-500 mt-0.5">
+          输入 {{ formatNum(global.totalInputTokens) }} / 输出 {{ formatNum(global.totalOutputTokens) }}
+          · {{ global.totalRequests }} 次请求 · 约 ¥{{ formatCost(global.totalCost) }}
+        </p>
       </div>
-      <div class="bg-green-50 rounded-lg p-3 text-center">
-        <p class="text-xs text-gray-500">📤 输出 Tokens</p>
-        <p class="text-lg font-bold text-green-700">{{ formatNum(todayOutput) }}</p>
+      <div class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2" data-token-device>
+        <p class="text-[11px] text-gray-500 mb-0.5">💻 当前设备消耗</p>
+        <p class="text-base font-bold text-gray-800 leading-tight">
+          {{ formatNum(summary.totalTokens) }} <span class="text-[11px] font-normal text-gray-500">tokens</span>
+        </p>
+        <p class="text-[11px] text-gray-500 mt-0.5">
+          输入 {{ formatNum(summary.totalInputTokens) }} / 输出 {{ formatNum(summary.totalOutputTokens) }}
+          · {{ summary.totalRequests }} 次请求 · 约 ¥{{ formatCost(summary.totalCost) }}
+        </p>
       </div>
     </div>
 
-    <div class="flex justify-between text-xs text-gray-400 mb-3">
-      <span>总计: {{ formatNum(todayInput + todayOutput) }}</span>
-      <span>会话数: {{ totalConversations }}</span>
-    </div>
-
-    <!-- 按模型统计（可折叠） -->
-    <div v-if="!collapsed">
-      <h4 class="text-xs font-semibold text-gray-500 mb-2 uppercase">按模型统计</h4>
-      <div class="space-y-2">
-        <div v-for="item in modelStats" :key="item.model" class="flex items-center gap-2">
-          <span class="text-xs text-gray-600 w-24 truncate" :title="item.model">
-            {{ item.modelName || item.model }}
-          </span>
-          <div class="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
-            <div
-              class="h-full bg-primary-500 rounded-full transition-all duration-300"
-              :style="{ width: barWidth(item) + '%' }"
-            ></div>
+    <!-- 明细：按模型 / 按会话 -->
+    <div v-if="!collapsed" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+      <div>
+        <h4 class="text-xs font-semibold text-gray-500 mb-1.5">按模型统计</h4>
+        <div class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+          <div v-for="item in modelStats" :key="item.model" class="flex items-center gap-2" data-token-model>
+            <span class="text-xs text-gray-600 w-28 truncate" :title="item.model">{{ item.model }}</span>
+            <div class="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
+              <div
+                class="h-full bg-primary-500 rounded-full transition-all duration-300"
+                :style="{ width: barWidth('model', item) + '%' }"
+              ></div>
+            </div>
+            <span class="text-[11px] text-gray-500 w-24 text-right shrink-0">
+              {{ formatNum(item.totalTokens) }} · ¥{{ formatCost(item.cost) }}
+            </span>
           </div>
-          <span class="text-xs text-gray-500 w-16 text-right">
-            {{ formatNum(item.totalTokens || 0) }}
-          </span>
+          <p v-if="!modelStats.length" class="text-xs text-gray-400 text-center py-3">暂无数据，开始对话后自动统计</p>
         </div>
       </div>
 
-      <!-- 空状态 -->
-      <p v-if="!modelStats.length" class="text-xs text-gray-400 text-center py-3">
-        暂无数据，开始对话后自动统计
-      </p>
+      <div>
+        <h4 class="text-xs font-semibold text-gray-500 mb-1.5">按会话统计</h4>
+        <div class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+          <div v-for="item in convStats" :key="item.conversationId ?? 'none'" class="flex items-center gap-2" data-token-conv>
+            <span class="text-xs text-gray-600 w-28 truncate" :title="item.title">{{ item.title }}</span>
+            <div class="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
+              <div
+                class="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                :style="{ width: barWidth('conv', item) + '%' }"
+              ></div>
+            </div>
+            <span class="text-[11px] text-gray-500 w-24 text-right shrink-0">
+              {{ formatNum(item.totalTokens) }} · ¥{{ formatCost(item.cost) }}
+            </span>
+          </div>
+          <p v-if="!convStats.length" class="text-xs text-gray-400 text-center py-3">暂无会话消耗记录</p>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
-  /** Token 统计数据 */
+  /** Token 统计数据：{ summary, global, byModel, byConversation } */
   stats: {
     type: Object,
-    default: () => ({
-      todayInput: 0,
-      todayOutput: 0,
-      totalConversations: 0,
-      byModel: [],
-    }),
+    default: () => ({ summary: {}, global: {}, byModel: [], byConversation: [] }),
   },
 })
 
 const collapsed = ref(true)
 
-const todayInput = computed(() => props.stats.todayInput || 0)
-const todayOutput = computed(() => props.stats.todayOutput || 0)
-const totalConversations = computed(() => props.stats.totalConversations || 0)
-const modelStats = computed(() => props.stats.byModel || [])
+const summary = computed(() => props.stats?.summary || {})
+const global = computed(() => props.stats?.global || {})
+const modelStats = computed(() => (Array.isArray(props.stats?.byModel) ? props.stats.byModel : []))
+const convStats = computed(() => (Array.isArray(props.stats?.byConversation) ? props.stats.byConversation : []))
 
-/** 进度条宽度 */
-const maxTokens = computed(() => {
-  const max = Math.max(...modelStats.value.map((m) => m.totalTokens || 0), 1)
-  return max
-})
+const maxModelTokens = computed(() => Math.max(...modelStats.value.map((m) => m.totalTokens || 0), 1))
+const maxConvTokens = computed(() => Math.max(...convStats.value.map((c) => c.totalTokens || 0), 1))
 
-function barWidth(item) {
-  if (!maxTokens.value) return 0
-  return Math.round(((item.totalTokens || 0) / maxTokens.value) * 100)
+function barWidth(kind, item) {
+  const max = kind === 'model' ? maxModelTokens.value : maxConvTokens.value
+  if (!max) return 0
+  return Math.max(2, Math.round(((item.totalTokens || 0) / max) * 100))
 }
 
-/** 格式化数字 */
+/** 格式化数字：>=1M 用 M，>=1K 用 K */
 function formatNum(n) {
-  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M'
-  if (n >= 1000) return (n / 1000).toFixed(1) + 'K'
-  return String(n)
+  const v = Number(n) || 0
+  if (v >= 1000000) return (v / 1000000).toFixed(2) + 'M'
+  if (v >= 1000) return (v / 1000).toFixed(1) + 'K'
+  return String(v)
+}
+
+/** 人民币金额 */
+function formatCost(n) {
+  const v = Number(n) || 0
+  if (v === 0) return '0.0000'
+  if (v < 0.01) return v.toFixed(6)
+  return v.toFixed(4)
 }
 </script>

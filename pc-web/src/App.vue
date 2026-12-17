@@ -11,20 +11,19 @@
     </router-view>
   </MainLayout>
 
-  <!-- 全局 Toast 通知（移动端下移，避让顶部汉堡栏） -->
+  <!-- 全局 Toast：右下角轻量悬浮提示，不遮挡主内容 -->
   <TransitionGroup
     tag="div"
     name="toast"
-    class="fixed right-4 top-4 z-[60] flex flex-col gap-2 md:top-4"
-    :class="uiStore.isMobile ? 'top-16' : ''"
+    class="fixed bottom-5 right-5 z-[70] flex flex-col items-end gap-2 pointer-events-none"
   >
     <div
       v-for="toast in toasts"
       :key="toast.id"
-      class="px-4 py-3 rounded-lg shadow-lg text-sm max-w-[calc(100vw-2rem)] sm:max-w-sm"
-      :class="toastClass(toast.type)"
+      class="pointer-events-auto flex items-start gap-2 px-3 py-2 rounded-lg border border-gray-200 bg-white/95 text-xs text-gray-700 shadow-sm max-w-[calc(100vw-2.5rem)] sm:max-w-xs"
     >
-      {{ toast.message }}
+      <span class="mt-1 w-1.5 h-1.5 rounded-full shrink-0" :class="toastDotClass(toast.type)"></span>
+      <span class="leading-relaxed break-words">{{ toast.message }}</span>
     </div>
   </TransitionGroup>
 </template>
@@ -183,21 +182,23 @@ const toasts = ref([])
 let toastIdCounter = 0
 
 /** 显示 Toast 通知 */
-function showToast(message, type = 'info', duration = 3000) {
+function showToast(message, type = 'info', duration = 2600) {
   const id = ++toastIdCounter
   toasts.value.push({ id, message, type })
+  // 同时最多保留 3 条，避免连续操作堆成一长条
+  if (toasts.value.length > 3) toasts.value.splice(0, toasts.value.length - 3)
   setTimeout(() => {
     toasts.value = toasts.value.filter((t) => t.id !== id)
   }, duration)
 }
 
-/** Toast 样式映射 */
-function toastClass(type) {
+/** 轻量状态点颜色 */
+function toastDotClass(type) {
   const map = {
-    success: 'bg-green-500 text-white',
-    error: 'bg-red-500 text-white',
-    warning: 'bg-yellow-500 text-white',
-    info: 'bg-primary-600 text-white',
+    success: 'bg-emerald-500',
+    error: 'bg-red-500',
+    warning: 'bg-amber-500',
+    info: 'bg-primary-500',
   }
   return map[type] || map.info
 }
@@ -227,10 +228,10 @@ provide('deviceConnected', deviceConnected)
 }
 .toast-enter-from {
   opacity: 0;
-  transform: translateX(30px);
+  transform: translateY(8px);
 }
 .toast-leave-to {
   opacity: 0;
-  transform: translateX(30px);
+  transform: translateY(6px);
 }
 </style>

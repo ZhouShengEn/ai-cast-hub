@@ -1,53 +1,78 @@
 import { defineStore } from 'pinia'
 import chatApi from '../api/chat'
 
+/** 新建对话时的默认参数（切换模型时会按模型上限重新适配） */
+const DEFAULT_CONFIG = {
+  contextWindow: 128000,
+  temperature: 0.7,
+}
+
+const SSE_FALLBACK_MESSAGE = '消息发送失败，请稍后重试'
+
+// 配置持久化去重：拖动温度滑块时不产生大量请求
+let configPersistTimer = null
+
 /**
- * 对话状态 Store — 管理对话列表、消息、流式输出
+ * 对话状态 Store — 管理对话列表、消息、流式输出、对话级参数
+ *
+ * 参数（选中模型 / 上下文窗口 / 推理强度）绑定在当前对话的 config 字段上，
+ * 新建对话恢复默认值；切换模型时按新模型上限自动校正。
  */
 export const useChatStore = defineStore('chat', {
   state: () => ({
-    /** 对话列表 */
     conversations: [],
-    /** 当前选中对话 ID */
     activeConversationId: null,
-    /** 当前对话的消息列表 */
     messages: [],
-    /** 是否正在流式输出 */
+    /** 按对话 id 缓存消息，切换对话来回时不丢失上下文 */
+    messageCache: {},
     streaming: false,
-    /** 流式输出的当前累积内容 */
     streamingContent: '',
-    /** 当前选中的模型 */
-    selectedModel: 'openai:gpt-4o',
-    /** 错误信息 */
+    /** 当前选中模型（兜底值，实际以 config.model 为准） */
+    selectedModel: 'openai:gpt-6.3',
+    /** 对话级参数：{ model, contextWindow, temperature } */
+    config: { ...DEFAULT_CONFIG },
+    /** 模型元数据索引 id -> {contextWindow,...}（ChatPanel 注入，用于参数上限校验） */
+    modelMetaMap: {},
     error: null,
-    /** 流式请求的 abort 控制 */
     _abortController: null,
   }),
 
   getters: {
-    /** 当前活跃的对话对象 */
     activeConversation: (state) => {
       if (!state.activeConversationId) return null
       return state.conversations.find((c) => c.id === state.activeConversationId) || null
     },
 
-    /** 按更新时间倒序排列的对话列表 */
+    /** 当前生效模型：优先对话配置 */
+    effectiveModel(state) {
+      return state.config.model || state.selectedModel
+    },
+
     sortedConversations: (state) => {
       return [...state.conversations].sort((a, b) => {
-        const da = new Date(a.updatedAt || a.createdAt || 0).getTime()
-        const db = new Date(b.updatedAt || b.createdAt || 0).getTime()
+        // 主对话永远置顶
+        const pa = a.isPrimary || a.is_primary ? 1 : 0
+        const pb = b.isPrimary || b.is_primary ? 1 : 0
+        if (pa !== pb) return pb - pa
+        // 其余按创建时间倒序（新的在前）
+        const da = new Date(a.createdAt || a.created_at || a.updatedAt || 0).getTime()
+        const db = new Date(b.createdAt || b.created_at || b.updatedAt || 0).getTime()
         return db - da
       })
     },
   },
 
   actions: {
-    /** 获取对话列表 */
+    setModelMetaMap(map) {
+      this.modelMetaMap = map || {}
+    },
+
+    /** 获取对话列表（兼容后端 {list} 与直接数组两种结构） */
     async fetchConversations() {
       this.error = null
       try {
         const data = await chatApi.getConversations()
-        this.conversations = Array.isArray(data) ? data : []
+        this.conversations = Array.isArray(data) ? data : (Array.isArray(data?.list) ? data.list : [])
         return this.conversations
       } catch (err) {
         this.error = err.message
@@ -55,42 +80,154 @@ export const useChatStore = defineStore('chat', {
       }
     },
 
-    /** 选择对话并加载消息 */
-    async selectConversation(convId) {
-      this.activeConversationId = convId
-      this.error = null
-      try {
-        const data = await chatApi.getMessages(convId)
-        this.messages = Array.isArray(data) ? data : []
-        return this.messages
-      } catch (err) {
-        this.error = err.message
-        throw err
+    /** 统一消息字段：后端为 snake_case，组件使用 camelCase */
+    normalizeMessage(msg) {
+      const rawUsage = msg.usage || {}
+      const inputTokens = Number(msg.input_tokens ?? rawUsage.inputTokens) || 0
+      const outputTokens = Number(msg.output_tokens ?? rawUsage.outputTokens) || 0
+      const costRmb = Number(msg.cost_rmb ?? rawUsage.costRmb) || 0
+      const hasUsage = inputTokens > 0 || outputTokens > 0 || costRmb > 0
+      return {
+        id: msg.id,
+        role: msg.role,
+        content: msg.content ?? '',
+        createdAt: msg.createdAt || msg.created_at || new Date().toISOString(),
+        error: !!msg.error,
+        errorType: msg.errorType || '',
+        errorDetail: msg.errorDetail || '',
+        usage: hasUsage
+          ? { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, costRmb }
+          : null,
       }
     },
 
-    /** 创建新对话（在列表中插入空对话项，实际创建由 sendMessage 触发） */
-    async createConversation() {
+    /** 修改对话标题（后端持久化，会话列表同步更新） */
+    async renameConversation(convId, title) {
+      const name = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+      if (!name) throw new Error('对话标题不能为空')
+      const conv = this.conversations.find((c) => String(c.id) === String(convId))
+      if (String(convId).startsWith('temp_')) {
+        if (conv) conv.title = name
+        return conv
+      }
+      const updated = await chatApi.updateConversationTitle(convId, name)
+      if (conv) conv.title = updated?.title || name
+      return conv
+    },
+
+    /** 把当前消息流同步到该对话的缓存 */
+    syncMessageCache(convId) {
+      if (!convId) return
+      this.messageCache[String(convId)] = this.messages.map((m) => this.normalizeMessage(m))
+    },
+
+    /** 选择对话并加载消息，同时恢复该对话的参数配置 */
+    async selectConversation(convId) {
+      this.activeConversationId = convId
+      this.error = null
+      const key = String(convId)
+
+      // 先用缓存恢复完整上下文，避免切换瞬间空白
+      this.messages = Array.isArray(this.messageCache[key])
+        ? this.messageCache[key].map((m) => this.normalizeMessage(m))
+        : []
+
+      const conv = this.conversations.find((c) => String(c.id) === key)
+      this.applyConversationConfig(conv)
+
+      try {
+        const data = await chatApi.getMessages(convId)
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.messages) ? data.messages : [])
+        if (list.length || !this.messages.length) {
+          this.messages = list.map((m) => this.normalizeMessage(m))
+          this.messageCache[key] = this.messages.map((m) => this.normalizeMessage(m))
+        }
+        return this.messages
+      } catch (err) {
+        // 接口失败时保留已缓存的上下文，不把已加载的消息清空
+        this.error = err.message
+        return this.messages
+      }
+    },
+
+    /** 从对话对象恢复参数配置 */
+    applyConversationConfig(conv) {
+      const saved = conv?.config || {}
+      const model = saved.model || this.selectedModel
+      const maxCtx = (this.modelMetaMap[model] || {}).contextWindow || 128000
+      const ctx = Number(saved.contextWindow) || DEFAULT_CONFIG.contextWindow
+      this.config = {
+        model,
+        contextWindow: Math.min(maxCtx, Math.max(1000, ctx)),
+        temperature: typeof saved.temperature === 'number'
+          ? Math.min(2, Math.max(0, saved.temperature))
+          : DEFAULT_CONFIG.temperature,
+      }
+      if (model) this.selectedModel = model
+    },
+
+    /** 持久化当前参数到对话对象（本地立即生效，后端异步防抖写入，失败静默兜底） */
+    persistConfig() {
+      const conv = this.activeConversation
+      if (!conv) return
+      const config = { ...this.config }
+      conv.config = config
+      const convId = conv.id
+      if (!convId || String(convId).startsWith('temp_')) return
+
+      clearTimeout(configPersistTimer)
+      configPersistTimer = setTimeout(async () => {
+        try {
+          await chatApi.updateConfig(convId, config)
+        } catch (_) {
+          // 配置同步失败不阻塞聊天，本地配置与对话对象已生效
+        }
+      }, 200)
+    },
+
+    /** 创建新对话（立即调用后端持久化，失败降级为临时对话，不阻塞 UI） */
+    async createConversation(model = this.effectiveModel) {
       const tempConv = {
         id: `temp_${Date.now()}`,
         title: '新对话',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
+        config: { model, ...DEFAULT_CONFIG },
+        _creating: true,
       }
       this.conversations.unshift(tempConv)
       this.activeConversationId = tempConv.id
       this.messages = []
       this.streamingContent = ''
+      this.config = { model, ...DEFAULT_CONFIG }
+      this.selectedModel = model
+
+      try {
+        const realConv = await chatApi.createConversation({
+          model,
+          config: { model, ...DEFAULT_CONFIG },
+        })
+        if (realConv && realConv.id != null) {
+          this._replaceTempConversation(tempConv.id, realConv.id, realConv)
+          return this.activeConversation
+        }
+      } catch {
+        tempConv._creating = false
+      }
       return tempConv
     },
 
     /** 删除对话 */
     async deleteConversation(convId) {
       this.error = null
+      const target = this.conversations.find((c) => String(c.id) === String(convId))
+      if (target && (target.isPrimary || target.is_primary)) {
+        throw new Error('主对话为常驻会话，不可删除')
+      }
       try {
-        await chatApi.deleteConversation(convId)
-        this.conversations = this.conversations.filter((c) => c.id !== convId)
-        if (this.activeConversationId === convId) {
+        if (!String(convId).startsWith('temp_')) await chatApi.deleteConversation(convId)
+        this.conversations = this.conversations.filter((c) => String(c.id) !== String(convId))
+        if (String(this.activeConversationId) === String(convId)) {
           this.activeConversationId = null
           this.messages = []
           this.streamingContent = ''
@@ -102,44 +239,39 @@ export const useChatStore = defineStore('chat', {
     },
 
     /**
-     * 发送消息 — 使用 SSE 流式响应
-     *
-     * @param {string} convId  对话 ID
-     * @param {string} content 消息内容
-     * @param {string} model   模型 ID
-     * @param {Function} onToken 每个 token 的回调
-     * @param {Function} onDone  完成回调
-     * @param {Function} onError 错误回调
+     * 发送消息（SSE 流式响应）
+     * onError 回调的 err 携带 type：auth/rate_limit/model/timeout/network/stream/quota/unknown
      */
     async sendMessage(convId, content, model, { onToken, onDone, onError } = {}) {
       this.error = null
       this.streaming = true
       this.streamingContent = ''
 
-      // 添加用户消息到列表
-      const userMsg = {
+      this.messages.push({
         id: `user_${Date.now()}`,
         role: 'user',
         content,
         createdAt: new Date().toISOString(),
-      }
-      this.messages.push(userMsg)
-
-      // 添加空的 AI 消息占位
+      })
       const aiMsgId = `ai_${Date.now()}`
-      const aiMsg = {
+      this.messages.push({
         id: aiMsgId,
         role: 'assistant',
         content: '',
         createdAt: new Date().toISOString(),
         streaming: true,
-      }
-      this.messages.push(aiMsg)
+      })
+      this.syncMessageCache(convId)
 
-      const isTempConv = String(convId).startsWith('temp_')
+      let activeConvId = convId
+      const params = {
+        temperature: this.config.temperature,
+        contextWindow: this.config.contextWindow,
+        maxTokens: Math.min(32768, Math.max(256, Math.round(this.config.contextWindow * 0.25))),
+      }
 
       try {
-        const { abort, stream } = await chatApi.sendMessage(convId, content, model)
+        const { abort, stream } = await chatApi.sendMessage(activeConvId, content, model, params)
         this._abortController = { abort }
 
         const reader = stream.getReader()
@@ -151,73 +283,113 @@ export const useChatStore = defineStore('chat', {
           if (done) break
 
           buffer += decoder.decode(value, { stream: true })
+          const normalized = buffer.replace(/\r\n/g, '\n')
+          const events = normalized.split('\n\n')
+          buffer = events.pop() || ''
 
-          // 解析 SSE 格式: "data: {...}\n\n"
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
+          for (const eventText of events) {
+            const dataLines = eventText.split('\n').filter((l) => l.startsWith('data:'))
+            if (!dataLines.length) continue
+            const payload = dataLines.map((l) => l.slice(5).trim()).join('\n').trim()
+            if (!payload) continue
 
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const payload = line.slice(6).trim()
-              if (payload === '[DONE]') {
-                // 流结束
-                this.finishStream(aiMsgId)
-                if (onDone) onDone()
-                return
+            if (payload === '[DONE]') {
+              this.finishStream(aiMsgId)
+              this.persistConfig()
+              if (onDone) onDone()
+              return
+            }
+
+            let parsed
+            try {
+              parsed = JSON.parse(payload)
+            } catch (_) {
+              const errObj = new Error(payload.slice(0, 300))
+              errObj.type = 'stream'
+              throw errObj
+            }
+
+            if (parsed.type === 'conversation_created') {
+              this._replaceTempConversation(activeConvId, parsed.conversationId)
+              activeConvId = parsed.conversationId
+              this.syncMessageCache(activeConvId)
+              continue
+            }
+            if (parsed.type === 'done') {
+              // 写入本轮 token 消耗与折合人民币金额（供消息下方小字展示）
+              if (parsed.usage) {
+                const usage = parsed.usage
+                const msg = this.messages.find((m) => m.id === aiMsgId)
+                const inputTokens = Number(usage.inputTokens) || 0
+                const outputTokens = Number(usage.outputTokens) || 0
+                if (msg) {
+                  msg.usage = {
+                    inputTokens,
+                    outputTokens,
+                    totalTokens: Number(usage.totalTokens) || inputTokens + outputTokens,
+                    costRmb: Number(usage.costRmb) || 0,
+                  }
+                }
               }
-              let parsed
-              try {
-                parsed = JSON.parse(payload)
-                if (parsed.type === 'conversation_created') {
-                  // 服务端创建了真实对话 → 替换临时对话
-                  this._replaceTempConversation(convId, parsed.conversationId)
-                  convId = parsed.conversationId
-                  continue
-                }
-                if (parsed.type === 'error') {
-                  throw new Error(parsed.error || '流式响应错误')
-                }
-                // 提取 token
-                const token = parsed.token || parsed.content || ''
-                if (token) {
-                  this.appendStreamToken(aiMsgId, token)
-                  if (onToken) onToken(token)
-                }
-              } catch (parseErr) {
-                // 如果是错误类型 payload 但 JSON 解析失败，直接抛出
-                if (payload.includes('"type":"error"') || payload.includes("'type':'error'")) {
-                  throw new Error('SSE 流错误')
-                }
-                // JSON 不完整（跨 TCP 分片），放回 buffer
-                buffer = line + '\n' + buffer
-              }
+              this.finishStream(aiMsgId)
+              this.persistConfig()
+              if (onDone) onDone()
+              continue
+            }
+            if (parsed.type === 'error') {
+              const errObj = new Error(parsed.error || '流式响应错误')
+              errObj.type = parsed.errorType || 'unknown'
+              errObj.detail = parsed.detail || ''
+              throw errObj
+            }
+            const token = parsed.token || parsed.content || ''
+            if (token) {
+              this.appendStreamToken(aiMsgId, token)
+              if (onToken) onToken(token)
             }
           }
         }
 
-        // reader 结束时未收到 [DONE]
+        // 流结束但未收到显式 [DONE]：视为正常完成
         this.finishStream(aiMsgId)
+        this.persistConfig()
         if (onDone) onDone()
       } catch (err) {
         if (err.name === 'AbortError') {
-          // 用户主动取消
           this.finishStream(aiMsgId)
           return
         }
         this.streaming = false
-        // 更新 AI 消息为错误状态
         const msg = this.messages.find((m) => m.id === aiMsgId)
         if (msg) {
-          msg.content = this.streamingContent || '（请求失败）'
+          // 异常直接作为对话流中的一条消息展示，不用 toast
+          msg.content = err.message || SSE_FALLBACK_MESSAGE
           msg.streaming = false
           msg.error = true
+          msg.errorType = err.type || 'unknown'
+          msg.errorDetail = err.detail || ''
+        } else {
+          this.appendErrorMessage(err.message || SSE_FALLBACK_MESSAGE)
         }
         this.error = err.message
+        this.syncMessageCache(activeConvId)
         if (onError) onError(err)
       }
     },
 
-    /** 取消流式输出 */
+    /** 把异常作为一条对话消息写入消息流（fetch 层失败时使用） */
+    appendErrorMessage(text) {
+      this.streaming = false
+      this.messages.push({
+        id: `err_${Date.now()}`,
+        role: 'assistant',
+        content: text,
+        createdAt: new Date().toISOString(),
+        error: true,
+      })
+      this.syncMessageCache(this.activeConversationId)
+    },
+
     cancelStream() {
       if (this._abortController) {
         this._abortController.abort()
@@ -226,39 +398,64 @@ export const useChatStore = defineStore('chat', {
       this.streaming = false
     },
 
-    /** 追加流式 token 到 AI 消息 */
     appendStreamToken(msgId, token) {
       this.streamingContent += token
       const msg = this.messages.find((m) => m.id === msgId)
-      if (msg) {
-        msg.content = this.streamingContent
-      }
+      if (msg) msg.content = this.streamingContent
+      this.syncMessageCache(this.activeConversationId)
     },
 
-    /** 完成流式输出 */
     finishStream(msgId) {
       this.streaming = false
       this._abortController = null
       const msg = this.messages.find((m) => m.id === msgId)
-      if (msg) {
+      // 后端会先发 type=done 再发 [DONE]，两个事件都会走到这里。
+      // 第二次调用时 streamingContent 已被清空，必须跳过，否则会把已生成的回复覆盖成空串。
+      if (msg && msg.streaming) {
         msg.content = this.streamingContent
         msg.streaming = false
       }
       this.streamingContent = ''
+      this.syncMessageCache(this.activeConversationId)
     },
 
-    /** 用服务端返回的真实 ID 替换临时对话 */
-    _replaceTempConversation(tempId, realId) {
-      const tempConv = this.conversations.find((c) => String(c.id) === String(tempId))
-      if (tempConv) {
-        tempConv.id = realId
+    _replaceTempConversation(tempId, realId, realConv) {
+      // 临时 id 下缓存的消息迁移到真实 id，避免新建对话首条消息丢失
+      const cached = this.messageCache[String(tempId)]
+      if (cached) {
+        this.messageCache[String(realId)] = cached
+        delete this.messageCache[String(tempId)]
+      }
+      const index = this.conversations.findIndex((c) => String(c.id) === String(tempId))
+      if (index >= 0) {
+        const merged = realConv
+          ? { ...this.conversations[index], ...realConv, _creating: false }
+          : { ...this.conversations[index], id: realId, _creating: false }
+        this.conversations.splice(index, 1, merged)
         this.activeConversationId = realId
       }
     },
 
-    /** 设置当前模型 */
+    /** 设置当前模型并按模型上限适配上下文 */
     setModel(modelId) {
       this.selectedModel = modelId
+      this.config.model = modelId
+      const maxCtx = (this.modelMetaMap[modelId] || {}).contextWindow || 128000
+      if (this.config.contextWindow > maxCtx) this.config.contextWindow = maxCtx
+      this.persistConfig()
+    },
+
+    /** 更新上下文窗口（钳制到模型上限） */
+    setContextWindow(value) {
+      const max = (this.modelMetaMap[this.effectiveModel] || {}).contextWindow || 10000000
+      this.config.contextWindow = Math.min(max, Math.max(1000, Math.round(Number(value) || 1000)))
+      this.persistConfig()
+    },
+
+    /** 更新推理强度 */
+    setTemperature(value) {
+      this.config.temperature = Math.min(2, Math.max(0, Number(value) || 0))
+      this.persistConfig()
     },
   },
 })

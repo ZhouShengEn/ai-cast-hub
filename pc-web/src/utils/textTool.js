@@ -126,3 +126,146 @@ export function removeLiteral(text, target) {
   }
   return { text: out, count }
 }
+
+// ============================================================
+// 英文字符大小写转换
+// ============================================================
+
+/** 统计两段文本中不同字符的大致数量（用于提示） */
+function countChanged(source, next) {
+  const max = Math.max(source.length, next.length)
+  let changed = 0
+  for (let i = 0; i < max; i++) {
+    if (source[i] !== next[i]) changed += 1
+  }
+  return changed
+}
+
+/** 每个单词首字母大写、其余字母小写（保留原有空格 / 标点 / 中文） */
+function toTitleCase(value) {
+  return value.replace(/([A-Za-z])([A-Za-z']*)/g, (_, first, rest) => first.toUpperCase() + rest.toLowerCase())
+}
+
+/** 每个句子 / 每行首个英文字母大写，其余保持原样 */
+function toSentenceCase(value) {
+  return value.replace(/([.!?。！？]\s*|\n|^)([a-z])/g, (_, prefix, ch) => prefix + ch.toUpperCase())
+}
+
+/**
+ * 英文字符大小写转换
+ * @param {string} text
+ * @param {'upper'|'lower'|'title'|'sentence'|'toggle'} mode
+ * @returns {{text:string, changed:number, label:string}}
+ */
+export function convertCase(text, mode = 'lower') {
+  const source = String(text ?? '')
+  let next = source
+  let label = '小写'
+  switch (mode) {
+    case 'upper':
+      next = source.toUpperCase()
+      label = '大写'
+      break
+    case 'lower':
+      next = source.toLowerCase()
+      label = '小写'
+      break
+    case 'title':
+      next = toTitleCase(source)
+      label = '首字母大写（Title Case）'
+      break
+    case 'sentence':
+      next = toSentenceCase(source)
+      label = '句首大写（Sentence case）'
+      break
+    case 'toggle':
+      next = source.replace(/[A-Za-z]/g, (ch) => (ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase()))
+      label = '大小写互换'
+      break
+    default:
+      next = source.toLowerCase()
+      label = '小写'
+  }
+  return { text: next, changed: countChanged(source, next), label }
+}
+
+// ============================================================
+// 正则匹配筛选
+// ============================================================
+
+/**
+ * 正则匹配筛选内容
+ *
+ * mode:
+ *  - keep    保留匹配的行
+ *  - remove  删除匹配的行
+ *  - extract 提取所有匹配到的内容（每项一行）
+ *
+ * @param {string} text
+ * @param {string} pattern 正则表达式源码（无需首尾 /）
+ * @param {{flags?:string, mode?:'keep'|'remove'|'extract'}} [options]
+ * @returns {{text:string, count:number, total:number, mode:string}|{error:string}}
+ */
+export function regexFilter(text, pattern, options = {}) {
+  const source = String(text ?? '')
+  const rawPattern = String(pattern ?? '')
+  if (!rawPattern) return { error: '请先填写正则表达式' }
+  // 允许用户直接传入 /pattern/flags 形式
+  let finalPattern = rawPattern
+  let flags = String(options.flags ?? '').trim()
+  const literalMatch = /^\/([\s\S]*)\/([gimsuy]*)$/.exec(rawPattern)
+  if (literalMatch) {
+    finalPattern = literalMatch[1]
+    if (!flags) flags = literalMatch[2]
+  }
+  // 校验 flags 合法性（去重，避免重复标志报错）
+  const uniqueFlags = [...new Set(flags.replace(/[^gimsuy]/g, ''))].join('')
+  let lineRegex
+  let globalRegex
+  try {
+    lineRegex = new RegExp(finalPattern, uniqueFlags.replace(/g/g, ''))
+    globalRegex = new RegExp(finalPattern, uniqueFlags.includes('g') ? uniqueFlags : `${uniqueFlags}g`)
+  } catch (err) {
+    return { error: `无效的正则表达式：${err.message}` }
+  }
+
+  const mode = options.mode || 'keep'
+  const lines = source.split('\n')
+
+  if (mode === 'extract') {
+    const matches = []
+    let guard = 0
+    let m
+    globalRegex.lastIndex = 0
+    while ((m = globalRegex.exec(source)) !== null && guard < 100000) {
+      guard += 1
+      if (m[0] === '') {
+        // 避免空匹配死循环
+        globalRegex.lastIndex += 1
+        if (globalRegex.lastIndex > source.length) break
+        continue
+      }
+      matches.push(m[0])
+    }
+    return {
+      text: matches.join('\n'),
+      count: matches.length,
+      total: lines.length,
+      mode,
+    }
+  }
+
+  const matched = []
+  const kept = []
+  for (const line of lines) {
+    const isMatch = lineRegex.test(line)
+    if (isMatch) matched.push(line)
+    if (mode === 'keep' ? isMatch : !isMatch) kept.push(line)
+  }
+  return {
+    text: kept.join('\n'),
+    count: matched.length,
+    total: lines.length,
+    mode,
+  }
+}

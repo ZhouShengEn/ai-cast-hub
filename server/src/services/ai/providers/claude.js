@@ -8,6 +8,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class ClaudeProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -48,7 +49,7 @@ class ClaudeProvider extends ProviderBase {
    * @returns {AsyncGenerator<string>}
    */
   async *chat(messages, options = {}) {
-    const model = options.model || 'claude-3-5-sonnet-20241022';
+    const model = options.model || catalog.getDefaultModel('claude');
     const { system, messages: convertedMessages } = this._convertMessages(messages);
 
     try {
@@ -84,7 +85,7 @@ class ClaudeProvider extends ProviderBase {
    * @returns {Promise<string>}
    */
   async chatSync(messages, options = {}) {
-    const model = options.model || 'claude-3-5-sonnet-20241022';
+    const model = options.model || catalog.getDefaultModel('claude');
     const { system, messages: convertedMessages } = this._convertMessages(messages);
 
     try {
@@ -116,7 +117,7 @@ class ClaudeProvider extends ProviderBase {
     try {
       const { system, messages: convertedMessages } = this._convertMessages(messages);
       const result = await this.client.messages.countTokens({
-        model: model || 'claude-3-5-sonnet-20241022',
+        model: model || catalog.getDefaultModel('claude'),
         system: system || undefined,
         messages: convertedMessages,
       });
@@ -136,7 +137,7 @@ class ClaudeProvider extends ProviderBase {
    * @returns {Array<string>}
    */
   getModels() {
-    return ['claude-3-5-sonnet-20241022', 'claude-3-opus-20240229'];
+    return catalog.getModelsForProvider('claude');
   }
 }
 

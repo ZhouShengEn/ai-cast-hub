@@ -8,6 +8,7 @@
 const OpenAI = require('openai');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class GLMProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -26,7 +27,7 @@ class GLMProvider extends ProviderBase {
    * 流式对话
    */
   async *chat(messages, options = {}) {
-    const model = options.model || 'glm-4';
+    const model = options.model || catalog.getDefaultModel('glm');
 
     try {
       const stream = await this.client.chat.completions.create({
@@ -53,7 +54,7 @@ class GLMProvider extends ProviderBase {
    * 非流式对话
    */
   async chatSync(messages, options = {}) {
-    const model = options.model || 'glm-4';
+    const model = options.model || catalog.getDefaultModel('glm');
 
     try {
       const response = await this.client.chat.completions.create({
@@ -71,7 +72,7 @@ class GLMProvider extends ProviderBase {
   }
 
   getModels() {
-    return ['glm-4', 'glm-4-flash'];
+    return catalog.getModelsForProvider('glm');
   }
 }
 

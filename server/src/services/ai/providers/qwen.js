@@ -8,6 +8,7 @@
 const OpenAI = require('openai');
 const ProviderBase = require('../providerBase');
 const logger = require('../../../utils/logger');
+const catalog = require('../modelCatalog');
 
 class QwenProvider extends ProviderBase {
   constructor({ apiKey }) {
@@ -34,7 +35,7 @@ class QwenProvider extends ProviderBase {
    * 流式对话
    */
   async *chat(messages, options = {}) {
-    const model = options.model || 'qwen-plus';
+    const model = options.model || catalog.getDefaultModel('qwen');
 
     try {
       const stream = await this.client.chat.completions.create({
@@ -61,7 +62,7 @@ class QwenProvider extends ProviderBase {
    * 非流式对话
    */
   async chatSync(messages, options = {}) {
-    const model = options.model || 'qwen-plus';
+    const model = options.model || catalog.getDefaultModel('qwen');
 
     try {
       const response = await this.client.chat.completions.create({
@@ -79,7 +80,7 @@ class QwenProvider extends ProviderBase {
   }
 
   getModels() {
-    return ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-plus-latest'];
+    return catalog.getModelsForProvider('qwen');
   }
 }
 
