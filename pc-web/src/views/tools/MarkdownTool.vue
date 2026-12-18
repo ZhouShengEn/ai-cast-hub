@@ -1,7 +1,8 @@
 <template>
-  <div ref="layoutEl" class="h-full flex overflow-hidden bg-white">
+  <div ref="layoutEl" class="h-full flex overflow-hidden bg-white" :data-md-tree-hidden="treeHidden ? 'true' : 'false'">
     <!-- ==================== 左侧：文件树 ==================== -->
     <aside
+      v-show="!treeHidden"
       class="shrink-0 min-w-0 flex flex-col bg-surface-50 border-r border-surface-200 overflow-hidden"
       :style="{ width: leftWidth + 'px' }"
       data-md-tree
@@ -10,8 +11,22 @@
         <div class="flex items-center justify-between gap-1">
           <h1 class="text-[15px] font-semibold text-surface-900 truncate">Markdown On</h1>
           <div class="flex items-center gap-1 shrink-0">
-            <button type="button" class="md-tree-head-btn" title="展开全部目录" data-md-tree-expand-all @click="expandAllFolders">展开</button>
-            <button type="button" class="md-tree-head-btn" title="收起全部目录" data-md-tree-collapse-all @click="collapseAllFolders">收起</button>
+            <button
+              type="button"
+              class="md-tree-head-btn"
+              :title="allFoldersCollapsed ? '展出全部目录' : '收起全部目录'"
+              :data-md-folders-collapsed="allFoldersCollapsed ? 'true' : 'false'"
+              data-md-tree-toggle-all
+              @click="toggleAllFolders"
+            >{{ allFoldersCollapsed ? '全部展出' : '全部收起' }}</button>
+            <button
+              type="button"
+              class="md-tree-btn-icon"
+              title="收起列表"
+              aria-label="收起列表"
+              data-md-tree-hide
+              @click="treeHidden = true"
+            >◂</button>
           </div>
         </div>
         <input
@@ -243,8 +258,25 @@
       </div>
     </aside>
 
+    <!-- 列表收起后的展开入口 -->
+    <div
+      v-if="treeHidden"
+      class="w-8 shrink-0 flex flex-col items-center gap-1 py-2 border-r border-surface-200 bg-surface-50"
+      data-md-tree-rail
+    >
+      <button
+        type="button"
+        class="w-6 h-6 rounded flex items-center justify-center text-xs text-gray-500 hover:text-primary-600 hover:bg-white transition-colors"
+        title="展开列表"
+        aria-label="展开列表"
+        data-md-tree-show
+        @click="treeHidden = false"
+      >▸</button>
+    </div>
+
     <!-- 文件树 ↔ 编辑器 分割线 -->
     <div
+      v-show="!treeHidden"
       class="w-1.5 shrink-0 cursor-col-resize transition-colors self-stretch"
       :class="resizing === 'left' ? 'bg-primary-400' : 'bg-surface-100 hover:bg-primary-200'"
       title="拖拽调整文件树宽度"
@@ -611,6 +643,7 @@ const renameInputRef = ref(null)
 // 布局
 const layoutEl = ref(null)
 const leftWidth = ref(256)
+const treeHidden = ref(false)
 const outlineWidth = ref(220)
 const outlineCollapsed = ref(false)
 const resizing = ref(null)
@@ -979,6 +1012,17 @@ function expandAllFolders() {
 
 function collapseAllFolders() {
   for (const f of folders.value) collapsedFolders.add(String(f.id))
+}
+
+/** 所有目录是否都处于收起状态（决定「全部收起 / 全部展出」按钮文案） */
+const allFoldersCollapsed = computed(() => {
+  const list = folders.value || []
+  return list.length > 0 && list.every((f) => collapsedFolders.has(String(f.id)))
+})
+
+function toggleAllFolders() {
+  if (allFoldersCollapsed.value) expandAllFolders()
+  else collapseAllFolders()
 }
 
 function startRenameFolder(row) {
@@ -3447,6 +3491,25 @@ onUnmounted(() => {
   transition: all 0.15s ease;
 }
 .md-tree-head-btn:hover {
+  border-color: #93c5fd;
+  color: #2563eb;
+}
+
+/* 列表头部图标按钮（收起列表） */
+.md-tree-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  font-size: 11px;
+  color: #6b7280;
+  transition: all 0.15s ease;
+}
+.md-tree-btn-icon:hover {
   border-color: #93c5fd;
   color: #2563eb;
 }

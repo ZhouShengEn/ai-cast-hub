@@ -73,6 +73,26 @@ function savePathFor(id) {
   return path.join(DOWNLOAD_ROOT, id)
 }
 
+/** 任务的所有文件是否已完整存在于本地下载目录（尺寸一致） */
+function allFilesOnDisk(task) {
+  if (!task || !Array.isArray(task.files) || !task.files.length) return false
+  const root = path.resolve(task.savePath || savePathFor(task.id))
+  for (const f of task.files) {
+    const rel = String((f && f.path) || '')
+    if (!rel) return false
+    const candidate = path.resolve(root, rel)
+    if (candidate !== root && !candidate.startsWith(root + path.sep)) return false
+    try {
+      const stat = fs.statSync(candidate)
+      if (!stat.isFile()) return false
+      if (Number(f.length) > 0 && stat.size !== Number(f.length)) return false
+    } catch (_) {
+      return false
+    }
+  }
+  return true
+}
+
 /** 检测本机是否可用 uTP（utp-native 原生模块）：不可用时自动回退为仅 TCP */
 let utpSupportPromise = null
 async function detectUtpSupport() {
@@ -630,7 +650,23 @@ async function createTask(rawMagnet) {
       persist(existing)
       return { task: serialize(existing), reused: true }
     }
-    if (existing.status === 'done') {
+    // 已完成，或历史记录未完成但所有文件其实已完整落盘：直接复用本地文件，不重新下载
+    if (existing.status === 'done' || allFilesOnDisk(existing)) {
+      const total = (existing.files || []).reduce((sum, f) => sum + (Number(f.length) || 0), 0) || existing.totalLength || 0
+      existing.status = 'done'
+      existing.error = ''
+      existing.progress = 1
+      existing.totalLength = total
+      existing.downloaded = total
+      existing.downloadSpeed = 0
+      existing.uploadSpeed = 0
+      existing.peers = 0
+      existing.finishedAt = existing.finishedAt || now
+      existing.updatedAt = now
+      for (const f of existing.files || []) {
+        f.progress = 1
+        f.downloaded = f.length
+      }
       persist(existing)
       return { task: serialize(existing), reused: true }
     }

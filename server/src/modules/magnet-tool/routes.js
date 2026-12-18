@@ -19,6 +19,7 @@
 const { Router } = require('express')
 const fs = require('fs')
 const path = require('path')
+const { pipeline } = require('stream')
 
 const logger = require('../../utils/logger')
 const manager = require('./manager')
@@ -220,24 +221,30 @@ router.get('/stream/:id/:fileIndex', async (req, res) => {
 
     const status = partial ? 206 : 200
 
-    // 已完整下载的文件直接读磁盘（速度最快，也支持已完成任务的任意拖动）
+    // 已下载完成（任务 done 或该文件进度 100%）：直接复用本地已有文件，不再走 P2P / 重新下载
     const fileDone = task.status === 'done' || Number(fileMeta.progress) >= 1
-    let filePath = null
     if (fileDone) {
       const candidate = resolveInside(task.savePath, fileMeta.path)
-      if (candidate && fs.existsSync(candidate)) filePath = candidate
-    }
-    if (filePath) {
-      res.writeHead(status, headers)
-      stream = fs.createReadStream(filePath, { start, end })
-    } else {
-      // 已完成但磁盘文件丢失（被手动移动/清理）：明确提示，避免误导用户以为还在下载
-      if (fileDone) {
+      if (!candidate) {
         return fail(res, 410, '文件已不在下载目录中（可能被移动或清理），请删除该任务后重新下载')
       }
+      try {
+        const stat = fs.statSync(candidate)
+        if (!stat.isFile() || stat.size !== size) {
+          return fail(res, 410, '文件已不在下载目录中（可能被移动或清理），请删除该任务后重新下载')
+        }
+      } catch (_) {
+        return fail(res, 410, '文件已不在下载目录中（可能被移动或清理），请删除该任务后重新下载')
+      }
+      res.writeHead(status, headers)
+      stream = fs.createReadStream(candidate, { start, end })
+    } else {
       // 未下载完成：必须处于下载中，使用 WebTorrent 文件流按 Range 边下边播
       if (task.status === 'metadata') {
         return fail(res, 409, '种子元数据尚未解析完成，请稍候再试')
+      }
+      if (task.status === 'paused' || task.status === 'error' || task.status === 'interrupted') {
+        return fail(res, 409, '任务当前未在下载中，请先继续下载后再播放或下载该文件')
       }
       if (!task.torrent || !task.torrent.files) {
         return fail(res, 409, '任务当前未在下载中，请先继续下载后再播放或下载该文件')
@@ -253,15 +260,24 @@ router.get('/stream/:id/:fileIndex', async (req, res) => {
       res.writeHead(status, headers)
     }
 
-    stream.on('error', (err) => {
-      logger.warn(`[Magnet] 流传输中断 ${task.id}/${index}: ${err.message}`)
-      if (!res.writableEnded) res.destroy(err)
+    // 客户端中断（取消下载 / 拖动播放进度 / 关闭页面）或本地读取失败时安全结束，避免未捕获异常导致服务退出
+    res.on('error', (err) => {
+      if (!err || !['ERR_STREAM_WRITE_AFTER_END', 'ECONNRESET', 'EPIPE'].includes(err.code)) {
+        logger.warn(`[Magnet] 响应写入异常 ${task.id}/${index}: ${(err && err.message) || err}`)
+      }
+      if (stream && !stream.destroyed) stream.destroy()
     })
-    // 客户端关闭连接（暂停播放 / 拖动进度 / 取消下载）时及时释放源流
     res.on('close', () => {
       if (stream && !stream.destroyed) stream.destroy()
     })
-    stream.pipe(res)
+    pipeline(stream, res, (err) => {
+      if (!err) return
+      if (['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_DESTROYED', 'ECONNRESET', 'EPIPE'].includes(err.code)) {
+        if (logger.debug) logger.debug(`[Magnet] 客户端中断文件流 ${task.id}/${index}: ${err.message}`)
+        return
+      }
+      logger.warn(`[Magnet] 流传输中断 ${task.id}/${index}: ${err.message}`)
+    })
   } catch (err) {
     if (stream && !stream.destroyed) stream.destroy()
     handleError(res, err)

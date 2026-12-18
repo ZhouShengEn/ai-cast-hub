@@ -557,7 +557,10 @@ async function browserDownloadFile(task, file) {
 
 async function copyStreamUrl(task, file) {
   if (!task || !file) return
-  const url = `${window.location.origin}${magnetApi.getMagnetStreamUrl(task.id, file.index, true)}`
+  let url = magnetApi.getMagnetStreamUrl(task.id, file.index, true)
+  try {
+    url = new URL(url, window.location.origin).href
+  } catch (_) {}
   try {
     await copyText(url)
     toast?.('下载直链已复制，可直接粘贴到浏览器地址栏', 'success')
