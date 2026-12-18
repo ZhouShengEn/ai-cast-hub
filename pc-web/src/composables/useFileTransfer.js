@@ -29,44 +29,60 @@ export function useFileTransfer() {
   let _transferId = null
   let _transferTimeout = null
 
-  /** 传输超时：30 分钟 */
+  /** 传输超时：30 分钟（中断态保留缓冲 10 分钟便于续传） */
   const TRANSFER_TIMEOUT_MS = 30 * 60 * 1000
+  const INTERRUPTED_TIMEOUT_MS = 10 * 60 * 1000
+  /** 安全上限：分片数 / 单分片大小 / 文件大小（2GB） */
+  const MAX_CHUNKS = 100000
+  const MAX_CHUNK_BYTES = 16 * 1024 * 1024
+  const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
+
+  function _isValidChunkCount(n) {
+    return Number.isInteger(n) && n > 0 && n <= MAX_CHUNKS
+  }
 
   /**
    * 开始接收文件
    * @param {object} meta - { id, fileName, fileSize, totalChunks, checksum, transferId }
    */
   function startReceiving(meta) {
+    if (!meta || typeof meta !== 'object') throw new Error('文件传输元数据非法')
+    const totalChunks = Number(meta.totalChunks)
+    const fileSize = Number(meta.fileSize) || 0
+    // 边界校验：拒绝超大文件/异常分片数，避免按恶意 totalChunks 预分配海量数组导致内存溢出
+    if (!_isValidChunkCount(totalChunks)) throw new Error('文件分片数非法或超出上限')
+    if (fileSize < 0 || fileSize > MAX_FILE_BYTES) throw new Error('文件大小超出上限（2GB）')
     // 如果已有正在进行中的传输，先清理
     if (transferMeta && isReceiving.value) {
       console.warn('[FileTransfer] 已有进行中的传输，先清理旧传输')
     }
 
+    _clearTransferTimeout()
     transferMeta = {
       id: meta.id || `transfer_${Date.now()}`,
-      fileName: meta.fileName || 'unknown',
-      fileSize: meta.fileSize || 0,
-      totalChunks: meta.totalChunks || 0,
+      fileName: String(meta.fileName || 'unknown').slice(0, 255),
+      fileSize,
+      totalChunks,
       checksum: meta.checksum || null,
     }
     _transferId = meta.transferId || null
 
-    // 如果是断点续传（已有部分分片），复用现有缓冲
-    if (meta.resume && chunks.length === transferMeta.totalChunks && receivedCount > 0) {
-      // 保留已有分片，只更新元数据
-      transferMeta.totalChunks = Math.max(transferMeta.totalChunks, chunks.length)
-      // 确保缓冲数组大小匹配
-      if (chunks.length < transferMeta.totalChunks) {
-        const newChunks = new Array(transferMeta.totalChunks)
-        for (let i = 0; i < chunks.length; i++) {
+    // 断点续传：保留已有分片，仅把缓冲数组调整到新的 totalChunks 长度
+    if (meta.resume && chunks.length > 0) {
+      if (chunks.length !== totalChunks) {
+        const newChunks = new Array(totalChunks)
+        const copyLen = Math.min(chunks.length, totalChunks)
+        for (let i = 0; i < copyLen; i++) {
           newChunks[i] = chunks[i]
         }
         chunks = newChunks
       }
+      // 以实际已收分片数重算，避免旧计数与缓冲不一致
+      receivedCount = chunks.filter(Boolean).length
       console.log(`[FileTransfer] 断点续传: 已有 ${receivedCount}/${transferMeta.totalChunks} 分片`)
-    } else if (!meta.resume || chunks.length === 0) {
+    } else {
       // 全新传输或缓冲已丢失，重新初始化
-      chunks = new Array(transferMeta.totalChunks)
+      chunks = new Array(totalChunks)
       receivedCount = 0
     }
 
@@ -93,19 +109,37 @@ export function useFileTransfer() {
    */
   function handleChunk(header, data) {
     if (!transferMeta || !isReceiving.value) return
+    if (!header || typeof header !== 'object') return
 
-    const { seq, total } = header
-    if (total && total !== transferMeta.totalChunks) {
+    const seq = Number(header.seq)
+    const total = header.total !== undefined ? Number(header.total) : transferMeta.totalChunks
+    if (!_isValidChunkCount(total)) {
+      console.warn('[FileTransfer] 非法分片总数，忽略:', header.total)
+      return
+    }
+    if (!Number.isInteger(seq) || seq < 0 || seq >= total) {
+      console.warn('[FileTransfer] 分片序号越界，忽略:', header.seq)
+      return
+    }
+    if (!data || typeof data.byteLength !== 'number' || data.byteLength > MAX_CHUNK_BYTES) {
+      console.warn('[FileTransfer] 分片数据非法或过大，忽略')
+      return
+    }
+
+    if (total !== transferMeta.totalChunks) {
       transferMeta.totalChunks = total
       // 调整缓冲数组大小
-      if (chunks.length < total) {
+      if (chunks.length !== total) {
         const newChunks = new Array(total)
-        for (let i = 0; i < chunks.length; i++) {
+        const copyLen = Math.min(chunks.length, total)
+        for (let i = 0; i < copyLen; i++) {
           newChunks[i] = chunks[i]
         }
         chunks = newChunks
+        receivedCount = newChunks.filter(Boolean).length
       }
     }
+    if (chunks.length < total) chunks.length = total
 
     if (!chunks[seq]) {
       chunks[seq] = data
@@ -205,7 +239,15 @@ export function useFileTransfer() {
     isReceiving.value = false
     fileStore.markTransferInterrupted(transferMeta.id, receivedCount, transferMeta.totalChunks)
     console.log(`[FileTransfer] 传输中断: ${transferMeta.fileName}, 已收 ${receivedCount}/${transferMeta.totalChunks}`)
-    // 不清除 chunks、transferMeta、_transferId，保留以便重连后续传
+    // 保留 chunks/transferMeta/_transferId 以便续传，但缩短保留时长避免长期占用内存
+    _clearTransferTimeout()
+    const metaId = transferMeta.id
+    _transferTimeout = setTimeout(() => {
+      if (transferMeta && transferMeta.id === metaId && !isReceiving.value) {
+        fileStore.expireTransfer(metaId)
+        cleanup()
+      }
+    }, INTERRUPTED_TIMEOUT_MS)
   }
 
   /**

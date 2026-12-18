@@ -34,6 +34,11 @@ const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
 
 /** 单次请求体 / 响应体最大保存长度（超出截断），防止把 store.json 写爆 */
 const MAX_BODY_CHARS = 200 * 1024;
+/** 导入数量上限，防止恶意/异常大文件拖垮内存与 store.json */
+const MAX_IMPORT_FOLDERS = 1000;
+const MAX_IMPORT_APIS = 5000;
+/** URL 长度上限 */
+const MAX_URL_CHARS = 4096;
 
 // ============================================================
 // 通用工具
@@ -345,8 +350,7 @@ function saveApi(payload = {}, id) {
     if (index === -1) return { error: '接口不存在' };
     const prev = apis[index];
 
-    const url =
-      typeof payload.url === 'string' && payload.url.trim() ? payload.url.trim() : prev.url;
+    const url = (typeof payload.url === 'string' && payload.url.trim() ? payload.url.trim() : prev.url || '').slice(0, MAX_URL_CHARS);
     if (!url) return { error: 'URL 不能为空' };
 
     const method = payload.method ? normalizeMethod(payload.method) : prev.method;
@@ -400,7 +404,7 @@ function saveApi(payload = {}, id) {
   }
 
   // ---- 新增 ----
-  const url = typeof payload.url === 'string' ? payload.url.trim() : '';
+  const url = (typeof payload.url === 'string' ? payload.url.trim() : '').slice(0, MAX_URL_CHARS);
   if (!url) return { error: 'URL 不能为空' };
 
   const method = normalizeMethod(payload.method);
@@ -632,6 +636,12 @@ function importData(payload = {}, options = {}) {
   if (!rawFolders.length && !rawApis.length) {
     return { error: '导入内容为空：未找到接口或目录数据' };
   }
+  if (rawFolders.length > MAX_IMPORT_FOLDERS) {
+    return { error: `目录数量超过导入上限（最多 ${MAX_IMPORT_FOLDERS} 个）` };
+  }
+  if (rawApis.length > MAX_IMPORT_APIS) {
+    return { error: `接口数量超过导入上限（最多 ${MAX_IMPORT_APIS} 个）` };
+  }
 
   const mode = options.mode === 'replace' ? 'replace' : 'merge';
   let folders = mode === 'replace' ? [] : listFolders();
@@ -694,7 +704,7 @@ function importData(payload = {}, options = {}) {
   const createdApis = [];
   for (const raw of rawApis) {
     if (!raw || typeof raw !== 'object') continue;
-    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    const url = (typeof raw.url === 'string' ? raw.url.trim() : '').slice(0, MAX_URL_CHARS);
     if (!url) {
       apisSkipped += 1;
       continue;
@@ -719,7 +729,7 @@ function importData(payload = {}, options = {}) {
       url,
       folderId,
       headers: normalizeHeaders(raw.headers),
-      body: typeof raw.body === 'string' ? raw.body : '',
+      body: typeof raw.body === 'string' ? truncateBody(raw.body) : '',
       bodyMode: normalizeBodyMode(raw.bodyMode),
       queryParams: normalizePairs(raw.queryParams),
       cookies: normalizePairs(raw.cookies),
@@ -745,13 +755,35 @@ function importData(payload = {}, options = {}) {
 // 请求记录（始终按时间倒序存储，读取即得倒序）
 // ============================================================
 
-function listRecords() {
-  return readList(KEY_RECORDS);
+/**
+ * 请求记录列表
+ * @param {{summary?: boolean}} [options] - summary=true 时省略体积较大的请求体/响应体（列表默认），详情走 getRecord
+ */
+function listRecords(options = {}) {
+  const records = readList(KEY_RECORDS);
+  if (!options.summary) return records;
+  return records.map((r) => {
+    if (!r || typeof r !== 'object') return r;
+    const { body, responseBody, ...rest } = r;
+    return {
+      ...rest,
+      body: '',
+      responseBody: '',
+      hasBody: typeof body === 'string' && body.length > 0,
+      hasResponseBody: typeof responseBody === 'string' && responseBody.length > 0,
+    };
+  });
+}
+
+/** 获取单条请求记录详情（含 body / responseBody） */
+function getRecord(id) {
+  const record = readList(KEY_RECORDS).find((r) => r && r.id === id);
+  return record || null;
 }
 
 /** 追加一条请求记录 */
 function addRecord(payload = {}) {
-  const url = typeof payload.url === 'string' ? payload.url.trim() : '';
+  const url = (typeof payload.url === 'string' ? payload.url.trim() : '').slice(0, MAX_URL_CHARS);
   if (!url) return { error: 'URL 不能为空' };
 
   const method = normalizeMethod(payload.method);
@@ -815,6 +847,7 @@ module.exports = {
   exportData,
   importData,
   listRecords,
+  getRecord,
   addRecord,
   deleteRecord,
   clearRecords,

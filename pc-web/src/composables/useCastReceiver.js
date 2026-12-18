@@ -98,9 +98,18 @@ export function useCastReceiver(externalVideoRef, options = {}) {
       if (ok) setAudioMuted(false)
     })
   }
-  if (typeof document !== 'undefined') {
+  let _audioGestureBound = false
+  function _bindAudioGesture() {
+    if (_audioGestureBound || typeof document === 'undefined') return
+    _audioGestureBound = true
     document.addEventListener('pointerdown', _unlockAudioOnGesture, { once: true })
   }
+  function _unbindAudioGesture() {
+    if (!_audioGestureBound || typeof document === 'undefined') return
+    _audioGestureBound = false
+    document.removeEventListener('pointerdown', _unlockAudioOnGesture)
+  }
+  _bindAudioGesture()
 
   /** 手机端是否支持系统内录（Android 10+） */
   const systemAudioSupported = ref(false)
@@ -142,6 +151,7 @@ export function useCastReceiver(externalVideoRef, options = {}) {
    * 幂等：重复调用安全（先清理旧 handler）
    */
   function startListening() {
+    _bindAudioGesture()
     // 清除任意残留的旧实例 handler（防止多次进/出投屏页累积，旧实例卸载时未清理导致僵尸 handler）
     for (const h of _castGlobalHandlers.invitation) offMessage('room_invitation', h)
     for (const h of _castGlobalHandlers.roomClosed) offMessage('room_closed', h)
@@ -602,9 +612,41 @@ export function useCastReceiver(externalVideoRef, options = {}) {
     }
   }
 
+  /**
+   * 停止监听（离开投屏页时调用）：移除本实例注册的全部全局 WS 监听与手势监听，
+   * 避免多次进出页面后旧 handler 一直挂在全局 WS 单例上累积。
+   */
+  function stopListening() {
+    if (_invitationHandler) {
+      offMessage('room_invitation', _invitationHandler)
+      const idx = _castGlobalHandlers.invitation.indexOf(_invitationHandler)
+      if (idx >= 0) _castGlobalHandlers.invitation.splice(idx, 1)
+      _invitationHandler = null
+    }
+    if (_roomClosedHandler) {
+      offMessage('room_closed', _roomClosedHandler)
+      const idx = _castGlobalHandlers.roomClosed.indexOf(_roomClosedHandler)
+      if (idx >= 0) _castGlobalHandlers.roomClosed.splice(idx, 1)
+      _roomClosedHandler = null
+    }
+    if (_signalHandler) {
+      offMessage('signal', _signalHandler)
+      _signalHandler = null
+    }
+    _unbindAudioGesture()
+  }
+
+  /** 组件卸载时调用：停止接收并注销所有监听与媒体资源 */
+  function dispose() {
+    stopReceiving()
+    stopListening()
+  }
+
   return {
     startListening,
     stopReceiving,
+    stopListening,
+    dispose,
     setVideoRef,
     connectionState,
     sendControl,

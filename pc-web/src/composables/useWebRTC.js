@@ -26,6 +26,8 @@ function _createInstance(ns, config) {
     iceServers: [...DEFAULT_STUN],
     // ICE 配置拉取 Promise：ensurePC 创建前若仍在拉取则等待，避免用默认 STUN 建连（P1-13）
     iceServersReady: null,
+    // 正在创建 PC 的 Promise（并发 ensurePC 复用同一连接，避免创建多个 PC 泄漏）
+    pcPromise: null,
     connectionState: ref('new'),
     remoteStream: shallowRef(null),
     // 手动兜底流：当远端 ontrack 未关联 MediaStream（event.streams 为空）时，
@@ -41,22 +43,39 @@ function _createInstance(ns, config) {
   const log = (...args) => console.log(`[WebRTC:${ns}]`, ...args)
   const warn = (...args) => console.warn(`[WebRTC:${ns}]`, ...args)
 
-  /** 初始化 RTCPeerConnection */
+  /** 初始化 RTCPeerConnection（并发安全：同一时刻只创建一个 PC） */
   async function ensurePC() {
     if (state.pc) return state.pc
+    if (state.pcPromise) return state.pcPromise
 
-    // 若 ICE 配置仍在拉取，等待其完成再建 PC，否则会用默认 STUN 建连，
-    // 对称 NAT 下缺 TURN 将导致 WebRTC 连接失败（P1-13）
-    if (state.iceServersReady) {
-      try { await state.iceServersReady } catch (_) {}
-    }
+    state.pcPromise = (async () => {
+      // 若 ICE 配置仍在拉取，等待其完成再建 PC，否则会用默认 STUN 建连，
+      // 对称 NAT 下缺 TURN 将导致 WebRTC 连接失败（P1-13）
+      if (state.iceServersReady) {
+        try { await state.iceServersReady } catch (_) {}
+      }
+      if (state.pc) return state.pc
 
-    const mergedConfig = {
-      iceServers: state.iceServers,
-      ...config,
+      const mergedConfig = {
+        iceServers: state.iceServers,
+        ...config,
+      }
+      state.pc = new RTCPeerConnection(mergedConfig)
+      log('创建 RTCPeerConnection, ICE servers:', state.iceServers.length)
+      bindPcEvents()
+      return state.pc
+    })()
+    try {
+      return await state.pcPromise
+    } finally {
+      state.pcPromise = null
     }
-    state.pc = new RTCPeerConnection(mergedConfig)
-    log('创建 RTCPeerConnection, ICE servers:', state.iceServers.length)
+  }
+
+  /** 绑定 PC 事件（在 ensurePC 内部调用一次） */
+  function bindPcEvents() {
+    if (!state.pc || state.pc._wbBound) return
+    state.pc._wbBound = true
 
     state.pc.onconnectionstatechange = () => {
       state.connectionState.value = state.pc.connectionState
@@ -100,7 +119,6 @@ function _createInstance(ns, config) {
       state.dataChannelCallbacks.forEach((fn) => fn(event.channel))
     }
 
-    return state.pc
   }
 
   /** 设置 H.264 视频解码偏好 */
@@ -134,18 +152,40 @@ function _createInstance(ns, config) {
     }
   }
 
-  /** 重置 PC */
+  /** 重置 PC（幂等；释放数据通道、远端媒体轨与手动兜底流） */
   function resetPC() {
     if (state.dataChannel.value) {
-      try { state.dataChannel.value.close() } catch (_) {}
+      try {
+        state.dataChannel.value.onopen = null
+        state.dataChannel.value.onclose = null
+        state.dataChannel.value.onmessage = null
+        state.dataChannel.value.onerror = null
+        state.dataChannel.value.close()
+      } catch (_) {}
       state.dataChannel.value = null
     }
     if (state.pc) {
-      try { state.pc.close() } catch (_) {}
+      try {
+        state.pc.onconnectionstatechange = null
+        state.pc.oniceconnectionstatechange = null
+        state.pc.onicecandidate = null
+        state.pc.ontrack = null
+        state.pc.ondatachannel = null
+        state.pc.close()
+      } catch (_) {}
       state.pc = null
     }
+    // 释放远端轨道（避免远端 MediaStream 长期占用解码器/网络资源）
+    const oldStream = state.remoteStream.value
+    if (oldStream && typeof oldStream.getTracks === 'function') {
+      try { oldStream.getTracks().forEach((t) => t.stop()) } catch (_) {}
+    }
+    if (state.manualStream) {
+      try { state.manualStream.getTracks().forEach((t) => t.stop()) } catch (_) {}
+      state.manualStream = null
+    }
     state.remoteStream.value = null
-    state.manualStream = null
+    state.pcPromise = null
     state.connectionState.value = 'new'
     log('PC 已重置')
   }

@@ -9,8 +9,10 @@ const DEFAULT_CONFIG = {
 
 const SSE_FALLBACK_MESSAGE = '消息发送失败，请稍后重试'
 
-// 配置持久化去重：拖动温度滑块时不产生大量请求
-let configPersistTimer = null
+// 配置持久化去重：按对话分别防抖，拖动温度滑块时不产生大量请求（也不把配置写到别的对话）
+const configPersistTimers = new Map()
+/** 消息缓存最多保留的对话数量（超出淘汰最久未用的缓存，避免内存持续增长） */
+const MAX_MESSAGE_CACHE_CONVS = 30
 
 /**
  * 对话状态 Store — 管理对话列表、消息、流式输出、对话级参数
@@ -35,6 +37,11 @@ export const useChatStore = defineStore('chat', {
     modelMetaMap: {},
     error: null,
     _abortController: null,
+    /** 当前流所属对话/消息（切换对话时仍能把 token 写回原对话缓存） */
+    _streamConvId: null,
+    _streamMsgId: null,
+    /** selectConversation 竞态序号 */
+    _selectSeq: 0,
   }),
 
   getters: {
@@ -115,17 +122,31 @@ export const useChatStore = defineStore('chat', {
       return conv
     },
 
-    /** 把当前消息流同步到该对话的缓存 */
+    /** 把当前消息流同步到该对话的缓存（带上限淘汰，防止历史对话缓存无限堆积） */
     syncMessageCache(convId) {
       if (!convId) return
-      this.messageCache[String(convId)] = this.messages.map((m) => this.normalizeMessage(m))
+      const key = String(convId)
+      const normalized = this.messages.map((m) => this.normalizeMessage(m))
+      // 重新插入保证顺序反映最近使用
+      delete this.messageCache[key]
+      this.messageCache[key] = normalized
+      const keys = Object.keys(this.messageCache)
+      if (keys.length > MAX_MESSAGE_CACHE_CONVS) {
+        for (const k of keys) {
+          if (keys.length <= MAX_MESSAGE_CACHE_CONVS) break
+          if (k === key) continue
+          delete this.messageCache[k]
+          keys.splice(keys.indexOf(k), 1)
+        }
+      }
     },
 
-    /** 选择对话并加载消息，同时恢复该对话的参数配置 */
+    /** 选择对话并加载消息，同时恢复该对话的参数配置（带竞态保护：快速切换时只采用最后一次选择的结果） */
     async selectConversation(convId) {
       this.activeConversationId = convId
       this.error = null
       const key = String(convId)
+      const reqToken = (this._selectSeq = (this._selectSeq || 0) + 1)
 
       // 先用缓存恢复完整上下文，避免切换瞬间空白
       this.messages = Array.isArray(this.messageCache[key])
@@ -137,6 +158,10 @@ export const useChatStore = defineStore('chat', {
 
       try {
         const data = await chatApi.getMessages(convId)
+        // 等待期间用户已切到其它对话：丢弃过期响应，避免把旧对话消息盖到新对话上
+        if (reqToken !== this._selectSeq || String(this.activeConversationId) !== key) {
+          return this.messages
+        }
         const list = Array.isArray(data) ? data : (Array.isArray(data?.messages) ? data.messages : [])
         if (list.length || !this.messages.length) {
           this.messages = list.map((m) => this.normalizeMessage(m))
@@ -144,8 +169,10 @@ export const useChatStore = defineStore('chat', {
         }
         return this.messages
       } catch (err) {
+        if (reqToken === this._selectSeq && String(this.activeConversationId) === key) {
+          this.error = err.message
+        }
         // 接口失败时保留已缓存的上下文，不把已加载的消息清空
-        this.error = err.message
         return this.messages
       }
     },
@@ -175,14 +202,16 @@ export const useChatStore = defineStore('chat', {
       const convId = conv.id
       if (!convId || String(convId).startsWith('temp_')) return
 
-      clearTimeout(configPersistTimer)
-      configPersistTimer = setTimeout(async () => {
+      const key = String(convId)
+      if (configPersistTimers.has(key)) clearTimeout(configPersistTimers.get(key))
+      configPersistTimers.set(key, setTimeout(async () => {
+        configPersistTimers.delete(key)
         try {
           await chatApi.updateConfig(convId, config)
         } catch (_) {
           // 配置同步失败不阻塞聊天，本地配置与对话对象已生效
         }
-      }, 200)
+      }, 200))
     },
 
     /** 创建新对话（立即调用后端持久化，失败降级为临时对话，不阻塞 UI） */
@@ -197,6 +226,7 @@ export const useChatStore = defineStore('chat', {
       }
       this.conversations.unshift(tempConv)
       this.activeConversationId = tempConv.id
+      this._selectSeq = (this._selectSeq || 0) + 1
       this.messages = []
       this.streamingContent = ''
       this.config = { model, ...DEFAULT_CONFIG }
@@ -227,7 +257,14 @@ export const useChatStore = defineStore('chat', {
       try {
         if (!String(convId).startsWith('temp_')) await chatApi.deleteConversation(convId)
         this.conversations = this.conversations.filter((c) => String(c.id) !== String(convId))
+        // 清理该对话的消息缓存与待执行的配置持久化定时器，避免残留占用内存/误写
+        delete this.messageCache[String(convId)]
+        if (configPersistTimers.has(String(convId))) {
+          clearTimeout(configPersistTimers.get(String(convId)))
+          configPersistTimers.delete(String(convId))
+        }
         if (String(this.activeConversationId) === String(convId)) {
+          this.cancelStream()
           this.activeConversationId = null
           this.messages = []
           this.streamingContent = ''
@@ -243,9 +280,18 @@ export const useChatStore = defineStore('chat', {
      * onError 回调的 err 携带 type：auth/rate_limit/model/timeout/network/stream/quota/unknown
      */
     async sendMessage(convId, content, model, { onToken, onDone, onError } = {}) {
+      // 并发互斥：同一时刻只允许一条流式回复，避免两个流同时写 streamingContent 互相覆盖
+      if (this.streaming) {
+        const busyErr = new Error('上一条消息仍在生成中，请稍候或先停止生成')
+        busyErr.type = 'busy'
+        if (onError) onError(busyErr)
+        return
+      }
       this.error = null
       this.streaming = true
       this.streamingContent = ''
+      this._streamConvId = String(convId)
+      this._streamMsgId = null
 
       this.messages.push({
         id: `user_${Date.now()}`,
@@ -254,6 +300,7 @@ export const useChatStore = defineStore('chat', {
         createdAt: new Date().toISOString(),
       })
       const aiMsgId = `ai_${Date.now()}`
+      this._streamMsgId = aiMsgId
       this.messages.push({
         id: aiMsgId,
         role: 'assistant',
@@ -372,7 +419,11 @@ export const useChatStore = defineStore('chat', {
           this.appendErrorMessage(err.message || SSE_FALLBACK_MESSAGE)
         }
         this.error = err.message
-        this.syncMessageCache(activeConvId)
+        this._streamConvId = null
+        this._streamMsgId = null
+        if (String(this.activeConversationId) === String(activeConvId)) {
+          this.syncMessageCache(activeConvId)
+        }
         if (onError) onError(err)
       }
     },
@@ -400,23 +451,49 @@ export const useChatStore = defineStore('chat', {
 
     appendStreamToken(msgId, token) {
       this.streamingContent += token
-      const msg = this.messages.find((m) => m.id === msgId)
-      if (msg) msg.content = this.streamingContent
-      this.syncMessageCache(this.activeConversationId)
+      const streamConv = this._streamConvId || this.activeConversationId
+      const isViewingStreamConv = String(this.activeConversationId) === String(streamConv)
+      if (isViewingStreamConv) {
+        const msg = this.messages.find((m) => m.id === msgId)
+        if (msg) msg.content = this.streamingContent
+        this.syncMessageCache(streamConv)
+      } else {
+        // 用户已切到其它对话：只更新流所属对话的缓存，不污染当前视图
+        const cached = this.messageCache[String(streamConv)]
+        if (Array.isArray(cached)) {
+          const hit = cached.find((m) => m.id === msgId)
+          if (hit) hit.content = this.streamingContent
+        }
+      }
     },
 
     finishStream(msgId) {
       this.streaming = false
       this._abortController = null
-      const msg = this.messages.find((m) => m.id === msgId)
-      // 后端会先发 type=done 再发 [DONE]，两个事件都会走到这里。
-      // 第二次调用时 streamingContent 已被清空，必须跳过，否则会把已生成的回复覆盖成空串。
-      if (msg && msg.streaming) {
-        msg.content = this.streamingContent
-        msg.streaming = false
+      const streamConv = this._streamConvId || this.activeConversationId
+      const isViewingStreamConv = String(this.activeConversationId) === String(streamConv)
+      if (isViewingStreamConv) {
+        const msg = this.messages.find((m) => m.id === msgId)
+        // 后端会先发 type=done 再发 [DONE]，两个事件都会走到这里。
+        // 第二次调用时 streamingContent 已被清空，必须跳过，否则会把已生成的回复覆盖成空串。
+        if (msg && msg.streaming) {
+          msg.content = this.streamingContent
+          msg.streaming = false
+        }
+        this.syncMessageCache(streamConv)
+      } else {
+        const cached = this.messageCache[String(streamConv)]
+        if (Array.isArray(cached)) {
+          const hit = cached.find((m) => m.id === msgId)
+          if (hit) {
+            if (hit.streaming) hit.content = this.streamingContent
+            hit.streaming = false
+          }
+        }
       }
       this.streamingContent = ''
-      this.syncMessageCache(this.activeConversationId)
+      this._streamConvId = null
+      this._streamMsgId = null
     },
 
     _replaceTempConversation(tempId, realId, realConv) {

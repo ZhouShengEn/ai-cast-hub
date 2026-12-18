@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -34,7 +35,10 @@ class _PendingSend {
   final int fileSize;
   final String fileMimeType;
   final int totalChunks;
-  final Uint8List bytes;
+  /// 小文件/内存兜底数据（优先使用 path 按片读取，避免整文件常驻内存）
+  final Uint8List? bytes;
+  /// 本地文件路径（按分片懒加载读取，2GB 文件也不会占满内存）
+  final String? path;
   Timer? timeoutTimer;
   _PendingSend({
     required this.id,
@@ -42,7 +46,8 @@ class _PendingSend {
     required this.fileSize,
     required this.fileMimeType,
     required this.totalChunks,
-    required this.bytes,
+    this.bytes,
+    this.path,
   });
 }
 
@@ -69,6 +74,7 @@ class MessageService {
   final WebrtcService _webrtc = WebrtcService();
 
   StreamSubscription? _wsSub;
+  StreamSubscription? _remoteDcSub;
   String? _roomId;
   bool _connected = false;
 
@@ -119,6 +125,10 @@ class MessageService {
   /// 保留旧的「二进制包 + file_start/file_end」协议（无 base64 开销），
   /// 只放大分片并去掉固定休眠，速度可提升一个数量级。
   static const int _chunkSize = 64 * 1024;
+  /// 传输安全上限（与 Web 端保持一致）：2GB / 最大分片数 / 单包上限
+  static const int _maxTransferBytes = 2 * 1024 * 1024 * 1024;
+  static const int _maxChunks = (_maxTransferBytes ~/ _chunkSize) + 16;
+  static const int _maxChunkBytes = _chunkSize + 1024 * 1024;
 
   /// 发送缓冲水位上限（2MB）：只有超过才等待，不再每片固定休眠
   static const int _backlogLimit = 2 * 1024 * 1024;
@@ -409,7 +419,8 @@ class MessageService {
 
       // 监听远端创建的DataChannel（PC端会创建message通道）
       _dcOpenCompleter = Completer<void>();
-      _webrtc.onRemoteDataChannel.listen((channel) {
+      await _remoteDcSub?.cancel();
+      _remoteDcSub = _webrtc.onRemoteDataChannel.listen((channel) {
         _msgLog('收到远端DataChannel: ${channel.label}，设置监听');
         channel.onMessage = (webrtc.RTCDataChannelMessage msg) => _onDC(msg);
         channel.onDataChannelState = (webrtc.RTCDataChannelState state) {
@@ -447,11 +458,10 @@ class MessageService {
         _msgLog('通道已建立 (DC open) - 响应PC邀请');
         onConnected?.call();
       } catch (e) {
-        _msgLog('DC open 超时: $e');
-        // 超时后也尝试标记连接，可能DC已打开但事件未触发
-        _connected = true;
-        _msgLog('标记已连接（DC open超时）');
-        onConnected?.call();
+        // DC 未真正打开：绝不伪装成已连接（否则消息发送全部失败且 UI 误显示在线）
+        _msgLog('DC open 超时/失败，保持未连接: $e');
+        _connected = false;
+        onDisconnected?.call();
       }
     } catch (e) {
       _msgLog('接受房间邀请失败: $e');
@@ -574,17 +584,25 @@ class MessageService {
 
     final idLen = packet[0];
     final headerSize = 1 + idLen + 4 + 4;
-    if (packet.length < headerSize) {
-      _msgLog('RECV 二进制包头不完整: packet=${packet.length} header=$headerSize idLen=$idLen');
+    if (idLen <= 0 || idLen > 128 || packet.length < headerSize) {
+      _msgLog('RECV 二进制包头非法/不完整: packet=${packet.length} header=$headerSize idLen=$idLen');
       return;
     }
 
-    final id = utf8.decode(packet.sublist(1, 1 + idLen));
+    final id = utf8.decode(packet.sublist(1, 1 + idLen), allowMalformed: true);
     final header = ByteData.sublistView(packet);
     final seq = header.getUint32(1 + idLen, Endian.big);
     final total = header.getUint32(1 + idLen + 4, Endian.big);
+    if (total <= 0 || total > _maxChunks || seq < 0 || seq >= total) {
+      _msgLog('RECV 非法分片头: id=${_safeId(id)} seq=$seq/$total');
+      return;
+    }
 
     final chunkData = packet.sublist(headerSize);
+    if (chunkData.length > _maxChunkBytes) {
+      _msgLog('RECV 分片过大，丢弃: id=${_safeId(id)} size=${chunkData.length}');
+      return;
+    }
     final meta = _fileMetas[id];
 
     if (meta == null) {
@@ -648,11 +666,14 @@ class MessageService {
   /// 发送文件（流控：二进制 DataChannel + 动态流控）
   /// 支持断点续传：中断后保留文件数据，重连后可恢复
   Future<ChatMessage?> sendFile() async {
-    final pick = await FilePicker.platform.pickFiles(allowMultiple: false, withData: true);
+    // 不把整文件读入内存（withData: false）：2GB 文件 withData:true 会直接 OOM
+    final pick = await FilePicker.platform.pickFiles(allowMultiple: false, withData: false);
     if (pick == null || pick.files.isEmpty) return null;
     final f = pick.files.first;
-    final bytes = f.bytes;
-    if (bytes == null) throw Exception('无法读取文件');
+    final path = f.path;
+    final size = f.size;
+    if (path == null || path.isEmpty) throw Exception('无法读取文件');
+    if (size < 0 || size > _maxTransferBytes) throw Exception('文件大小超出上限（2GB）');
 
     final dc = _webrtc.dataChannel;
     if (dc == null || dc.state != webrtc.RTCDataChannelState.RTCDataChannelOpen) {
@@ -662,33 +683,64 @@ class MessageService {
     final msg = ChatMessage(
       id: 'f_${DateTime.now().millisecondsSinceEpoch}', roomId: _roomId ?? '',
       type: MessageType.file, status: MessageStatus.sending,
-      fileName: f.name, fileSize: f.size,
+      fileName: f.name, fileSize: size,
       fileMimeType: _mime(f.name), timestamp: DateTime.now(),
     );
 
-    const cs = _chunkSize; // 16KB per chunk
-    final total = (bytes.length + cs - 1) ~/ cs;
+    const cs = _chunkSize;
+    final total = (size + cs - 1) ~/ cs;
+    if (total <= 0 || total > _maxChunks) throw Exception('文件分片数超出上限');
 
-    // 创建待发送记录（用于断点续传）
-    _pendingSends[msg.id] = _PendingSend(
-      id: msg.id, fileName: f.name, fileSize: f.size,
-      fileMimeType: _mime(f.name), totalChunks: total, bytes: bytes,
+    // 创建待发送记录（用于断点续传）：保存路径，按片读取
+    final pending = _PendingSend(
+      id: msg.id, fileName: f.name, fileSize: size,
+      fileMimeType: _mime(f.name), totalChunks: total, path: path,
     );
+    _pendingSends[msg.id] = pending;
     _startFileTimer(msg.id);
 
     // 立即通知 UI：文件消息已创建，开始发送
     _progressCtl.add({
       'id': msg.id, 'progress': 0.0, 'start': true,
-      'fileName': f.name, 'fileSize': f.size,
+      'fileName': f.name, 'fileSize': size,
       'fileMimeType': _mime(f.name), 'isFromMe': true,
     });
 
-    return _startSendingFile(msg, bytes, total, dc);
+    return _startSendingFile(msg, pending, total, dc);
+  }
+
+  /// 读取待发送文件的指定字节区间（优先按路径分片读取，避免整文件常驻内存）
+  Future<Uint8List> _readPendingChunk(_PendingSend pending, RandomAccessFile? raf, int start, int end) async {
+    if (raf != null) {
+      await raf.setPosition(start);
+      return await raf.read(end - start);
+    }
+    final bytes = pending.bytes;
+    if (bytes == null) throw Exception('文件数据不可用');
+    final s = start.clamp(0, bytes.length);
+    final e = end.clamp(s, bytes.length);
+    return Uint8List.fromList(bytes.sublist(s, e));
   }
 
   /// 执行文件发送（chunk 循环）
   Future<ChatMessage> _startSendingFile(
-    ChatMessage msg, Uint8List bytes, int total, webrtc.RTCDataChannel dc,
+    ChatMessage msg, _PendingSend pending, int total, webrtc.RTCDataChannel dc,
+  ) async {
+    final totalBytes = pending.path != null ? pending.fileSize : (pending.bytes?.length ?? pending.fileSize);
+    RandomAccessFile? raf;
+    if (pending.path != null) {
+      raf = await File(pending.path!).open();
+    }
+    try {
+      return await _startSendingFileInner(msg, pending, total, totalBytes, dc, raf);
+    } finally {
+      try { await raf?.close(); } catch (_) {}
+    }
+  }
+
+  Future<ChatMessage> _startSendingFileInner(
+    ChatMessage msg, _PendingSend pending, int total, int totalBytes,
+    webrtc.RTCDataChannel dc, RandomAccessFile? raf,
   ) async {
     const cs = _chunkSize;
 
@@ -733,9 +785,9 @@ class MessageService {
       }
 
       final s = i * cs;
-      if (s >= bytes.length) break;
-      final e = (s + cs).clamp(0, bytes.length);
-      final chunkData = bytes.sublist(s, e);
+      if (s >= totalBytes) break;
+      final e = (s + cs).clamp(0, totalBytes);
+      final chunkData = await _readPendingChunk(pending, raf, s, e);
 
       // 构造二进制头: [1b idLen][idLen b fileId][4b seq BE][4b total BE][data]
       final header = ByteData(1 + idLen + 4 + 4);
@@ -823,7 +875,19 @@ class MessageService {
     final idBytes = utf8.encode(fileId);
     final idLen = idBytes.length;
     const cs = _chunkSize;
+    final totalBytes = pending.path != null ? pending.fileSize : (pending.bytes?.length ?? pending.fileSize);
+    RandomAccessFile? raf;
+    if (pending.path != null) {
+      try {
+        raf = await File(pending.path!).open();
+      } catch (e) {
+        _msgLog('SEND 续传打开文件失败: $e');
+        _progressCtl.add({'id': fileId, 'progress': 0.0, 'interrupted': true});
+        return;
+      }
+    }
 
+    try {
     int sentCount = receivedChunks.length;
     // 速率统计
     var lastSampleAt = DateTime.now();
@@ -846,8 +910,9 @@ class MessageService {
       }
 
       final s = i * cs;
-      final e = (s + cs).clamp(0, pending.bytes.length);
-      final chunkData = pending.bytes.sublist(s, e);
+      if (s >= totalBytes) break;
+      final e = (s + cs).clamp(0, totalBytes);
+      final chunkData = await _readPendingChunk(pending, raf, s, e);
 
       final header = ByteData(1 + idLen + 4 + 4);
       header.setUint8(0, idLen);
@@ -890,6 +955,9 @@ class MessageService {
 
     _cancelFileTimer(fileId);
     _pendingSends.remove(fileId);
+    } finally {
+      try { await raf?.close(); } catch (_) {}
+    }
   }
 
   /// 取消「发送中」的传输：清理本地资源 + 下发取消指令 + 同步 UI
@@ -935,9 +1003,25 @@ class MessageService {
   final Map<String, Map<String, dynamic>> _fileMetas = {};
 
   void _handleFileStart(Map<String, dynamic> d) {
-    final id = d['id'] as String;
-    final totalChunks = d['totalChunks'] as int;
+    final rawId = d['id'];
+    final id = rawId is String ? rawId : '';
+    final totalChunks = d['totalChunks'];
+    final fileSize = d['fileSize'];
     final isResume = d['resume'] == true;
+
+    // 协议边界校验：拒绝异常 id / 分片数 / 大小，避免 List.filled 巨量预分配导致 OOM
+    if (id.isEmpty || id.length > 128 || totalChunks is! int || totalChunks <= 0 ||
+        totalChunks > _maxChunks || fileSize is! int || fileSize < 0 ||
+        fileSize > _maxTransferBytes) {
+      _msgLog('RECV 拒绝非法 file_start: id=${_safeId(id)} total=$totalChunks size=$fileSize');
+      final dc = _webrtc.dataChannel;
+      if (dc != null && dc.state == webrtc.RTCDataChannelState.RTCDataChannelOpen) {
+        try {
+          dc.send(webrtc.RTCDataChannelMessage(jsonEncode({'type': 'cancel', 'id': id})));
+        } catch (_) {}
+      }
+      return;
+    }
 
     // 已取消的传输：对端可能还有在途分片，直接忽略，避免「取消后又冒出一条记录」
     if (_cancelledTransfers.contains(id)) {
@@ -1004,6 +1088,19 @@ class MessageService {
       return;
     }
     final buf = meta['buffer'] as List<Uint8List?>;
+    // 边界校验：seq 必须落在缓冲范围内、total 与 meta 一致、单包不过大
+    if (seq < 0 || seq >= buf.length) {
+      _msgLog('RECV ⚠ 分片序号越界: id=${_safeId(id)} seq=$seq bufLen=${buf.length}');
+      return;
+    }
+    if (total != (meta['totalChunks'] as int)) {
+      _msgLog('RECV ⚠ 分片 total 不一致: id=${_safeId(id)} total=$total meta=${meta['totalChunks']}');
+      return;
+    }
+    if (chunkBytes.length > _maxChunkBytes) {
+      _msgLog('RECV ⚠ 分片过大: id=${_safeId(id)} size=${chunkBytes.length}');
+      return;
+    }
     // 跳过已接收的分片（用于断点续传去重）
     if (buf[seq] != null) return;
 
@@ -1213,7 +1310,7 @@ class MessageService {
               fileSize: pending.fileSize, fileMimeType: pending.fileMimeType,
               timestamp: DateTime.now(),
             ),
-            pending.bytes, pending.totalChunks, dc,
+            pending, pending.totalChunks, dc,
           );
         }
       });
@@ -1338,6 +1435,8 @@ class MessageService {
     }
     _peerJoinedCompleter = null;
     _webrtc.close();
+    _remoteDcSub?.cancel();
+    _remoteDcSub = null;
     _roomId = null;
     _connected = false;
     _dcOpenCompleter = null;

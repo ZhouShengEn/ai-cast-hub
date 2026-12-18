@@ -60,6 +60,24 @@ class AntiTheftService : Service() {
 
         fun startAlarm(context: Context) = sendAction(context, ACTION_START_ALARM)
 
+        private const val PREFS_NAME = "ai_cast_hub_alarm"
+        private const val KEY_PENDING_ALARM_VOLUME = "pending_alarm_volume"
+
+        /** 进程冷启动时恢复上一次响铃因进程被杀未来得及还原的闹钟音量 */
+        fun restoreSavedAlarmVolume(context: Context) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val pending = prefs.getInt(KEY_PENDING_ALARM_VOLUME, -1)
+            if (pending < 0) return
+            prefs.edit().remove(KEY_PENDING_ALARM_VOLUME).apply()
+            try {
+                val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.setStreamVolume(AudioManager.STREAM_ALARM, pending, 0)
+                Log.i(TAG, "已恢复上一次响铃遗留的闹钟音量: $pending")
+            } catch (e: Exception) {
+                Log.w(TAG, "恢复遗留闹钟音量失败: ${e.message}")
+            }
+        }
+
         fun stopAlarm(context: Context) = sendAction(context, ACTION_STOP_ALARM)
 
         fun startLocationSharing(context: Context) = sendAction(context, ACTION_START_LOCATION)
@@ -145,6 +163,10 @@ class AntiTheftService : Service() {
 
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         originalAlarmVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+        try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_PENDING_ALARM_VOLUME, originalAlarmVolume).apply()
+        } catch (_: Exception) {}
         val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0)
 
@@ -244,6 +266,10 @@ class AntiTheftService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "恢复原始音量失败", e)
             }
+            try {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_PENDING_ALARM_VOLUME).apply()
+            } catch (_: Exception) {}
             originalAlarmVolume = -1
         }
 

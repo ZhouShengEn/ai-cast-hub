@@ -46,38 +46,51 @@ export function useSSE() {
       const decoder = new TextDecoder()
       let buffer = ''
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
 
-        buffer += decoder.decode(value, { stream: true })
+          buffer += decoder.decode(value, { stream: true })
 
-        // 解析 SSE 格式
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
+          // 解析 SSE 格式
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
 
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue
 
-          const payload = line.slice(6).trim()
+            const payload = line.slice(6).trim()
 
-          // 流结束标记
-          if (payload === '[DONE]') {
-            isStreaming.value = false
-            if (_onDone) _onDone()
-            return
-          }
+            // 流结束标记
+            if (payload === '[DONE]') {
+              isStreaming.value = false
+              if (_onDone) _onDone()
+              return
+            }
 
-          // 先检查原始 payload 是否为错误类型（避免 JSON 解析失败时丢失错误）
-          const isErrorPayload = payload.includes('"type":"error"') || payload.includes("'type':'error'")
+            // 先检查原始 payload 是否为错误类型（避免 JSON 解析失败时丢失错误）
+            const isErrorPayload = payload.includes('"type":"error"') || payload.includes("'type':'error'")
 
-          let parsed
-          try {
-            parsed = JSON.parse(payload)
+            let parsed
+            try {
+              parsed = JSON.parse(payload)
+            } catch (parseErr) {
+              if (isErrorPayload) {
+                const err = new Error('SSE 流错误')
+                err._sseNotified = true
+                if (_onError) _onError(err)
+                throw err
+              }
+              // JSON 不完整（跨 TCP 分片），放回 buffer
+              buffer = line + '\n' + buffer
+              continue
+            }
 
-            // 错误类型
+            // 错误类型（只通知一次，避免外层 catch 重复回调）
             if (parsed.type === 'error') {
               const err = new Error(parsed.error || 'SSE 流错误')
+              err._sseNotified = true
               if (_onError) _onError(err)
               throw err
             }
@@ -87,28 +100,23 @@ export function useSSE() {
             if (token && _onToken) {
               _onToken(token)
             }
-          } catch (parseErr) {
-            // 如果是错误类型 payload 但 JSON 解析失败，直接抛出
-            if (isErrorPayload) {
-              const err = new Error('SSE 流错误')
-              if (_onError) _onError(err)
-              throw err
-            }
-            // JSON 不完整（跨 TCP 分片），放回 buffer
-            buffer = line + '\n' + buffer
           }
         }
+      } finally {
+        // 无论正常结束、错误还是中断，都主动取消 reader 释放底层流
+        try { await reader.cancel() } catch (_) {}
       }
 
       // 流自然结束
       isStreaming.value = false
       if (_onDone) _onDone()
     } catch (err) {
-      if (err.name === 'AbortError') {
+      if (err && err.name === 'AbortError') {
         isStreaming.value = false
         return
       }
       isStreaming.value = false
+      if (err && err._sseNotified) return
       if (_onError) _onError(err)
       else throw err
     }

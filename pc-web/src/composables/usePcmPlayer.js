@@ -24,6 +24,8 @@ export function usePcmPlayer() {
   let gainNode = null
   /** 待播放的 AudioBuffer 队列 */
   let queue = []
+  /** 是否处于预缓冲阶段：攒够 PREBUFFER_FRAMES 帧才开始排程播放 */
+  let prebuffering = true
   /** 下一帧的播放时刻（AudioContext 时间轴，秒） */
   let nextStartTime = 0
   let sampleRate = 44100
@@ -40,9 +42,22 @@ export function usePcmPlayer() {
   /** 按手机端上报的格式初始化（sampleRate / channels 必须与采集端一致） */
   function configure(format) {
     if (!format) return
-    sampleRate = format.sampleRate || 44100
-    channels = format.channels || 2
+    const nextRate = Number(format.sampleRate) > 0 ? Number(format.sampleRate) : 44100
+    const nextChannels = Number(format.channels) > 0 ? Number(format.channels) : 2
+    if (nextRate === sampleRate && nextChannels === channels) return
+    sampleRate = nextRate
+    channels = nextChannels
     console.log('[PcmPlayer] 音频格式:', sampleRate, 'Hz /', channels, 'ch')
+    // 采样率/声道变化：旧 AudioContext 采样率不再匹配，需关闭重建（保留 mute 状态）
+    if (ctx) {
+      try { ctx.close() } catch (_) {}
+      ctx = null
+      gainNode = null
+      queue = []
+      nextStartTime = 0
+      prebuffering = true
+      isPlaying.value = false
+    }
   }
 
   function ensureContext() {
@@ -87,15 +102,18 @@ export function usePcmPlayer() {
 
   /** 前瞻调度：把队列里的帧按采样时钟排进播放时间轴 */
   function _schedule() {
-    if (!ctx) return
+    if (!ctx || !gainNode) return
+    // 预缓冲未满：不排程，等 enqueue 攒够 PREBUFFER_FRAMES 帧再开始播放
+    if (prebuffering) return
 
     if (queue.length === 0) {
-      // 缓冲见底：停止发声，等重新攒够再播
+      // 缓冲见底：停止发声，重新进入预缓冲，等攒够再播
       if (isPlaying.value) {
         console.log('[PcmPlayer] 缓冲见底，暂停等待')
       }
       isPlaying.value = false
       nextStartTime = 0
+      prebuffering = true
       return
     }
 
@@ -129,7 +147,8 @@ export function usePcmPlayer() {
     queue.push(_toAudioBuffer(int16))
     while (queue.length > MAX_QUEUE_FRAMES) queue.shift()
 
-    if (!isPlaying.value && queue.length >= PREBUFFER_FRAMES) {
+    if (prebuffering && queue.length >= PREBUFFER_FRAMES) {
+      prebuffering = false
       // 起播留 20ms 余量，避免刚排好就到点
       nextStartTime = Math.max(nextStartTime, context.currentTime + 0.02)
     }
@@ -137,6 +156,8 @@ export function usePcmPlayer() {
     _schedule()
     if (!schedulerTimer) {
       schedulerTimer = setInterval(_schedule, 40)
+      // 定时器不阻止页面/测试进程退出
+      if (schedulerTimer && typeof schedulerTimer.unref === 'function') schedulerTimer.unref()
     }
   }
 
@@ -181,6 +202,7 @@ export function usePcmPlayer() {
     }
     queue = []
     nextStartTime = 0
+    prebuffering = true
     isPlaying.value = false
     muted.value = false
     if (ctx) {

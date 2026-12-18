@@ -65,11 +65,11 @@ fi
 # ---------- 2. 重启后端 server ----------
 log "步骤 2/5  重启后端 server (pm2: $SERVER_NAME) ..."
 if pm2 describe "$SERVER_NAME" >/dev/null 2>&1; then
-  pm2 restart "$SERVER_NAME" || { err "pm2 restart 失败"; exit 1; }
+  pm2 restart "$SERVER_NAME" --max-memory-restart 768M || { err "pm2 restart 失败"; exit 1; }
   ok "已重启 $SERVER_NAME"
 else
   warn "PM2 中无 $SERVER_NAME，改为启动..."
-  pm2 start server/src/index.js --name "$SERVER_NAME" || { err "pm2 start 失败"; exit 1; }
+  pm2 start server/src/index.js --name "$SERVER_NAME" --max-memory-restart 768M || { err "pm2 start 失败"; exit 1; }
   ok "已启动 $SERVER_NAME"
 fi
 pm2 save >/dev/null 2>&1 || true

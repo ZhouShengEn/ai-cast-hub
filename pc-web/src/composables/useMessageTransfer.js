@@ -54,6 +54,27 @@ export function useMessageTransfer() {
   const CHUNK_SIZE = 64 * 1024
   /** 发送缓冲水位上限（2MB）：只有超过才等待，不再每片固定休眠 */
   const CHUNK_BACKLOG_LIMIT = 2 * 1024 * 1024
+  /** 接收端待处理分片的暂存上限（file_start 前早到分片） */
+  const MAX_PENDING_PER_FILE = 256
+  const MAX_PENDING_BYTES = 32 * 1024 * 1024
+  let _pendingBytesTotal = 0
+  /** 单分片包大小上限（CHUNK_SIZE + 协议头余量），拒绝异常大包 */
+  const MAX_CHUNK_PACKET_BYTES = CHUNK_SIZE + 1024 * 1024
+
+  function _sourceLength(source) {
+    if (!source) return 0
+    if (typeof source.size === 'number') return source.size
+    return source.length || 0
+  }
+  function _isBlobSource(source) {
+    return !!(source && typeof source.size === 'number' && typeof source.slice === 'function' && typeof source.arrayBuffer === 'function')
+  }
+  async function _sliceSource(source, start, end) {
+    if (_isBlobSource(source)) {
+      return new Uint8Array(await source.slice(start, end).arrayBuffer())
+    }
+    return source.slice(start, end)
+  }
   /** 速率采样间隔：太频繁会淹没 UI 更新 */
   const SPEED_SAMPLE_MS = 300
   /**
@@ -489,21 +510,26 @@ export function useMessageTransfer() {
     }
     const isResume = data.resume === true
 
-    // 如果是续传且已有缓冲，复用现有缓冲
-    if (isResume && _fileBuffers[data.id]) {
+    // 如果是续传且已有缓冲，复用现有缓冲（文件大小需一致，否则按新文件重置）
+    const prevMeta = _fileMetas[data.id]
+    const sameFile = prevMeta && Number(prevMeta.fileSize) === fileSize
+    if (isResume && _fileBuffers[data.id] && sameFile) {
       const existingBuf = _fileBuffers[data.id]
-      if (existingBuf.length < data.totalChunks) {
+      if (existingBuf.length !== data.totalChunks) {
         const newBuf = new Array(data.totalChunks)
-        for (let i = 0; i < existingBuf.length; i++) newBuf[i] = existingBuf[i]
+        const copyLen = Math.min(existingBuf.length, data.totalChunks)
+        for (let i = 0; i < copyLen; i++) newBuf[i] = existingBuf[i]
         _fileBuffers[data.id] = newBuf
       }
       _fileMetas[data.id] = data
+      const receivedCount = _fileBuffers[data.id].filter(Boolean).length
+      _fileReceivedCount[data.id] = receivedCount
       _resetFileTransferTimer(data.id)
-      console.log('[Message] 续传 file_start: id=', data.id, '已有', existingBuf.filter(Boolean).length, '个分片')
+      console.log('[Message] 续传 file_start: id=', data.id, '已有', receivedCount, '个分片')
       store.updateMessage(data.id, {
         status: 'receiving',
-        receivedChunks: existingBuf.filter(Boolean).length,
-        progress: existingBuf.filter(Boolean).length / data.totalChunks,
+        receivedChunks: receivedCount,
+        progress: receivedCount / data.totalChunks,
       })
       return
     }
@@ -539,7 +565,10 @@ export function useMessageTransfer() {
       console.log('[Message] 处理暂存的 chunks:', _pendingChunks[data.id].length, '个')
       const pending = _pendingChunks[data.id]
       delete _pendingChunks[data.id]
-      pending.forEach(c => _handleFileChunkData(c))
+      for (const c of pending) {
+        _pendingBytesTotal = Math.max(0, _pendingBytesTotal - (c.bytes ? c.bytes.length : 0))
+        _handleFileChunkData(c)
+      }
     }
   }
 
@@ -567,16 +596,39 @@ export function useMessageTransfer() {
     const seq = view.getUint32(1 + idLen, false)
     const total = view.getUint32(1 + idLen + 4, false)
 
+    // 协议边界校验：分片序号必须落在 [0, total) 内，且包大小受限，避免越界/恶意包
+    if (!Number.isFinite(total) || total <= 0 || total > MAX_CHUNKS || !Number.isFinite(seq) || seq >= total) {
+      console.warn('[Message] 非法分片头，忽略: seq=', seq, '/', total)
+      return
+    }
+    if (bytes.length - headerSize > MAX_CHUNK_PACKET_BYTES) {
+      console.warn('[Message] 分片包过大，忽略: size=', bytes.length - headerSize)
+      return
+    }
+
     // 直接取原始分片字节（slice 零拷贝副本），不再做逐字节拼字符串 + btoa/atob 的往返。
     // 旧实现每片 64KB 要跑 6 万次字符串拼接再 base64，高吞吐时卡住主线程
     // → SCTP 接收窗口收缩 → 对端（App）DC 缓冲区持续满载 → 文件传输超时。
     const chunkBytes = bytes.slice(headerSize)
 
-    // 安全网：如果 file_start 还没到，暂存 chunk（存原始字节）
+    // 安全网：如果 file_start 还没到，暂存 chunk（存原始字节，但限制总量防止耗尽内存）
     if (!_fileBuffers[id]) {
       if (!_pendingChunks[id]) _pendingChunks[id] = []
+      if (
+        _pendingChunks[id].length >= MAX_PENDING_PER_FILE ||
+        _pendingBytesTotal + chunkBytes.length > MAX_PENDING_BYTES
+      ) {
+        console.warn('[Message] 暂存分片超限，丢弃:', id)
+        return
+      }
       _pendingChunks[id].push({ id, seq, total, bytes: chunkBytes })
+      _pendingBytesTotal += chunkBytes.length
       console.warn('[Message] chunk 早于 file_start 到达, 暂存: id=', id, 'seq=', seq, '/', total)
+      return
+    }
+    // 已有缓冲时校验 total 与缓冲一致，避免异构 total 造成数组越界
+    if (total !== _fileBuffers[id].length) {
+      console.warn('[Message] chunk total 与 file_start 不一致，忽略: seq=', seq, '/', total, 'buf=', _fileBuffers[id].length)
       return
     }
 
@@ -601,8 +653,17 @@ export function useMessageTransfer() {
       console.warn('[Message] ⚠ 收到未知文件 chunk: id=', data.id, 'seq=', data.seq, '/', data.total)
       return
     }
+    const seq = Number(data.seq)
+    if (!Number.isInteger(seq) || seq < 0 || seq >= buf.length) {
+      console.warn('[Message] 分片序号越界，忽略: id=', data.id, 'seq=', data.seq, 'bufLen=', buf.length)
+      return
+    }
+    if (data.total !== undefined && Number(data.total) !== buf.length) {
+      console.warn('[Message] 分片 total 与缓冲区不一致，忽略: id=', data.id, 'total=', data.total, 'bufLen=', buf.length)
+      return
+    }
     // 跳过已接收的分片（断点续传去重）
-    if (buf[data.seq]) return
+    if (buf[seq]) return
     // 二进制路径已直接给出原始字节（data.bytes）；旧 JSON/base64 协议在此解码一次。
     let bytes = data.bytes
     if (!bytes) {
@@ -731,6 +792,8 @@ export function useMessageTransfer() {
     const startedAt = performance.now()
     let lastSampleAt = startedAt
     let lastSampleBytes = receivedChunks.length * chunkSize
+    const source = pending.file || pending.fullData
+    const sourceLen = _sourceLength(source)
 
     for (let i = 0; i < pending.totalChunks; i++) {
       if (receivedSet.has(i)) continue
@@ -748,8 +811,9 @@ export function useMessageTransfer() {
       }
 
       const s = i * chunkSize
-      const e = Math.min(s + chunkSize, pending.fullData.length)
-      const chunk = pending.fullData.slice(s, e)
+      if (s >= sourceLen) break
+      const e = Math.min(s + chunkSize, sourceLen)
+      const chunk = await _sliceSource(source, s, e)
 
       const headerSize = 1 + idEncoded.length + 4 + 4
       const packet = new Uint8Array(headerSize + chunk.length)
@@ -768,10 +832,10 @@ export function useMessageTransfer() {
         const speed = ((sentCount * chunkSize) - lastSampleBytes) / ((now - lastSampleAt) / 1000)
         lastSampleAt = now
         lastSampleBytes = sentCount * chunkSize
-        const remaining = Math.max(0, pending.fullData.length - sentCount * chunkSize)
+        const remaining = Math.max(0, sourceLen - sentCount * chunkSize)
         store.updateMessage(fileId, {
           speed,
-          transferredBytes: Math.min(sentCount * chunkSize, pending.fullData.length),
+          transferredBytes: Math.min(sentCount * chunkSize, sourceLen),
           etaSeconds: speed > 0 ? remaining / speed : 0,
         })
       }
@@ -814,7 +878,7 @@ export function useMessageTransfer() {
           const pending = _pendingSends[id]
           const idEncoded = new TextEncoder().encode(id)
           // 注意：必须与首次发送使用一致的 CHUNK_SIZE（64KB），否则分片偏移错位导致文件损坏（P1-14）
-          _sendFileChunks(id, pending.fullData, pending.totalChunks, CHUNK_SIZE, idEncoded)
+          _sendFileChunks(id, pending.file || pending.fullData, pending.totalChunks, CHUNK_SIZE, idEncoded)
         }
       }, RESUME_STATE_TIMEOUT_MS)
       resumed++
@@ -833,6 +897,12 @@ export function useMessageTransfer() {
       delete _fileBuffers[fileId]
       delete _fileMetas[fileId]
       delete _fileTransferTimers[fileId]
+      if (_pendingChunks[fileId]) {
+        for (const c of _pendingChunks[fileId]) {
+          _pendingBytesTotal = Math.max(0, _pendingBytesTotal - (c.bytes ? c.bytes.length : 0))
+        }
+        delete _pendingChunks[fileId]
+      }
       store.updateMessage(fileId, { status: 'failed' })
     }, TRANSFER_TIMEOUT_MS)
   }
@@ -983,31 +1053,30 @@ export function useMessageTransfer() {
         timestamp: new Date().toLocaleTimeString(),
       })
 
-      // 流控发送每个 chunk（二进制格式）
-      const arrayBuffer = await file.arrayBuffer()
-      const fullData = new Uint8Array(arrayBuffer)
-
-      // 保存待发送数据（用于断点续传）
+      // 保存待发送数据源（用于断点续传）：保留 File 引用按片读取，无需一次性读入整个文件内存
+      // （旧实现 file.arrayBuffer() 会把 2GB 文件完整驻留内存，直接触发 OOM）
       _pendingSends[msgId] = {
         id: msgId, fileName: file.name, fileSize: file.size,
-        fileMimeType: file.type, totalChunks, fullData,
+        fileMimeType: file.type, totalChunks, file,
       }
       _resetFileTransferTimer(msgId)
 
       // 预先编码 file_id
       const idEncoded = new TextEncoder().encode(msgId)
 
-      await _sendFileChunks(msgId, fullData, totalChunks, chunkSize, idEncoded)
+      // 流控发送每个 chunk（二进制格式，按片从 File 读取）
+      await _sendFileChunks(msgId, file, totalChunks, chunkSize, idEncoded)
     }
     input.click()
   }
 
   /** 发送文件分片（支持全新发送和续传） */
-  async function _sendFileChunks(msgId, fullData, totalChunks, chunkSize, idEncoded, receivedSet = new Set()) {
+  async function _sendFileChunks(msgId, source, totalChunks, chunkSize, idEncoded, receivedSet = new Set()) {
     // 速率统计：只按采样间隔回写 UI，避免每片更新把主线程打满
     const startedAt = performance.now()
     let lastSampleAt = startedAt
     let lastSampleBytes = 0
+    const sourceLen = _sourceLength(source)
 
     for (let i = 0; i < totalChunks; i++) {
       if (_cancelledSends.has(msgId)) {
@@ -1036,9 +1105,9 @@ export function useMessageTransfer() {
       }
 
       const s = i * chunkSize
-      if (s >= fullData.length) break
-      const e = Math.min(s + chunkSize, fullData.length)
-      const chunk = fullData.slice(s, e)
+      if (s >= sourceLen) break
+      const e = Math.min(s + chunkSize, sourceLen)
+      const chunk = await _sliceSource(source, s, e)
 
       const headerSize = 1 + idEncoded.length + 4 + 4
       const packet = new Uint8Array(headerSize + chunk.length)
@@ -1056,10 +1125,10 @@ export function useMessageTransfer() {
         const speed = ((i + 1) * chunkSize - lastSampleBytes) / ((now - lastSampleAt) / 1000)
         lastSampleAt = now
         lastSampleBytes = (i + 1) * chunkSize
-        const remaining = Math.max(0, fullData.length - (i + 1) * chunkSize)
+        const remaining = Math.max(0, sourceLen - (i + 1) * chunkSize)
         store.updateMessage(msgId, {
           speed,
-          transferredBytes: Math.min((i + 1) * chunkSize, fullData.length),
+          transferredBytes: Math.min((i + 1) * chunkSize, sourceLen),
           etaSeconds: speed > 0 ? remaining / speed : 0,
         })
       }

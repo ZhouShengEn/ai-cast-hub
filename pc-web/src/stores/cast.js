@@ -111,6 +111,7 @@ export const useCastStore = defineStore('cast', {
      * 否则旧的错误标记与子状态会残留到新会话里。
      */
     resetForReconnect() {
+      if (_disconnectTimer) { clearTimeout(_disconnectTimer); _disconnectTimer = null }
       console.log(`${LOG} 重置状态，准备重新连接`)
       this.error = null
       this.connectionState = CastStage.DISCONNECTED
@@ -183,6 +184,7 @@ export const useCastStore = defineStore('cast', {
 
     /** 清理投屏状态 */
     cleanup() {
+      if (_disconnectTimer) { clearTimeout(_disconnectTimer); _disconnectTimer = null }
       if (this.remoteStream) {
         this.remoteStream.getTracks().forEach((track) => track.stop())
       }

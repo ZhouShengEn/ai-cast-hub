@@ -68,7 +68,12 @@ function load() {
       save();
     }
   } catch (err) {
-    // 配置损坏时回退到默认值，保证服务可启动
+    // 配置损坏时备份原文件（便于排查/恢复），再回退到默认值，保证服务可启动
+    try {
+      if (fs.existsSync(CONFIG_FILE)) {
+        fs.copyFileSync(CONFIG_FILE, `${CONFIG_FILE}.corrupt-${Date.now()}`);
+      }
+    } catch (_) {}
     _config = { ...DEFAULTS };
     try { save(); } catch (_) {}
   }

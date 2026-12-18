@@ -143,6 +143,8 @@ export const useDeviceStore = defineStore('device', {
       this.error = null
       try {
         await deviceApi.unbindDevice(targetUuid)
+        // 解绑后清除待重连标记，避免已解绑设备仍显示「待重连」
+        this.clearPendingReconnect(targetUuid)
         await this.fetchDeviceList()
         return true
       } catch (err) {

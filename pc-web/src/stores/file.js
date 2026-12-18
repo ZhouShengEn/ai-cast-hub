@@ -46,8 +46,8 @@ export const useFileStore = defineStore('file', {
       return item
     },
 
-    /** 更新传输进度 */
-    updateTransferProgress(id, { receivedChunks, totalChunks }) {
+    /** 更新传输进度（可同时更新状态，如校验失败时置为 failed） */
+    updateTransferProgress(id, { receivedChunks, totalChunks, status }) {
       const transfer = this.transfers.find((t) => t.id === id)
       if (transfer) {
         transfer.receivedChunks = receivedChunks
@@ -56,6 +56,7 @@ export const useFileStore = defineStore('file', {
           transfer.totalChunks > 0
             ? Math.min(100, Math.round((receivedChunks / transfer.totalChunks) * 100))
             : 0
+        if (status) transfer.status = status
       }
     },
 

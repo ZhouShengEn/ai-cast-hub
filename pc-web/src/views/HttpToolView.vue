@@ -2214,9 +2214,23 @@ function formatBytes(bytes) {
 // ============================================================
 // 请求记录：多条展开 / 折叠全部
 // ============================================================
-function toggleRecord(id) {
-  if (expandedRecordIds.has(id)) expandedRecordIds.delete(id)
-  else expandedRecordIds.add(id)
+async function toggleRecord(id) {
+  if (expandedRecordIds.has(id)) {
+    expandedRecordIds.delete(id)
+    return
+  }
+  expandedRecordIds.add(id)
+  // 列表接口只返回摘要，展开时按需加载请求/响应体
+  const rec = records.value.find((r) => r.id === id)
+  if (rec && !rec._detailLoaded) {
+    try {
+      const data = await httpToolApi.getRecord(id)
+      const detail = data?.record
+      if (detail) Object.assign(rec, detail, { _detailLoaded: true })
+    } catch (e) {
+      showToast('加载请求记录详情失败: ' + e.message, 'error')
+    }
+  }
 }
 
 function collapseAllRecords() {
@@ -2371,6 +2385,7 @@ async function sendRequest() {
       error: result.error,
     })
     if (data?.record) {
+      data.record._detailLoaded = true
       records.value.unshift(data.record)
       expandedRecordIds.add(data.record.id)
     }

@@ -62,9 +62,13 @@ export default {
   },
 
   // ---- 请求记录 ----
-  /** @returns {Promise<{list: Array}>} 已按时间倒序 */
+  /** @returns {Promise<{list: Array}>} 已按时间倒序（摘要，不含请求/响应体） */
   async listRecords() {
     return client.get('/http-tool/records')
+  },
+  /** 获取单条记录详情（含 body / responseBody） */
+  async getRecord(id) {
+    return client.get(`/http-tool/records/${id}`)
   },
   async createRecord(payload) {
     return client.post('/http-tool/records', payload)

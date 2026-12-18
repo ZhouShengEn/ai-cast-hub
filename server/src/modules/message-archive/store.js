@@ -190,23 +190,36 @@ function createMessage(conversationId, { type = 'text', content = '', fileId = n
     created_at: now,
     updated_at: now,
   };
+  // 单次遍历统计会话已有消息（首条判断 + 超限裁剪），避免多次 filter 的 O(n²) 开销
+  const cid = Number(conversationId);
+  let existingCount = 0;
+  for (const m of list) {
+    if (Number(m.conversation_id) === cid) existingCount += 1;
+  }
+  const isFirstMessage = existingCount === 0;
+
   list.push(msg);
-  // 同一会话保留上限条消息，防止数据无限膨胀
-  const convMsgs = list.filter((m) => Number(m.conversation_id) === Number(conversationId));
-  if (convMsgs.length > MAX_MESSAGES_PER_CONVERSATION) {
-    const drop = new Set(convMsgs.slice(0, convMsgs.length - MAX_MESSAGES_PER_CONVERSATION).map((m) => m.id));
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (drop.has(list[i].id)) list.splice(i, 1);
+  // 同一会话保留上限条消息，防止数据无限膨胀（单次过滤保留最新 MAX 条）
+  if (existingCount + 1 > MAX_MESSAGES_PER_CONVERSATION) {
+    let toDrop = existingCount + 1 - MAX_MESSAGES_PER_CONVERSATION;
+    const nextList = [];
+    for (const m of list) {
+      if (toDrop > 0 && Number(m.conversation_id) === cid) {
+        toDrop -= 1;
+        continue;
+      }
+      nextList.push(m);
     }
+    list.length = 0;
+    list.push(...nextList);
   }
   write(KEY_MSG, list);
 
   // 会话首条消息：若标题仍为默认值，则用首条消息内容作为会话标题
   try {
-    const isFirstMessage = list.filter((m) => Number(m.conversation_id) === Number(conversationId)).length === 1;
     if (isFirstMessage) {
       const convs = read(KEY_CONV);
-      const conv = convs.find((c) => Number(c.id) === Number(conversationId));
+      const conv = convs.find((c) => Number(c.id) === cid);
       if (conv && isDefaultTitle(conv.title)) {
         const title = buildTitleFromMessage(msg);
         if (title) {

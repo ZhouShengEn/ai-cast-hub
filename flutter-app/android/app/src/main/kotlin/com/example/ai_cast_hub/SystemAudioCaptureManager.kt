@@ -288,14 +288,20 @@ class SystemAudioCaptureManager {
         }
         audioRecord = null
 
-        // 停止并释放本路独立 MediaProjection 令牌（不影响屏幕画面投屏）
-        try {
-            mediaProjectionRef?.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "停止 MediaProjection 失败: ${e.message}")
+        // 仅当本管理器持有投影所有权时才 stop MediaProjection；
+        // 复用 flutter_webrtc 共享投影（ownsMediaProjection=false）时只释放 AudioRecord，
+        // 否则会把屏幕画面也一并掐断。
+        if (ownsMediaProjection) {
+            try {
+                mediaProjectionRef?.stop()
+            } catch (e: Exception) {
+                Log.w(TAG, "停止 MediaProjection 失败: ${e.message}")
+            }
         }
         mediaProjectionRef = null
-        SystemAudioProjectionHolder.mediaProjection = null
+        if (ownsMediaProjection) {
+            SystemAudioProjectionHolder.mediaProjection = null
+        }
     }
 
     /** 保存原始媒体音量并静音（仅采集开始时调用） */
@@ -342,17 +348,30 @@ class SystemAudioCaptureManager {
 
         capturing.set(false)
 
+        // 先停止 AudioRecord 解除阻塞 read，再等待采集线程退出（避免 join 超时后线程仍访问已释放对象）
+        val record = audioRecord
         try {
-            captureThread?.join(500)
+            if (record?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                record.stop()
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "等待采集线程退出中断: ${e.message}")
-        } finally {
-            captureThread = null
+            Log.w(TAG, "提前停止 AudioRecord 失败: ${e.message}")
         }
+
+        val thread = captureThread
+        if (thread != null && thread !== Thread.currentThread()) {
+            try {
+                thread.join(1000)
+            } catch (e: Exception) {
+                Log.w(TAG, "等待采集线程退出中断: ${e.message}")
+                try { thread.interrupt() } catch (_: Exception) {}
+            }
+        }
+        captureThread = null
 
         releaseAudioRecordInternal()
         restoreMediaVolume()
 
-        Log.i(TAG, "系统内录已停止，AudioRecord 与 MediaProjection 已释放，音量已恢复")
+        Log.i(TAG, "系统内录已停止，AudioRecord 已释放，音量已恢复")
     }
 }

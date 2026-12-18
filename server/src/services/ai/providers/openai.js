@@ -35,7 +35,7 @@ class OpenaiProvider extends ProviderBase {
         stream: true,
         max_tokens: options.max_tokens || 4096,
         temperature: options.temperature !== undefined ? options.temperature : 0.7,
-      });
+      }, { signal: options.signal });
 
       for await (const chunk of stream) {
         const content = chunk.choices?.[0]?.delta?.content;
@@ -65,7 +65,7 @@ class OpenaiProvider extends ProviderBase {
         stream: false,
         max_tokens: options.max_tokens || 4096,
         temperature: options.temperature !== undefined ? options.temperature : 0.7,
-      });
+      }, { signal: options.signal });
 
       return response.choices?.[0]?.message?.content || '';
     } catch (err) {

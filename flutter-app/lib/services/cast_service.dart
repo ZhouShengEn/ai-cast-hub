@@ -99,6 +99,7 @@ class CastService {
   int _frameRetryCount = 0;
 
   StreamSubscription? _dcSubscription;
+  StreamSubscription? _remoteDcSubscription;
   Future<void>? _cleanupFuture;
 
   // ---- 投屏会话管理 ----
@@ -117,6 +118,17 @@ class CastService {
     _captureMode = captureMode;
     _cameraFacing = frontCamera;
     _cameraWithAudio = withAudio;
+    // 清理上一轮可能残留的订阅/通道（避免重复会话时旧监听继续处理消息）
+    try { await _wsSubscription?.cancel(); } catch (_) {}
+    _wsSubscription = null;
+    try { await _dcSubscription?.cancel(); } catch (_) {}
+    _dcSubscription = null;
+    try { await _remoteDcSubscription?.cancel(); } catch (_) {}
+    _remoteDcSubscription = null;
+    try { await _audioChannel?.close(); } catch (_) {}
+    _audioChannel = null;
+    _roomCreatedCompleter = null;
+    _peerJoinedCompleter = null;
     // 新一轮会话：复位 ICE 候选缓存状态（避免沿用上一次残留的候选）
     _remoteDescriptionSet = false;
     _pendingRemoteCandidates.clear();
@@ -194,7 +206,7 @@ class CastService {
       _wsSubscription = _ws.messages.listen(_handleMessage);
 
       // 4.5. 监听远端DataChannel创建（PC端会创建control通道）
-      _webrtc.onRemoteDataChannel.listen((channel) {
+      _remoteDcSubscription = _webrtc.onRemoteDataChannel.listen((channel) {
         _castLog('收到远端DataChannel: ${channel.label}，设置消息监听');
         // 远端DataChannel的消息会通过onDataChannelMessage传递
       });
@@ -824,7 +836,7 @@ class CastService {
       }
       _systemAudioEnabled = true;
       _pcmErrorLogged = false;
-      _pcmSubscription = _systemAudio.pcmStream.listen(_forwardPcm);
+      await _bindPcmSubscription();
       _castLog('系统内录已开启，开始转发 PCM', level: LogLevel.info);
       _reportSystemAudioState(enabled: true);
     } else {
@@ -860,7 +872,7 @@ class CastService {
       if (ok) {
         _systemAudioEnabled = true;
         _pcmErrorLogged = false;
-        _pcmSubscription = _systemAudio.pcmStream.listen(_forwardPcm);
+        await _bindPcmSubscription();
         _castLog('投屏建立后已自动开启系统音频', level: LogLevel.info);
         _reportSystemAudioState(enabled: true);
       } else {
@@ -929,6 +941,18 @@ class CastService {
   }
 
   /// 停止系统内录并取消 PCM 转发
+  /// 绑定 PCM 转发订阅（先取消旧订阅，避免重复订阅导致同一帧多次发送/泄漏）
+  Future<void> _bindPcmSubscription() async {
+    try {
+      await _pcmSubscription?.cancel();
+    } catch (e) {
+      _castLog('取消旧 PCM 转发失败: $e', level: LogLevel.warn);
+    } finally {
+      _pcmSubscription = null;
+    }
+    _pcmSubscription = _systemAudio.pcmStream.listen(_forwardPcm);
+  }
+
   Future<void> _stopSystemAudio() async {
     _systemAudioEnabled = false;
     try {
@@ -1032,6 +1056,14 @@ class CastService {
       _castLog('取消 DataChannel 监听失败: $e', level: LogLevel.warn);
     } finally {
       _dcSubscription = null;
+    }
+
+    try {
+      await _remoteDcSubscription?.cancel();
+    } catch (e) {
+      _castLog('取消远端 DataChannel 监听失败: $e', level: LogLevel.warn);
+    } finally {
+      _remoteDcSubscription = null;
     }
 
     try {

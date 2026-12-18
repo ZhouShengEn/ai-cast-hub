@@ -32,7 +32,11 @@ let _links = loadLinks();
 function loadLinks() {
   try {
     if (fs.existsSync(LINKS_FILE)) return JSON.parse(fs.readFileSync(LINKS_FILE, 'utf8')) || {};
-  } catch {}
+  } catch {
+    try {
+      if (fs.existsSync(LINKS_FILE)) fs.copyFileSync(LINKS_FILE, `${LINKS_FILE}.corrupt-${Date.now()}`);
+    } catch (_) {}
+  }
   return {};
 }
 function saveLinks() {

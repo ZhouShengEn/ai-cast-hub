@@ -601,11 +601,24 @@ const stateMessage = computed(() => {
 /** 远端流是否包含音频轨 —— 无音频时不显示「开启声音」按钮，避免误导 */
 const hasAudioTrack = ref(false)
 
+/** 当前已绑定监听器的远程流（切换/卸载时清理，避免旧流 handler 残留） */
+let _boundStream = null
+function _unbindStreamListeners() {
+  if (!_boundStream) return
+  try {
+    _boundStream.onaddtrack = null
+    _boundStream.onremovetrack = null
+  } catch (_) {}
+  _boundStream = null
+}
+
 /** 绑定远程流到 video 元素 */
 function _bindStream(stream) {
+  _unbindStreamListeners()
   if (!videoEl.value) return
   videoEl.value.srcObject = stream || null
   if (stream) {
+    _boundStream = stream
     const tracks = stream.getTracks()
     hasAudioTrack.value = tracks.some((t) => t.kind === 'audio')
     // 默认不静音，让用户直接听到系统声音/麦克风；浏览器自动播放策略会在首次 pointerdown 中解锁
@@ -732,6 +745,7 @@ function _handleKeyDown(e) {
 
 onUnmounted(() => {
   _clearLongPressTimer()
+  _unbindStreamListeners()
   if (videoEl.value) {
     videoEl.value.srcObject = null
   }

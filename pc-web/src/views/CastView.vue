@@ -109,6 +109,7 @@ const castReceiverRef = ref(null)
 const {
   startListening,
   stopReceiving,
+  dispose,
   setVideoRef,
   sendControl,
   remoteStatus,
@@ -136,7 +137,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  stopReceiving()
+  dispose()
 })
 
 function onControl(event) {

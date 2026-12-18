@@ -60,7 +60,7 @@ class ClaudeProvider extends ProviderBase {
         system: system || undefined,
         messages: convertedMessages,
         stream: true,
-      });
+      }, { signal: options.signal });
 
       for await (const event of stream) {
         if (
@@ -96,7 +96,7 @@ class ClaudeProvider extends ProviderBase {
         system: system || undefined,
         messages: convertedMessages,
         stream: false,
-      });
+      }, { signal: options.signal });
 
       // 提取文本内容
       const textBlocks = response.content.filter(block => block.type === 'text');

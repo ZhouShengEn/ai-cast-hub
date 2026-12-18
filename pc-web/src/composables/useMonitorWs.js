@@ -24,6 +24,7 @@ function emit(type, msg) {
 export function useMonitorWs() {
   function connect() {
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
     const deviceUuid = localStorage.getItem('deviceUuid')
     const transferKey = localStorage.getItem('transferKey')
     if (!deviceUuid || !transferKey) {
@@ -67,8 +68,12 @@ export function useMonitorWs() {
   }
 
   function scheduleReconnect() {
+    if (closedByUser) return
     connectionState.value = 'reconnecting'
+    // 防重复：始终只保留一个重连定时器
+    if (reconnectTimer) clearTimeout(reconnectTimer)
     reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
       reconnectDelay = Math.min(reconnectDelay * 2, MAX_DELAY)
       connect()
     }, reconnectDelay)
@@ -76,9 +81,18 @@ export function useMonitorWs() {
 
   function disconnect() {
     closedByUser = true
-    if (reconnectTimer) clearTimeout(reconnectTimer)
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
     stopHeartbeat()
-    if (ws) { ws.onclose = null; ws.close(); ws = null }
+    if (ws) {
+      try {
+        ws.onopen = null
+        ws.onmessage = null
+        ws.onclose = null
+        ws.onerror = null
+        ws.close()
+      } catch (_) {}
+      ws = null
+    }
     connectionState.value = 'disconnected'
   }
 

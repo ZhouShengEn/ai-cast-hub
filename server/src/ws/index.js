@@ -28,6 +28,25 @@ const deviceConnections = new Map();
 const HEARTBEAT_INTERVAL = 30000; // 30s
 const CLIENT_TIMEOUT = 60000;     // 60s 无 pong 响应则断开
 
+/** 单设备最大并发 WS 连接数（防止单设备建立海量连接耗尽内存） */
+const MAX_CONNECTIONS_PER_DEVICE = 16;
+/** 单连接消息速率限制：窗口内最多消息数 */
+const MSG_RATE_WINDOW_MS = 10000;
+const MSG_RATE_MAX = 150;
+/** 设备 UUID 合法格式（与注册接口一致） */
+const UUID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** 安全发送：连接已关闭时忽略，避免 send on closed socket 抛错 */
+function safeSend(ws, payload) {
+  if (!ws || ws.readyState !== 1) return false;
+  try {
+    ws.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * 设备离线宽限时间：断开后延迟广播 offline，期间若重连成功则取消广播，
  * 以容忍网络抖动造成的短暂断连（不立即标记离线）。
@@ -233,12 +252,33 @@ function initWebSocket() {
 
     // 验证参数
     if (!deviceUuid || !transferKey) {
-      ws.send(JSON.stringify({
+      safeSend(ws, {
         type: 'error',
         roomId: null,
         payload: { message: '缺少 deviceUuid 或 transferKey 参数' },
-      }));
+      });
       ws.close(4001, '缺少认证参数');
+      return;
+    }
+    if (!UUID_RE.test(deviceUuid) || transferKey.length > 256) {
+      safeSend(ws, {
+        type: 'error',
+        roomId: null,
+        payload: { message: '参数格式非法' },
+      });
+      ws.close(4001, '参数格式非法');
+      return;
+    }
+
+    // 单设备连接数上限保护
+    const existingConns = deviceConnections.get(deviceUuid);
+    if (existingConns && existingConns.size >= MAX_CONNECTIONS_PER_DEVICE) {
+      safeSend(ws, {
+        type: 'error',
+        roomId: null,
+        payload: { message: '该设备连接数过多，请关闭多余连接后重试' },
+      });
+      ws.close(4005, '连接数超限');
       return;
     }
 
@@ -247,21 +287,21 @@ function initWebSocket() {
       const device = await DeviceModel.findByUuid(deviceUuid);
 
       if (!device) {
-        ws.send(JSON.stringify({
+        safeSend(ws, {
           type: 'error',
           roomId: null,
           payload: { message: '设备未注册' },
-        }));
+        });
         ws.close(4002, '设备未注册');
         return;
       }
 
       if (device.transfer_key !== transferKey) {
-        ws.send(JSON.stringify({
+        safeSend(ws, {
           type: 'error',
           roomId: null,
           payload: { message: '传输密钥不匹配' },
-        }));
+        });
         ws.close(4003, '密钥不匹配');
         return;
       }
@@ -270,11 +310,11 @@ function initWebSocket() {
       await DeviceModel.updateLastSeen(deviceUuid);
     } catch (err) {
       logger.error(`[WS] 设备认证查询失败: ${err.message}`);
-      ws.send(JSON.stringify({
+      safeSend(ws, {
         type: 'error',
         roomId: null,
         payload: { message: '认证服务异常' },
-      }));
+      });
       ws.close(4000, '认证失败');
       return;
     }
@@ -290,24 +330,55 @@ function initWebSocket() {
     ws._isAlive = true;
 
     // 发送连接确认
-    ws.send(JSON.stringify({
+    safeSend(ws, {
       type: 'connected',
       roomId: null,
       payload: {
         deviceUuid,
         message: 'WebSocket 连接已建立',
       },
-    }));
+    });
 
     logger.info(`[WS] 设备认证通过: ${deviceUuid} (当前连接数: ${deviceConnections.size})`);
 
     // 上线：取消待广播的 offline（若为重连），并向已配对设备推送 online 事件
     handleDeviceConnected(deviceUuid);
 
+    // 消息速率限制窗口
+    ws._rateWindowStart = Date.now();
+    ws._rateCount = 0;
+
     // 消息处理
     ws.on('message', async (data) => {
+      // 单连接速率限制：超限直接丢弃并提示，避免刷消息拖垮事件循环
+      const now = Date.now();
+      if (now - ws._rateWindowStart > MSG_RATE_WINDOW_MS) {
+        ws._rateWindowStart = now;
+        ws._rateCount = 0;
+      }
+      ws._rateCount += 1;
+      if (ws._rateCount > MSG_RATE_MAX) {
+        if (ws._rateCount === MSG_RATE_MAX + 1) {
+          safeSend(ws, {
+            type: 'error',
+            roomId: null,
+            payload: { message: '消息发送过于频繁，请稍后重试' },
+          });
+        }
+        return;
+      }
+
       try {
-        const message = JSON.parse(data.toString());
+        const text = data.toString();
+        if (text.length > 512 * 1024) {
+          safeSend(ws, {
+            type: 'error',
+            roomId: null,
+            payload: { message: '消息体过大' },
+          });
+          return;
+        }
+        const message = JSON.parse(text);
 
         const getWsByDeviceUuid = (targetDeviceUuid) => {
           return deviceConnections.get(targetDeviceUuid);
@@ -317,15 +388,15 @@ function initWebSocket() {
         const response = await handleMessage(ws, deviceUuid, message, getWsByDeviceUuid);
 
         if (response) {
-          ws.send(JSON.stringify(response));
+          safeSend(ws, response);
         }
       } catch (err) {
         logger.warn(`[WS] 消息解析失败: ${err.message}`);
-        ws.send(JSON.stringify({
+        safeSend(ws, {
           type: 'error',
           roomId: null,
           payload: { message: '消息格式无效' },
-        }));
+        });
       }
     });
 
@@ -353,9 +424,7 @@ function initWebSocket() {
           const clients = deviceConnections.get(device);
           if (clients) {
             for (const c of clients) {
-              if (c.readyState === 1) {
-                try { c.send(JSON.stringify(msg)); } catch (_) {}
-              }
+              safeSend(c, msg);
             }
           }
         };
@@ -452,14 +521,7 @@ function sendToDevice(deviceUuid, message) {
   if (!connSet) return false;
   let sent = false;
   for (const ws of connSet) {
-    if (ws.readyState === 1) {
-      try {
-        ws.send(JSON.stringify(message));
-        sent = true;
-      } catch (_) {
-        // 单条发送失败不影响其它连接
-      }
-    }
+    if (safeSend(ws, message)) sent = true;
   }
   return sent;
 }

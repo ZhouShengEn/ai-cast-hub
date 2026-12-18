@@ -134,17 +134,22 @@ async function* sendMessage(convId, content, model, config = {}) {
     // 4. 流式调用 AI
     let fullResponse = '';
     let errorOccurred = false;
+    const signal = config && config.signal ? config.signal : null;
 
     try {
       for await (const token of adapter.chat(messages, {
         model: fullModelId,
         temperature,
         max_tokens: maxTokens,
+        signal,
       })) {
+        if (signal && signal.aborted) return;
         fullResponse += token;
         yield { type: 'token', token };
       }
     } catch (err) {
+      // 客户端已断开：静默结束，不再写回错误
+      if (signal && signal.aborted) return;
       errorOccurred = true;
       logger.error(`[Conversation] AI 调用失败 convId=${convId}: ${err.message}`);
       const classified = classifyAiError(err);
@@ -156,6 +161,7 @@ async function* sendMessage(convId, content, model, config = {}) {
       };
       return;
     }
+    if (signal && signal.aborted) return;
 
     if (errorOccurred) {
       return;

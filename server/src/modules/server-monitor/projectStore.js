@@ -26,6 +26,9 @@ function load() {
       _store = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {};
     }
   } catch {
+    try {
+      if (fs.existsSync(FILE)) fs.copyFileSync(FILE, `${FILE}.corrupt-${Date.now()}`);
+    } catch (_) {}
     _store = {};
   }
   return _store;

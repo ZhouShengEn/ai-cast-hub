@@ -345,6 +345,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   /// 发送消息（流式）
   Future<void> sendMessage(String content) async {
+    // 并发互斥：上一条回复仍在流式生成时忽略重复发送，避免两个流互相覆盖状态
+    if (state.streaming) return;
     // 如果没有活跃对话，先创建
     String convId = state.activeConversationId ?? '';
     if (convId.isEmpty) {
@@ -391,13 +393,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }
 
       final buffer = StringBuffer();
-      // 用于平滑动画的显示缓冲：实际内容可能比显示内容多（延迟释放）
-      final displayBuffer = StringBuffer();
+      // 显示缓冲：维护「待显示的新增字符」队列（而不是每次 toString 整个历史内容做 substring）
+      final pendingDisplay = StringBuffer();
       bool firstToken = true;
-
-      void flushDisplay() {
-        state = state.copyWith(streamingContent: displayBuffer.toString());
-      }
 
       _streamSubscription = stream.listen(
         (token) {
@@ -411,30 +409,30 @@ class ChatNotifier extends StateNotifier<ChatState> {
             state = state.copyWith(thinking: false);
           }
           buffer.write(token);
+          pendingDisplay.write(token);
 
           // 首个 token 立即显示，避免延迟感
           if (firstToken) {
             firstToken = false;
-            displayBuffer.write(buffer.toString());
-            flushDisplay();
-            // 启动定时器，每 30ms 刷新一次显示内容，实现打字机效果
+            state = state.copyWith(streamingContent: buffer.toString());
+            pendingDisplay.clear();
+            // 启动定时器，每 30ms 追加展示待显示字符，实现打字机效果
             _flushTimer?.cancel();
             _flushTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
-              if (displayBuffer.length < buffer.length) {
-                // 每次追加 2-3 个字符，模拟流畅打字
-                final remaining = buffer.length - displayBuffer.length;
-                final step = remaining > 3 ? 3 : remaining;
-                displayBuffer.write(buffer.toString().substring(
-                  displayBuffer.length,
-                  displayBuffer.length + step,
-                ));
-                flushDisplay();
-              }
+              if (pendingDisplay.isEmpty) return;
+              final text = pendingDisplay.toString();
+              final step = text.length > 3 ? 3 : text.length;
+              pendingDisplay.clear();
+              if (step < text.length) pendingDisplay.write(text.substring(step));
+              // 只拼接新增字符，避免每帧遍历/拷贝整个历史回复造成 O(n²)
+              state = state.copyWith(streamingContent: '${state.streamingContent}${text.substring(0, step)}');
             });
           }
         },
         onDone: () {
           _flushTimer?.cancel();
+          _flushTimer = null;
+          pendingDisplay.clear();
           // 确保最终显示完整内容
           if (state.streaming) {
             state = state.copyWith(streamingContent: buffer.toString());
@@ -443,6 +441,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         },
         onError: (e) {
           _flushTimer?.cancel();
+          _flushTimer = null;
+          pendingDisplay.clear();
           _onStreamError(e.toString().replaceFirst('Exception: ', ''), convId);
         },
       );
@@ -603,7 +603,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
   void dispose() {
     _streamSubscription?.cancel();
     _flushTimer?.cancel();
-    _localService.cancel();
+    _flushTimer = null;
+    _localService.dispose();
     super.dispose();
   }
 

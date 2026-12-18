@@ -56,6 +56,8 @@ class MainActivity : FlutterActivity() {
     private var pendingProjectionResult: MethodChannel.Result? = null
     /** 注册的 MediaProjection 生命周期回调，停止采集时反注册 */
     private var projectionCallback: MediaProjection.Callback? = null
+    /** 注册该回调的投影实例（用于 unregister，必须与 register 的是同一个对象） */
+    private var projectionWithCallback: MediaProjection? = null
 
     /** 保留 FlutterEngine 引用，用于把授权 Intent 注入 flutter_webrtc */
     private var flutterEngineRef: FlutterEngine? = null
@@ -64,6 +66,7 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // 恢复上一次投屏若因进程异常退出而未还原的媒体音量（防手机永久静音）
         SystemAudioCaptureManager.restoreSavedMediaVolume(applicationContext)
+        AntiTheftService.restoreSavedAlarmVolume(applicationContext)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -414,10 +417,21 @@ class MainActivity : FlutterActivity() {
      * 解决荣耀/华为等 ROM 上双投影冲突、弹两次授权且系统音频无声的问题。
      */
     private fun requestMediaProjection(result: MethodChannel.Result) {
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        pendingProjectionResult = result
-        @Suppress("DEPRECATION")
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_MEDIA_PROJECTION)
+        // 重复请求前先把旧请求回 false，避免旧 Result 永久挂起导致 Dart 端 await 卡死
+        pendingProjectionResult?.let { old ->
+            try { old.success(false) } catch (_: Exception) {}
+            pendingProjectionResult = null
+        }
+        try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            pendingProjectionResult = result
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_MEDIA_PROJECTION)
+        } catch (e: Exception) {
+            pendingProjectionResult = null
+            Log.e(TAG, "请求屏幕采集授权失败", e)
+            try { result.success(false) } catch (_: Exception) {}
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -502,13 +516,24 @@ class MainActivity : FlutterActivity() {
             result.success(false)
             return
         }
+        // 先清理可能残留的旧回调，避免重复注册/持有旧 Activity 回调
+        unregisterProjectionCallback()
         // 在 flutter_webrtc 的投影上挂回调：用户停止/系统回收投影时同步停止内录
-        projection.registerCallback(object : MediaProjection.Callback() {
+        val cb = object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.i(TAG, "flutter_webrtc 投影已停止（用户停止或系统回收），停止系统内录")
                 stopSystemAudioCapture()
             }
-        }, Handler(Looper.getMainLooper()))
+        }
+        try {
+            projection.registerCallback(cb, Handler(Looper.getMainLooper()))
+            projectionCallback = cb
+            projectionWithCallback = projection
+        } catch (e: Exception) {
+            Log.w(TAG, "注册投影生命周期回调失败: ${e.message}")
+            projectionCallback = null
+            projectionWithCallback = null
+        }
         val started = systemAudioCapture.start(
             this,
             projection,
@@ -588,17 +613,33 @@ class MainActivity : FlutterActivity() {
         return null
     }
 
+    /** 反注册投影生命周期回调（使用注册时的同一个投影实例，避免回调泄漏持有 Activity） */
+    private fun unregisterProjectionCallback() {
+        val cb = projectionCallback
+        val proj = projectionWithCallback
+        projectionCallback = null
+        projectionWithCallback = null
+        if (cb == null) return
+        try {
+            proj?.unregisterCallback(cb)
+        } catch (e: Exception) {
+            Log.w(TAG, "反注册投影回调失败: ${e.message}")
+        }
+    }
+
     private fun stopSystemAudioCapture() {
         // 反注册投影生命周期回调，避免持有 Activity 引用造成泄漏
-        projectionCallback?.let { cb ->
-            SystemAudioProjectionHolder.mediaProjection?.unregisterCallback(cb)
-            projectionCallback = null
-        }
+        unregisterProjectionCallback()
         systemAudioCapture.stop()
         audioEventSink = null
     }
 
     override fun onDestroy() {
+        // 挂起的授权请求回 false，避免 Dart 端 await 永久挂起
+        pendingProjectionResult?.let { pending ->
+            pendingProjectionResult = null
+            try { pending.success(false) } catch (_: Exception) {}
+        }
         // 兜底释放：避免 Activity 销毁后仍在后台采集音频 / 残留投影 / 错乱音量
         stopSystemAudioCapture()
         SystemAudioProjectionHolder.mediaProjection = null

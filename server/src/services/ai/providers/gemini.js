@@ -67,13 +67,21 @@ class GeminiProvider extends ProviderBase {
         systemInstruction: systemInstruction || undefined,
       });
 
+      if (options.signal?.aborted) return;
       const chat = model.startChat({ history });
       const result = await chat.sendMessageStream(lastMessage);
-
-      for await (const chunk of result.stream) {
-        const text = chunk.text();
-        if (text) {
-          yield text;
+      const stream = result.stream;
+      try {
+        for await (const chunk of stream) {
+          if (options.signal?.aborted) break;
+          const text = chunk.text();
+          if (text) {
+            yield text;
+          }
+        }
+      } finally {
+        if (options.signal?.aborted && typeof stream.return === 'function') {
+          try { await stream.return(); } catch (_) {}
         }
       }
     } catch (err) {

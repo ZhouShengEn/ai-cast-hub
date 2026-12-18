@@ -24,6 +24,29 @@ const pendingCommands = new Map();
 /** 防盗指令 ACK 超时（毫秒） */
 const ANTI_THEFT_ACK_TIMEOUT_MS = 15000;
 
+/** 待确认指令表上限，防止异常堆积 */
+const MAX_PENDING_COMMANDS = 500;
+/** 单条信令 sdp / candidate 大小上限 */
+const MAX_SDP_CHARS = 256 * 1024;
+const MAX_CANDIDATE_CHARS = 16 * 1024;
+/** 合法 ID 格式（设备 UUID / 房间 ID） */
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+function isValidId(v) {
+  return typeof v === 'string' && ID_RE.test(v);
+}
+
+/** pendingCommands 超过上限时淘汰最旧条目 */
+function prunePendingCommands() {
+  while (pendingCommands.size >= MAX_PENDING_COMMANDS) {
+    const oldestKey = pendingCommands.keys().next().value;
+    if (oldestKey === undefined) break;
+    const old = pendingCommands.get(oldestKey);
+    if (old && old.timer) clearTimeout(old.timer);
+    pendingCommands.delete(oldestKey);
+  }
+}
+
 /**
  * 登记一条待确认防盗指令，启动 ACK 超时定时器
  * @param {string} cmdId
@@ -36,6 +59,8 @@ function trackCommand(cmdId, targetDevice, fromDevice, action, getWsByDeviceUuid
   if (pendingCommands.has(cmdId)) {
     const old = pendingCommands.get(cmdId);
     if (old.timer) clearTimeout(old.timer);
+  } else {
+    prunePendingCommands();
   }
   const timer = setTimeout(() => {
     if (!pendingCommands.has(cmdId)) return;
@@ -117,8 +142,15 @@ async function isPaired(deviceUuid, targetUuid) {
  * @returns {Promise<object|undefined>} 直接返回的响应消息（可选）
  */
 async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    return {
+      type: 'error',
+      roomId: null,
+      payload: { message: '消息必须是 JSON 对象' },
+    };
+  }
   // 必须有 type 字段
-  if (!message.type || typeof message.type !== 'string') {
+  if (!message.type || typeof message.type !== 'string' || message.type.length > 64) {
     return {
       type: 'error',
       roomId: message.roomId || null,
@@ -127,6 +159,9 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
   }
 
   const roomId = message.roomId;
+  if (roomId !== undefined && roomId !== null && !isValidId(roomId)) {
+    return { type: 'error', roomId: null, payload: { message: 'roomId 非法' } };
+  }
 
   switch (message.type) {
     // ---- 信令转发 ----
@@ -145,8 +180,17 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
       }
       // offer/answer 必须携带 sdp 字符串（P2-5 字段校验）
       if ((signalType === 'offer' || signalType === 'answer')
-        && typeof signalPayload.sdp !== 'string') {
-        return { type: 'error', roomId, payload: { message: 'sdp 非法' } };
+        && (typeof signalPayload.sdp !== 'string' || signalPayload.sdp.length > MAX_SDP_CHARS)) {
+        return { type: 'error', roomId, payload: { message: 'sdp 非法或过大' } };
+      }
+      if (signalType === 'ice_candidate') {
+        const cand = signalPayload.candidate;
+        if (cand !== undefined && cand !== null) {
+          const candSize = typeof cand === 'string' ? cand.length : JSON.stringify(cand).length;
+          if (candSize > MAX_CANDIDATE_CHARS) {
+            return { type: 'error', roomId, payload: { message: 'candidate 过大' } };
+          }
+        }
       }
 
       if (signalType === 'offer') {
@@ -176,6 +220,16 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
 
       if (!targetDevice) {
         return { type: 'error', roomId: null, payload: { message: '缺少目标设备 UUID' } };
+      }
+      if (!isValidId(targetDevice)) {
+        return { type: 'error', roomId: null, payload: { message: '目标设备 UUID 非法' } };
+      }
+      if (roomType !== 'cast' && roomType !== 'file' && roomType !== 'message') {
+        return { type: 'error', roomId: null, payload: { message: '房间类型非法' } };
+      }
+      if (roomManager.getRoomCount() >= roomManager.MAX_ROOMS) {
+        logger.warn(`[WS Handler] 房间数已达上限，拒绝创建: from=${deviceUuid}`);
+        return { type: 'error', roomId: null, payload: { message: '房间数量已达上限，请稍后重试' } };
       }
 
       const room = signaling.createRoom(deviceUuid, targetDevice, roomType);
@@ -275,11 +329,11 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
         message.targetDeviceUuid || message.payload?.targetDeviceUuid;
       const action = message.payload?.action;
 
-      if (!targetDevice) {
+      if (!targetDevice || !isValidId(targetDevice)) {
         return {
           type: 'error',
           roomId: null,
-          payload: { message: '缺少目标设备 UUID' },
+          payload: { message: '缺少目标设备 UUID 或格式非法' },
         };
       }
       if (!action) {
@@ -346,11 +400,11 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
     // ---- 手机回传坐标（手机 → 已配对 PC）----
     case 'device_location_update': {
       const targetDevice = message.targetDeviceUuid;
-      if (!targetDevice) {
+      if (!targetDevice || !isValidId(targetDevice)) {
         return {
           type: 'error',
           roomId: null,
-          payload: { message: '缺少目标设备 UUID' },
+          payload: { message: '缺少目标设备 UUID 或格式非法' },
         };
       }
 
@@ -381,7 +435,7 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
     // ---- 手机执行回执（手机 → 发起方 PC）----
     case 'anti_theft_ack': {
       const targetDevice = message.targetDeviceUuid;
-      if (!targetDevice) return null;
+      if (!targetDevice || !isValidId(targetDevice)) return null;
 
       const allowed = await isPaired(deviceUuid, targetDevice);
       if (!allowed) return null;
@@ -426,7 +480,7 @@ async function handleMessage(ws, deviceUuid, message, getWsByDeviceUuid) {
     case 'message_connect_ack': {
       const targetDevice =
         message.targetDeviceUuid || message.payload?.targetDeviceUuid;
-      if (!targetDevice) return null;
+      if (!targetDevice || !isValidId(targetDevice)) return null;
       sendToDevice(
         targetDevice,
         {

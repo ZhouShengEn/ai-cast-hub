@@ -147,7 +147,16 @@ router.post('/import', (req, res) => {
 // ============================================================
 
 router.get('/records', (req, res) => {
-  ok(res, { list: store.listRecords() });
+  // 默认返回摘要（不含大体积 body/responseBody），详情通过 GET /records/:id 懒加载；
+  // 兼容旧客户端可通过 ?full=1 取完整列表。
+  const full = req.query.full === '1' || req.query.full === 'true';
+  ok(res, { list: store.listRecords({ summary: !full }) });
+});
+
+router.get('/records/:id', (req, res) => {
+  const record = store.getRecord(req.params.id);
+  if (!record) return fail(res, 404, '记录不存在');
+  ok(res, { record });
 });
 
 router.post('/records', (req, res) => {

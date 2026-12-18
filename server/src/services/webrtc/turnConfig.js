@@ -15,11 +15,13 @@ const logger = require('../../utils/logger');
 function getTurnConfig() {
   const iceServers = [];
 
-  // 默认 STUN 服务器（Google 公共 STUN）
+  // 默认 STUN 服务器（多地域公共 STUN 兜底：Google + 国内可达节点，单节点不可达时 ICE 仍可换路）
   iceServers.push({
     urls: [
       'stun:stun.l.google.com:19302',
       'stun:stun1.l.google.com:19302',
+      'stun:stun.qq.com:3478',
+      'stun:stun.miwifi.com:3478',
     ],
   });
 
@@ -34,7 +36,12 @@ function getTurnConfig() {
     const turnUrls = String(config.turn.server)
       .split(',')
       .map((url) => url.trim())
-      .filter(Boolean);
+      .filter((url) => /^turns?:[^\s]+$/i.test(url) && url.length <= 512);
+
+    if (!turnUrls.length) {
+      logger.warn('[TURN] TURN_SERVER 配置格式无效（应形如 turn:host:3478?transport=udp），已忽略');
+      return { iceServers };
+    }
 
     const turnServer = {
       urls: turnUrls,

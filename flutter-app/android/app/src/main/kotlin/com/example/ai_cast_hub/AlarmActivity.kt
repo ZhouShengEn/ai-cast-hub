@@ -3,6 +3,8 @@ package com.example.ai_cast_hub
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
@@ -17,6 +19,12 @@ import android.widget.TextView
  * 用户可一键停止响铃。响铃停止后由通知的「停止响铃」动作或本界面按钮关闭。
  */
 class AlarmActivity : Activity() {
+
+    private val autoFinishHandler = Handler(Looper.getMainLooper())
+    private val autoFinishRunnable = Runnable {
+        // 无人操作时自动关闭亮屏界面，避免 FLAG_KEEP_SCREEN_ON 长时间常亮耗电
+        if (!isFinishing) finish()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,5 +71,16 @@ class AlarmActivity : Activity() {
         root.addView(tip)
         root.addView(btn)
         setContentView(root)
+        autoFinishHandler.postDelayed(autoFinishRunnable, AUTO_FINISH_MS)
+    }
+
+    override fun onDestroy() {
+        autoFinishHandler.removeCallbacks(autoFinishRunnable)
+        super.onDestroy()
+    }
+
+    companion object {
+        /** 无操作 2 分钟后自动关闭亮屏界面 */
+        private const val AUTO_FINISH_MS = 2 * 60 * 1000L
     }
 }

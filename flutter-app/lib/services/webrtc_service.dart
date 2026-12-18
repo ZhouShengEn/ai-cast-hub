@@ -71,6 +71,7 @@ class WebrtcService {
   Future<webrtc.RTCPeerConnection> createPeerConnection(
     Map<String, dynamic> configuration,
   ) async {
+    _isClosed = false;
     await _closeExisting();
 
     // 调用 flutter_webrtc 包的全局函数（通过库前缀避免与类方法同名递归）
@@ -507,15 +508,22 @@ class WebrtcService {
     }
   }
 
-  /// 关闭连接并清理资源
+  bool _isClosed = false;
+
+  /// 关闭连接并清理资源（幂等：可安全重复调用）
+  /// 注意：本地 MediaStream 的生命周期由采集服务（ScreenCaptureService / CameraCaptureService）持有，
+  /// 这里只解除引用不再重复 stop/dispose，避免同一 MediaStream 被双重释放导致原生层异常。
   Future<void> close() async {
+    if (_isClosed) return;
+    _isClosed = true;
+    final channel = _dataChannel;
+    _dataChannel = null;
     try {
-      await _dataChannel?.close();
+      await channel?.close();
     } catch (e) {
       _rtcLog('关闭 DataChannel 失败: $e', level: LogLevel.warn);
     }
-    _dataChannel = null;
-    await stopScreenCapture();
+    _localStream = null;
 
     final peerConnection = _peerConnection;
     _peerConnection = null;
@@ -528,12 +536,12 @@ class WebrtcService {
     _onIceDisconnectedCallback = null;
   }
 
-  /// 释放所有资源
+  /// 释放所有资源（幂等）
   void dispose() {
-    close();
-    _remoteStreamController.close();
-    _dataChannelMessageController.close();
-    _remoteDataChannelController.close();
+    unawaited(close());
+    if (!_remoteStreamController.isClosed) _remoteStreamController.close();
+    if (!_dataChannelMessageController.isClosed) _dataChannelMessageController.close();
+    if (!_remoteDataChannelController.isClosed) _remoteDataChannelController.close();
     _onIceCandidateCallback = null;
   }
 

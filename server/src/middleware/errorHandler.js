@@ -33,12 +33,19 @@ function errorHandler(err, req, res, _next) {
     });
   }
 
-  // 已知的业务错误（带状态码）
-  if (err.statusCode) {
-    return res.status(err.statusCode).json({
-      code: err.statusCode,
+  // body-parser / express 抛出的 HTTP 错误（如 413 请求体过大、400 JSON 解析失败）
+  const httpStatus = Number(err.statusCode || err.status || err.statusCodeFromBody);
+  if (Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus < 500) {
+    const isPayloadTooLarge = httpStatus === 413 || err.type === 'entity.too.large';
+    const isParseError = err.type === 'entity.parse.failed';
+    const status = isPayloadTooLarge ? 413 : (isParseError ? 400 : httpStatus);
+    const message = isPayloadTooLarge
+      ? '请求体过大'
+      : (isParseError ? '请求体不是合法的 JSON' : (err.expose === false ? '请求错误' : err.message || '请求错误'));
+    return res.status(status).json({
+      code: status,
       data: null,
-      message: err.message,
+      message,
     });
   }
 

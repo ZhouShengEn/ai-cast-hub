@@ -14,6 +14,10 @@ const logger = require('../utils/logger');
 /** @type {Map<string, {roomId: string, clients: Map<string, import('ws').WebSocket>, type: string, createdAt: number}>} */
 const rooms = new Map();
 
+/** 房间数 / 单房间成员数上限，防止内存被房间表占满 */
+const MAX_ROOMS = 500;
+const MAX_CLIENTS_PER_ROOM = 8;
+
 /**
  * 创建房间并注册客户端连接
  * @param {string} roomId - 房间 ID
@@ -23,6 +27,10 @@ const rooms = new Map();
  */
 function joinRoom(roomId, deviceUuid, ws, type = 'cast') {
   if (!rooms.has(roomId)) {
+    if (rooms.size >= MAX_ROOMS) {
+      logger.warn(`[WS RoomManager] 房间数达到上限 ${MAX_ROOMS}，拒绝创建: ${roomId}`);
+      return false;
+    }
     rooms.set(roomId, {
       roomId,
       clients: new Map(),
@@ -33,8 +41,13 @@ function joinRoom(roomId, deviceUuid, ws, type = 'cast') {
   }
 
   const room = rooms.get(roomId);
+  if (!room.clients.has(deviceUuid) && room.clients.size >= MAX_CLIENTS_PER_ROOM) {
+    logger.warn(`[WS RoomManager] 房间 ${roomId} 成员数超限，拒绝 ${deviceUuid}`);
+    return false;
+  }
   room.clients.set(deviceUuid, ws);
   logger.debug(`[WS RoomManager] 设备 ${deviceUuid} 加入房间 ${roomId} (当前成员: ${room.clients.size})`);
+  return true;
 }
 
 /**
@@ -156,6 +169,8 @@ function getRoomCount() {
 }
 
 module.exports = {
+  MAX_ROOMS,
+  MAX_CLIENTS_PER_ROOM,
   joinRoom,
   getRoom,
   getPeer,

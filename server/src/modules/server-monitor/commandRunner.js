@@ -35,6 +35,27 @@ function getSandboxRoots() {
 }
 
 /**
+ * 构造子进程环境变量：过滤宿主敏感变量（密钥/Token/DB 密码等），
+ * 仅透传运行所需基础变量，再合并调用方显式传入的 opts.env。
+ * 避免被监控服务或自定义脚本继承 ENCRYPTION_KEY / TURN_CREDENTIAL 等机密。
+ */
+const SENSITIVE_ENV_RE = /(KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|SESSION|PRIVATE|DSN|DATABASE_URL)/i;
+function buildChildEnv(extra) {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined) continue;
+    if (SENSITIVE_ENV_RE.test(k)) continue;
+    env[k] = v;
+  }
+  if (extra && typeof extra === 'object') {
+    for (const [k, v] of Object.entries(extra)) {
+      if (typeof v === 'string') env[k] = v;
+    }
+  }
+  return env;
+}
+
+/**
  * 校验一次性命令请求参数。
  * @param {object} opts
  * @param {string} opts.bin 二进制名（必须在白名单）
@@ -84,7 +105,7 @@ function run(opts, hooks = {}, timeoutMs = 60000) {
     try {
       child = spawn(opts.bin, opts.args, {
         cwd: opts.cwd || SANDBOX_ROOTS[0] || process.cwd(),
-        env: { ...process.env, ...(opts.env || {}) },
+        env: buildChildEnv(opts.env),
         windowsHide: true,
       });
     } catch (e) {
@@ -138,7 +159,7 @@ function spawnService(opts, logStream) {
     try {
       child = spawn(opts.bin, opts.args, {
         cwd: opts.cwd || SANDBOX_ROOTS[0] || process.cwd(),
-        env: { ...process.env, ...(opts.env || {}) },
+        env: buildChildEnv(opts.env),
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       });

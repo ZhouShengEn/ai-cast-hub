@@ -37,7 +37,7 @@ class DeepSeekProvider extends ProviderBase {
         stream: true,
         max_tokens: options.max_tokens || 4096,
         temperature: options.temperature !== undefined ? options.temperature : 0.7,
-      });
+      }, { signal: options.signal });
 
       let chunkCount = 0;
       let charCount = 0;
@@ -70,7 +70,7 @@ class DeepSeekProvider extends ProviderBase {
         stream: false,
         max_tokens: options.max_tokens || 4096,
         temperature: options.temperature !== undefined ? options.temperature : 0.7,
-      });
+      }, { signal: options.signal });
       return response.choices?.[0]?.message?.content || '';
     } catch (err) {
       logger.error(`[DeepSeek] 同步调用失败: ${err.message}`);

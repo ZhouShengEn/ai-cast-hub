@@ -33,6 +33,36 @@ const MAX_ACTIVE_TASKS = Math.max(1, Number(process.env.MAGNET_MAX_ACTIVE_TASKS)
 const MAX_RUNTIME_TASKS = 120
 /** 单任务候选节点集合上限，避免 PEX/DHT 发现海量节点导致 Set 无限增长 */
 const MAX_PEER_ADDRS = 2000
+/** 磁盘水位保护：下载目录所在分区剩余空间低于该值时拒绝新任务 */
+const MIN_FREE_DISK_BYTES = Math.max(64 * 1024 * 1024, Number(process.env.MAGNET_MIN_FREE_DISK_MB || 256) * 1024 * 1024)
+
+/** 检查下载目录磁盘剩余空间，不足时抛 507 */
+function assertFreeDiskSpace() {
+  if (typeof fs.statfsSync !== 'function') return
+  try {
+    const st = fs.statfsSync(DOWNLOAD_ROOT)
+    const free = Number(st.bavail) * Number(st.bsize)
+    if (Number.isFinite(free) && free < MIN_FREE_DISK_BYTES) {
+      throw httpError(507, `磁盘剩余空间不足（剩余 ${Math.round(free / 1024 / 1024)}MB），请清理后再试`)
+    }
+  } catch (err) {
+    if (err && err.statusCode) throw err
+    // statfs 不可用不影响下载
+  }
+}
+
+/** 清理不属于任何任务的遗留下载目录（历史记录被裁剪/删除后遗留的孤儿目录） */
+function pruneOrphanDownloadDirs() {
+  try {
+    if (!fs.existsSync(DOWNLOAD_ROOT)) return
+    const keep = new Set([...tasks.keys()])
+    for (const name of fs.readdirSync(DOWNLOAD_ROOT)) {
+      if (keep.has(name)) continue
+      const full = path.join(DOWNLOAD_ROOT, name)
+      try { fs.rmSync(full, { recursive: true, force: true }) } catch (_) {}
+    }
+  } catch (_) {}
+}
 /** 无节点 / 获取元数据阶段定期重新向 Tracker 通告，尽快发现新节点 */
 const REANNOUNCE_INTERVAL_MS = Math.max(5000, Number(process.env.MAGNET_REANNOUNCE_INTERVAL_MS) || 30000)
 
@@ -385,6 +415,8 @@ function hydrate() {
       if (task) history.upsertHistory(serialize(task))
     })
   }
+  // 清理历史中已不存在任务的遗留下载目录，回收磁盘
+  pruneOrphanDownloadDirs()
 }
 
 // ============================================================
@@ -721,6 +753,7 @@ async function createTask(rawMagnet) {
   if (activeCount >= MAX_ACTIVE_TASKS) {
     throw httpError(429, `同时进行的下载任务过多（最多 ${MAX_ACTIVE_TASKS} 个），请先完成或暂停部分任务`)
   }
+  assertFreeDiskSpace()
   pruneRuntimeTasks()
   const id = crypto.randomUUID()
   const task = {

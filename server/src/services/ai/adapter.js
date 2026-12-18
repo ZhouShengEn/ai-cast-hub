@@ -95,6 +95,22 @@ function route(providerName) {
  * @param {object} options - { model, max_tokens, temperature }
  * @returns {AsyncGenerator<string>} token 生成器
  */
+/** AI 首字/空闲超时与总超时保护（毫秒），可通过环境变量调整 */
+const AI_IDLE_TIMEOUT_MS = Math.max(5000, Number(process.env.AI_IDLE_TIMEOUT_MS) || 60000);
+const AI_TOTAL_TIMEOUT_MS = Math.max(10000, Number(process.env.AI_TOTAL_TIMEOUT_MS) || 10 * 60 * 1000);
+
+/** 判断错误是否适合在「尚未输出任何 token」时重试 */
+function isRetryableAiError(err) {
+  if (!err) return false;
+  const status = Number(err.status || err.statusCode || (err.response && err.response.status));
+  if (status === 429 || (status >= 500 && status < 600)) return true;
+  const code = String(err.code || err.name || '');
+  return ['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'EAI_AGAIN', 'UND_ERR_SOCKET', 'APIConnectionError', 'APIConnectionTimeoutError'].includes(code);
+}
+
+/**
+ * 流式对话（带超时保护 + 首 token 前自动重试一次）
+ */
 async function* chat(messages, options = {}) {
   const modelId = options.model || 'openai:gpt-6.3';
   const { provider: providerName, modelName } = parseModelId(modelId);
@@ -105,7 +121,48 @@ async function* chat(messages, options = {}) {
   }
 
   const chatOptions = { ...options, model: modelName };
-  yield* provider.chat(messages, chatOptions);
+  const callerSignal = options.signal || null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+    const totalTimer = setTimeout(() => controller.abort(), AI_TOTAL_TIMEOUT_MS);
+    if (totalTimer.unref) totalTimer.unref();
+    let idleTimer = setTimeout(() => controller.abort(), AI_IDLE_TIMEOUT_MS);
+    if (idleTimer.unref) idleTimer.unref();
+
+    let yieldedAny = false;
+    try {
+      for await (const token of provider.chat(messages, { ...chatOptions, signal: controller.signal })) {
+        if (callerSignal && callerSignal.aborted) return;
+        yieldedAny = true;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => controller.abort(), AI_IDLE_TIMEOUT_MS);
+        if (idleTimer.unref) idleTimer.unref();
+        yield token;
+      }
+      return;
+    } catch (err) {
+      if (callerSignal && callerSignal.aborted) return;
+      const timedOut = controller.signal.aborted && !(callerSignal && callerSignal.aborted);
+      if (timedOut) {
+        throw new Error('AI 响应超时，请稍后重试');
+      }
+      if (!yieldedAny && attempt === 0 && isRetryableAiError(err)) {
+        logger.warn(`[AI Adapter] provider=${providerName} 首次请求失败(${err.message})，准备重试一次`);
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(totalTimer);
+      clearTimeout(idleTimer);
+      if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
 }
 
 /**

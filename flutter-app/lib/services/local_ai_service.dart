@@ -13,7 +13,8 @@ import 'local_storage.dart';
 class LocalAIService {
   final LocalStorage _storage = LocalStorage.instance;
   Dio? _dio;
-  CancelToken? _cancelToken;
+  /// 当前活跃的请求取消令牌集合（每次请求独立令牌，避免并发请求互相覆盖）
+  final Set<CancelToken> _activeTokens = {};
 
   Dio get _client {
     _dio ??= Dio(BaseOptions(
@@ -61,9 +62,9 @@ class LocalAIService {
 
     final url = '${provider.endpoint}/chat/completions';
 
-    // 创建取消令牌
-    _cancelToken?.cancel();
-    _cancelToken = CancelToken();
+    // 每次请求独立取消令牌（不覆盖其它并发请求的令牌）
+    final cancelToken = CancelToken();
+    _activeTokens.add(cancelToken);
 
     Response<ResponseBody>? response;
     try {
@@ -83,9 +84,10 @@ class LocalAIService {
           // 接受所有状态码，手动处理错误
           validateStatus: (status) => true,
         ),
-        cancelToken: _cancelToken,
+        cancelToken: cancelToken,
       );
     } on DioException catch (e) {
+      _activeTokens.remove(cancelToken);
       if (e.type == DioExceptionType.cancel) return;
       yield* _errorStream(_extractDioError(e));
       return;
@@ -95,6 +97,7 @@ class LocalAIService {
     final statusCode = response.statusCode ?? 0;
     if (statusCode >= 400) {
       final errorBody = await _readResponseBody(response.data!);
+      _activeTokens.remove(cancelToken);
       final msg = _parseApiError(errorBody, statusCode);
       yield* _errorStream(msg);
       return;
@@ -102,66 +105,51 @@ class LocalAIService {
 
     // 处理 SSE 流
     try {
-      // Web 端返回 Stream<Uint8List>，用 asyncExpand + List<int>.from 兼容解码
+      // 用 utf8.decoder 做跨 chunk 流式解码：中文多字节字符被 TCP 分片切断时不会解码成乱码
       final rawStream = response.data!.stream;
-      final stringStream = rawStream.asyncExpand((chunk) {
-        final str = utf8.decode(List<int>.from(chunk), allowMalformed: true);
-        return Stream.value(str);
-      });
-      final buffer = StringBuffer();
+      final stringStream = utf8.decoder.bind(rawStream);
+      // 行缓冲：只保留尚未收到换行符的尾部，逐行解析，避免每次拼接整个历史文本
+      final pending = StringBuffer();
 
       await for (final text in stringStream) {
-        buffer.write(text);
-        final fullText = buffer.toString();
+        pending.write(text);
+        while (true) {
+          final content = pending.toString();
+          final nl = content.indexOf('\n');
+          if (nl < 0) break;
+          final line = content.substring(0, nl).trim();
+          pending.clear();
+          pending.write(content.substring(nl + 1));
 
-        final lastNewline = fullText.lastIndexOf('\n');
-        String completeLines;
-        String incompleteTail;
+          if (line.isEmpty) continue;
+          if (line == 'data: [DONE]') return;
+          if (!line.startsWith('data: ')) continue;
 
-        if (lastNewline >= 0) {
-          completeLines = fullText.substring(0, lastNewline + 1);
-          incompleteTail = fullText.substring(lastNewline + 1);
-        } else {
-          completeLines = '';
-          incompleteTail = fullText;
-        }
+          final jsonStr = line.substring(6);
+          Map<String, dynamic> chunk;
+          try {
+            chunk = jsonDecode(jsonStr) as Map<String, dynamic>;
+          } catch (_) {
+            // 非法/不完整行直接跳过（完整单行仍解析失败说明对端发送了非 JSON 数据）
+            continue;
+          }
 
-        buffer.clear();
-        buffer.write(incompleteTail);
+          // 检查流式错误
+          if (chunk.containsKey('error')) {
+            final error = chunk['error'];
+            final msg = error is Map
+                ? (error['message'] ?? '流式响应错误')
+                : error.toString();
+            yield* _errorStream(msg.toString());
+            return;
+          }
 
-        final lines = completeLines.split('\n');
-        for (final line in lines) {
-          final trimmed = line.trim();
-          if (trimmed.isEmpty) continue;
-          if (trimmed == 'data: [DONE]') return;
-
-          if (trimmed.startsWith('data: ')) {
-            final jsonStr = trimmed.substring(6);
-            try {
-              final chunk = jsonDecode(jsonStr) as Map<String, dynamic>;
-
-              // 检查流式错误
-              if (chunk.containsKey('error')) {
-                final error = chunk['error'];
-                final msg = error is Map
-                    ? (error['message'] ?? '流式响应错误')
-                    : error.toString();
-                yield* _errorStream(msg.toString());
-                return;
-              }
-
-              final choices = chunk['choices'] as List<dynamic>?;
-              if (choices != null && choices.isNotEmpty) {
-                final delta = choices[0]['delta'] as Map<String, dynamic>?;
-                final content = delta?['content'] as String?;
-                if (content != null && content.isNotEmpty) {
-                  yield content;
-                }
-              }
-            } catch (_) {
-              // JSON 不完整，放回 buffer
-              buffer.clear();
-              buffer.write('$trimmed\n$incompleteTail');
+          final choices = chunk['choices'] as List<dynamic>?;
+          if (choices != null && choices.isNotEmpty) {
+            final delta = choices[0]['delta'] as Map<String, dynamic>?;
+            final content = delta?['content'] as String?;
+            if (content != null && content.isNotEmpty) {
+              yield content;
             }
           }
         }
@@ -170,6 +158,8 @@ class LocalAIService {
       if (e.type != DioExceptionType.cancel) {
         yield* _errorStream(_extractDioError(e));
       }
+    } finally {
+      _activeTokens.remove(cancelToken);
     }
   }
 
@@ -226,9 +216,18 @@ class LocalAIService {
     yield '\x00ERROR:$message';
   }
 
-  /// 取消当前流式响应
+  /// 取消所有进行中的流式响应
   void cancel() {
-    _cancelToken?.cancel();
-    _cancelToken = null;
+    for (final token in _activeTokens.toList()) {
+      try { token.cancel('用户取消'); } catch (_) {}
+    }
+    _activeTokens.clear();
+  }
+
+  /// 释放 HTTP 客户端（应用退出/切换时调用）
+  void dispose() {
+    cancel();
+    try { _dio?.close(force: true); } catch (_) {}
+    _dio = null;
   }
 }

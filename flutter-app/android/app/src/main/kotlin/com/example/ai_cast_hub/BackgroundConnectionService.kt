@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -21,12 +23,28 @@ class BackgroundConnectionService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private val CHANNEL_ID = "ai_cast_hub_connection"
     private val NOTIFICATION_ID = 1001
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** WakeLock 有效期 30 分钟，到期前自动续期（避免 10 小时固定上限后后台静默断连） */
+    private val wakeLockRenewRunnable = object : Runnable {
+        override fun run() {
+            acquireWakeLock()
+            mainHandler.postDelayed(this, WAKE_LOCK_RENEW_INTERVAL_MS)
+        }
+    }
+
+    companion object {
+        private const val WAKE_LOCK_TIMEOUT_MS = 30 * 60 * 1000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 25 * 60 * 1000L
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         acquireWakeLock()
         acquireWifiLock()
+        mainHandler.removeCallbacks(wakeLockRenewRunnable)
+        mainHandler.postDelayed(wakeLockRenewRunnable, WAKE_LOCK_RENEW_INTERVAL_MS)
         // 周期唤醒：Doze 下也能让 WebSocket 主动重连，确保熄屏后仍能收呼叫响铃/定位
         KeepAliveReceiver.schedule(this)
     }
@@ -45,12 +63,21 @@ class BackgroundConnectionService : Service() {
 
         val notification = buildNotification(title, content)
         // Android 14+ (API 34+) 要求 startForeground 必须指定 foregroundServiceType
-        // 无论什么 action，只要是通过 startForegroundService 启动的，都必须调用 startForeground
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        // 无论什么 action，只要是通过 startForegroundService 启动的，都必须调用 startForeground。
+        // Android 12+ 后台启动前台服务可能抛 ForegroundServiceStartNotAllowedException，需兜底避免崩溃。
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground 失败，停止服务: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
         }
+        // 若 WakeLock 因系统回收/超时丢失则补申请
+        acquireWakeLock()
         return START_STICKY
     }
 
@@ -58,6 +85,7 @@ class BackgroundConnectionService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacks(wakeLockRenewRunnable)
         KeepAliveReceiver.cancel(this)
         releaseWakeLock()
         releaseWifiLock()
@@ -105,12 +133,18 @@ class BackgroundConnectionService : Service() {
     }
 
     private fun acquireWakeLock() {
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "AIContainerHub::BackgroundConnection"
-        ).apply {
-            acquire(10 * 60 * 60 * 1000L) // 10 hours max
+        try {
+            if (wakeLock?.isHeld == true) return
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "AIContainerHub::BackgroundConnection"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "获取 WakeLock 失败: ${e.message}")
         }
     }
 

@@ -248,8 +248,10 @@ function md5File(filePath) {
  */
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'dist', 'build', 'target', '.idea', '.vscode', 'vendor', '__pycache__']);
 
+/** 扫描目录数量上限，避免超大目录树（如 node_modules 同级海量目录）阻塞/占满内存 */
+const MAX_SCAN_DIRS = 2000;
 function listSubDirs(dir, maxDepth = 1, currentDepth = 0, acc = []) {
-  if (currentDepth > maxDepth) return acc;
+  if (currentDepth > maxDepth || acc.length >= MAX_SCAN_DIRS) return acc;
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -257,6 +259,7 @@ function listSubDirs(dir, maxDepth = 1, currentDepth = 0, acc = []) {
     return acc;
   }
   for (const e of entries) {
+    if (acc.length >= MAX_SCAN_DIRS) break;
     if (!e.isDirectory()) continue;
     if (e.name.startsWith('.')) continue;
     if (SKIP_DIRS.has(e.name)) continue;

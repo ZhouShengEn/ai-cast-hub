@@ -63,21 +63,33 @@ class CastNotifier extends StateNotifier<CastState> {
     final frontCamera = state.frontCamera;
     final withAudio = state.withAudio;
 
+    // 清理可能残留的旧 service（异常中断路径未释放时）
+    final stale = _service;
+    _service = null;
+    if (stale != null) {
+      try { stale.dispose(); } catch (_) {}
+    }
+
     state = state.copyWith(
       isCasting: true,
       connectionState: 'connecting',
       error: null,
     );
 
-    _service = CastService();
-    _service!.onStatusChanged = (status) {
+    final service = CastService();
+    _service = service;
+    service.onStatusChanged = (status) {
+      // 已被替换/停止的旧 service 或 Notifier 已销毁：忽略其迟到回调，避免覆盖新会话状态
+      if (!mounted || !identical(_service, service)) return;
       if (status == 'closed') {
         // 会话真正结束（ICE failed/closed 或房间关闭）：完全重置
+        _service = null;
         state = state.copyWith(
           connectionState: 'disconnected',
           isCasting: false,
           roomId: null,
         );
+        service.dispose();
       } else if (status == 'disconnected') {
         // ICE 瞬时断开是可恢复的，只更新连接态，不要拆会话/清空 roomId，
         // 否则弱网下会话会被误清，重连后控制通道失效（按钮无响应）。
@@ -86,25 +98,32 @@ class CastNotifier extends StateNotifier<CastState> {
         state = state.copyWith(connectionState: status);
       }
     };
-    _service!.onControlCommand = (command) async {
+    service.onControlCommand = (command) async {
+      if (!mounted) return false;
       return RemoteControlService().executeCommand(command);
     };
 
     try {
-      final session = await _service!.createCastSession(
+      final session = await service.createCastSession(
         pcDeviceId,
         captureMode: mode,
         frontCamera: frontCamera,
         withAudio: withAudio,
       );
+      // 会话创建期间被停止或替换：立即释放本次创建的 service
+      if (!mounted || !identical(_service, service)) {
+        service.dispose();
+        return;
+      }
       state = state.copyWith(
         roomId: session.roomId,
         connectionState: session.status,
       );
     } catch (e) {
       DebugService().error('[CastProvider] 投屏失败: $e');
-      _service?.dispose();
-      _service = null;
+      if (identical(_service, service)) _service = null;
+      service.dispose();
+      if (!mounted) return;
       state = state.copyWith(
         isCasting: false,
         connectionState: 'error',
@@ -151,6 +170,7 @@ class CastNotifier extends StateNotifier<CastState> {
     } finally {
       service?.dispose();
     }
+    if (!mounted) return;
     state = state.copyWith(
       isCasting: false,
       connectionState: 'disconnected',
@@ -160,8 +180,9 @@ class CastNotifier extends StateNotifier<CastState> {
 
   @override
   void dispose() {
-    _service?.dispose();
+    final service = _service;
     _service = null;
+    service?.dispose();
     super.dispose();
   }
 }

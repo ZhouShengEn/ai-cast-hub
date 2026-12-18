@@ -23,7 +23,13 @@ const router = Router();
 router.post('/send', async (req, res, next) => {
   try {
     const { conversationId, content, model, temperature, contextWindow, maxTokens } = chatSendSchema.parse(req.body);
-    const chatConfig = { temperature, contextWindow, maxTokens };
+    const abortController = new AbortController();
+    const chatConfig = {
+      temperature,
+      contextWindow,
+      maxTokens,
+      signal: abortController.signal,
+    };
 
     // 设置 SSE 响应头
     res.setHeader('Content-Type', 'text/event-stream');
@@ -35,15 +41,59 @@ router.post('/send', async (req, res, next) => {
     req.setTimeout(300000);
     res.setTimeout(300000);
 
-    // 客户端中途断开（关页面/超时）时中止后续写入，避免向已关闭 socket 写入与无谓的 LLM 调用。
-    // 注意：必须用 res 的 close 事件；req 的 close 在请求体读完后即触发（Node 16+），
-    // 会导致 SSE 刚输出第一帧就被误判为客户端断开。
+    // 客户端中途断开：标记关闭并中止上游模型请求，避免继续消耗 token/连接
     let clientClosed = false;
+    const markClosed = () => {
+      if (clientClosed) return;
+      clientClosed = true;
+      try { abortController.abort(); } catch (_) {}
+    };
     res.on('close', () => {
       if (res.writableEnded) return;
-      clientClosed = true;
+      markClosed();
       logger.info(`[Chat] 客户端已断开，终止 SSE 流: ${conversationId || '(新建)'}`);
     });
+    res.on('error', (err) => {
+      // 对端提前断开导致的写入异常不再冒泡为未捕获异常
+      markClosed();
+      const code = err && err.code;
+      if (!['ERR_STREAM_WRITE_AFTER_END', 'ECONNRESET', 'EPIPE', 'ERR_STREAM_DESTROYED'].includes(code)) {
+        logger.warn(`[Chat] SSE 响应异常: ${(err && err.message) || err}`);
+      }
+    });
+
+    /** 安全写 SSE：客户端已断开/写入失败返回 false；处理慢客户端背压（等待 drain 或超时/断开） */
+    const writeSse = async (payload) => {
+      if (clientClosed || res.writableEnded || res.destroyed) return false;
+      const chunk = `data: ${typeof payload === 'string' ? payload : JSON.stringify(payload)}\n\n`;
+      try {
+        const ok = res.write(chunk);
+        if (!ok) {
+          await new Promise((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              res.off('drain', finish);
+              res.off('close', finish);
+              res.off('error', finish);
+              resolve();
+            };
+            const timer = setTimeout(finish, 5000);
+            if (timer.unref) timer.unref();
+            res.once('drain', finish);
+            res.once('close', finish);
+            res.once('error', finish);
+          });
+        }
+        return !clientClosed && !res.writableEnded && !res.destroyed;
+      } catch (err) {
+        markClosed();
+        logger.debug && logger.debug(`[Chat] SSE 写入失败（已忽略）: ${err.message}`);
+        return false;
+      }
+    };
 
     let convId = conversationId;
 
@@ -56,56 +106,66 @@ router.post('/send', async (req, res, next) => {
       convId = conv.id;
 
       // 发送 conversation_created 事件
-      res.write(`data: ${JSON.stringify({ type: 'conversation_created', conversationId: convId })}\n\n`);
+      if (!(await writeSse({ type: 'conversation_created', conversationId: convId }))) return;
     }
 
-    // 验证对话归属
+    // 验证对话存在（归属校验属鉴权范围，另行处理）
     const conv = await ConversationModel.findById(convId);
     if (!conv) {
-      res.write(`data: ${JSON.stringify({ type: 'error', error: '对话不存在' })}\n\n`);
-      res.write('data: [DONE]\n\n');
-      return res.end();
+      await writeSse({ type: 'error', error: '对话不存在' });
+      await writeSse('[DONE]');
+      try { res.end(); } catch (_) {}
+      return;
     }
 
     // 流式发送
-    let totalOutputTokens = 0;
     try {
       for await (const event of conversationService.sendMessage(convId, content, model, chatConfig)) {
-        if (clientClosed) {
+        if (clientClosed || abortController.signal.aborted) {
           logger.info(`[Chat] SSE 流因客户端断开提前结束`);
           break;
         }
         if (event.type === 'token') {
-          res.write(`data: ${JSON.stringify({ token: event.token })}\n\n`);
+          const ok = await writeSse({ token: event.token });
+          if (!ok) break;
         } else if (event.type === 'done') {
-          totalOutputTokens = event.usage?.outputTokens || 0;
-          res.write(`data: ${JSON.stringify({ type: 'done', usage: event.usage })}\n\n`);
+          const ok = await writeSse({ type: 'done', usage: event.usage });
+          if (!ok) break;
         } else if (event.type === 'error') {
-          res.write(`data: ${JSON.stringify({
+          const ok = await writeSse({
             type: 'error',
             error: event.error,
             errorType: event.errorType || 'unknown',
             detail: event.detail || '',
-          })}\n\n`);
+          });
+          if (!ok) break;
         }
       }
     } catch (streamErr) {
-      logger.error(`[Chat] SSE 流错误: ${streamErr.message}`);
-      res.write(`data: ${JSON.stringify({ type: 'error', error: streamErr.message })}\n\n`);
+      if (!clientClosed) {
+        logger.error(`[Chat] SSE 流错误: ${streamErr.message}`);
+        await writeSse({ type: 'error', error: streamErr.message });
+      }
     }
 
-    // Token 用量已在 conversationService.sendMessage 内部记录，此处无需重复记录
-
-    res.write('data: [DONE]\n\n');
-    res.end();
+    if (!clientClosed && !res.writableEnded && !res.destroyed) {
+      await writeSse('[DONE]');
+      try { res.end(); } catch (_) {}
+    }
   } catch (err) {
     // 如果还没设置 SSE 头，则返回普通 JSON 错误
     if (!res.headersSent) {
       next(err);
     } else {
-      res.write(`data: ${JSON.stringify({ type: 'error', error: err.message })}\n\n`);
-      res.write('data: [DONE]\n\n');
-      res.end();
+      try {
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(`data: ${JSON.stringify({ type: 'error', error: err.message })}\n\n`);
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }
+      } catch (_) {
+        try { res.destroy(); } catch (_) {}
+      }
     }
   }
 });
