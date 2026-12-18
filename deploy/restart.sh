@@ -81,11 +81,57 @@ if [ ! -d "$FRONTEND_DIR" ]; then
   exit 1
 fi
 cd "$FRONTEND_DIR" || { err "无法进入 $FRONTEND_DIR"; exit 1; }
-log "安装依赖 (npm install) ..."
-npm install || { err "npm install 失败（检查网络 / npm registry）"; exit 1; }
-ok "依赖已安装（含 leaflet 等）"
+
+# 仅在缺少依赖或 package 清单变化时安装，避免每次部署重复联网安装
+need_install=0
+if [ ! -d node_modules ] || [ ! -f node_modules/.package-lock.json ]; then
+  need_install=1
+elif [ package.json -nt node_modules/.package-lock.json ] || [ -f package-lock.json ] && [ package-lock.json -nt node_modules/.package-lock.json ]; then
+  need_install=1
+fi
+if [ "$need_install" = "1" ]; then
+  log "安装依赖 (npm install --no-audit --no-fund) ..."
+  npm install --no-audit --no-fund || { err "npm install 失败（检查网络 / npm registry）"; exit 1; }
+  ok "依赖已安装"
+else
+  ok "依赖已是最新，跳过 npm install"
+fi
+
+# 小内存机器（<2.5GB 且无 swap）构建前临时启用 swap，避免 OOM 拖垮整机
+ensure_swap_for_build() {
+  [ "$(uname -s 2>/dev/null)" = "Linux" ] || return 0
+  command -v swapon >/dev/null 2>&1 || return 0
+  [ "$(id -u)" = "0" ] || return 0
+  if [ -r /proc/swaps ] && [ "$(wc -l < /proc/swaps)" -gt 1 ]; then
+    return 0
+  fi
+  local mem_mb
+  mem_mb=$(awk '/MemTotal/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+  [ "${mem_mb:-0}" -ge 2560 ] && return 0
+  local avail_mb
+  avail_mb=$(df -Pm / | awk 'NR==2{print $4}')
+  [ "${avail_mb:-0}" -ge 5120 ] || { warn "磁盘剩余不足 5GB，跳过自动 swap"; return 0; }
+  local swap_file="${SWAP_FILE:-/swapfile-aicast}" size_mb="${SWAP_SIZE_MB:-2048}"
+  if [ ! -f "$swap_file" ]; then
+    (fallocate -l "${size_mb}M" "$swap_file" 2>/dev/null || dd if=/dev/zero of="$swap_file" bs=1M count="$size_mb" status=none) || { warn "创建 swap 文件失败，继续构建"; return 0; }
+    chmod 600 "$swap_file" 2>/dev/null || true
+    mkswap "$swap_file" >/dev/null 2>&1 || { warn "mkswap 失败，继续构建"; return 0; }
+  fi
+  if swapon "$swap_file" 2>/dev/null; then
+    ok "已启用临时 swap ${size_mb}MB（$swap_file），缓解构建内存压力"
+  else
+    warn "swapon 失败，继续构建（可能内存不足）"
+  fi
+}
+ensure_swap_for_build
+
 log "构建产物 (npm run build) ..."
-npm run build || { err "npm run build 失败，请查看上方报错"; exit 1; }
+BUILD_NODE_OPTIONS="${BUILD_NODE_OPTIONS:---max-old-space-size=768}"
+if command -v timeout >/dev/null 2>&1; then
+  NODE_OPTIONS="$BUILD_NODE_OPTIONS" timeout 1800 npm run build || { err "npm run build 失败或超时，请查看上方报错"; exit 1; }
+else
+  NODE_OPTIONS="$BUILD_NODE_OPTIONS" npm run build || { err "npm run build 失败，请查看上方报错"; exit 1; }
+fi
 ok "pc-web 构建完成 -> dist/"
 
 # ---------- 4. 重载 nginx ----------

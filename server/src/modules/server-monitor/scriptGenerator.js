@@ -35,7 +35,11 @@ function generate(project, override = null) {
     // 用户显式指定了类型（未知项目手动选择）
     project = { ...project, type: override.type };
   }
+  const base = generateByType(project, override);
+  return applyOverride(base, override);
+}
 
+function generateByType(project, override) {
   switch (project.type) {
     case PROJECT_TYPES.NODE:
       return genNode(project, override);
@@ -284,12 +288,13 @@ function genDocker(project, override) {
 function applyOverride(base, override) {
   if (!override) return base;
   const merged = { ...base };
-  if (override.start) merged.start = override.start;
-  if (override.stop) merged.stop = override.stop;
-  if (override.build) merged.build = override.build;
-  if (override.port != null) merged.port = override.port;
-  if (override.notes) merged.notes = override.notes;
-  merged.source = 'custom';
+  let overridden = false;
+  if (override.start) { merged.start = override.start; overridden = true; }
+  if (override.stop) { merged.stop = override.stop; overridden = true; }
+  if (override.build) { merged.build = override.build; overridden = true; }
+  if (override.port != null) { merged.port = override.port; overridden = true; }
+  if (override.notes) { merged.notes = override.notes; overridden = true; }
+  if (overridden) merged.source = 'custom';
   return merged;
 }
 

@@ -81,7 +81,9 @@ function save() {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(_config, null, 2), 'utf8');
+    const tmp = `${CONFIG_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(_config, null, 2), 'utf8');
+    fs.renameSync(tmp, CONFIG_FILE);
   } catch (err) {
     const logger = require('../../utils/logger');
     logger.error(`[Monitor] 配置保存失败: ${err.message}`);
@@ -97,27 +99,56 @@ function get() {
  * @param {Partial<typeof DEFAULTS>} patch
  */
 function update(patch = {}) {
-  // 基础校验
-  if (patch.scanRoot && typeof patch.scanRoot !== 'string') {
-    throw new Error('scanRoot 必须为字符串');
+  if (!patch || typeof patch !== 'object') throw new Error('配置参数无效');
+  const clean = {};
+  // 逐字段白名单校验，忽略未知字段并避免任意类型污染配置
+  if (patch.scanRoot !== undefined) {
+    if (typeof patch.scanRoot !== 'string' || !patch.scanRoot.trim()) throw new Error('scanRoot 必须为非空字符串');
+    clean.scanRoot = patch.scanRoot.trim();
   }
   if (patch.maxDepth != null) {
     const d = Number(patch.maxDepth);
-    if (!Number.isInteger(d) || d < 0 || d > 5) {
-      throw new Error('maxDepth 必须为 0-5 的整数');
-    }
-    patch.maxDepth = d;
+    if (!Number.isInteger(d) || d < 0 || d > 5) throw new Error('maxDepth 必须为 0-5 的整数');
+    clean.maxDepth = d;
   }
-  if (patch.ignoreList && !Array.isArray(patch.ignoreList)) {
-    throw new Error('ignoreList 必须为数组');
+  if (patch.ignoreList !== undefined) {
+    if (!Array.isArray(patch.ignoreList)) throw new Error('ignoreList 必须为数组');
+    clean.ignoreList = patch.ignoreList.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim());
   }
-  if (patch.roles && typeof patch.roles !== 'object') {
-    throw new Error('roles 必须为对象');
+  if (patch.useSystemNginx !== undefined) clean.useSystemNginx = patch.useSystemNginx === true;
+  if (patch.nginxConfigDirs !== undefined) {
+    if (!Array.isArray(patch.nginxConfigDirs)) throw new Error('nginxConfigDirs 必须为数组');
+    clean.nginxConfigDirs = patch.nginxConfigDirs.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim());
+  }
+  if (patch.enablePermission !== undefined) clean.enablePermission = patch.enablePermission === true;
+  if (patch.roles !== undefined) {
+    if (!patch.roles || typeof patch.roles !== 'object' || Array.isArray(patch.roles)) throw new Error('roles 必须为对象');
+    clean.roles = { ...patch.roles };
   }
   if (patch.pollIntervalMs != null) {
-    patch.pollIntervalMs = Math.max(1000, Number(patch.pollIntervalMs));
+    const v = Number(patch.pollIntervalMs);
+    if (!Number.isFinite(v)) throw new Error('pollIntervalMs 必须为数字');
+    clean.pollIntervalMs = Math.min(60000, Math.max(1000, Math.round(v)));
   }
-  _config = { ..._config, ...patch };
+  if (patch.refreshIntervalMs != null) {
+    const v = Number(patch.refreshIntervalMs);
+    if (!Number.isFinite(v)) throw new Error('refreshIntervalMs 必须为数字');
+    clean.refreshIntervalMs = Math.min(60000, Math.max(1000, Math.round(v)));
+  }
+  if (patch.logMaxLines != null) {
+    const v = Number(patch.logMaxLines);
+    clean.logMaxLines = Math.min(5000, Math.max(50, Math.round(v) || 2000));
+  }
+  if (patch.commandTimeoutSec != null) {
+    const v = Number(patch.commandTimeoutSec);
+    clean.commandTimeoutSec = Math.min(600, Math.max(5, Math.round(v) || 60));
+  }
+  if (patch.stopGraceSec != null) {
+    const v = Number(patch.stopGraceSec);
+    clean.stopGraceSec = Math.min(120, Math.max(1, Math.round(v) || 8));
+  }
+  if (patch.enableAlertPush !== undefined) clean.enableAlertPush = patch.enableAlertPush === true;
+  _config = { ..._config, ...clean };
   save();
   return _config;
 }

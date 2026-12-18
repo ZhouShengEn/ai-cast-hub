@@ -32,6 +32,12 @@ router.get('/files', (req, res) => {
   ok(res, { list: store.listFiles() });
 });
 
+router.get('/files/:id', (req, res) => {
+  const file = store.getFile(req.params.id);
+  if (!file) return fail(res, 404, '文件不存在');
+  ok(res, { file });
+});
+
 router.post('/files', (req, res) => {
   const result = store.createFile(req.body || {});
   if (result.error) return failByError(res, result.error);

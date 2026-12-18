@@ -44,10 +44,10 @@ app.set('trust proxy', Number.isNaN(trustProxyHops) ? 1 : trustProxyHops);
 app.use(cors());
 
 // JSON 请求体解析（限制 50MB 用于文件传输 base64）
-app.use(express.json({ limit: '50mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // URL 编码解析
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 全局限流
 app.use(globalLimiter);
@@ -189,46 +189,77 @@ async function start() {
 // ============================================================
 // 优雅关闭
 // ============================================================
+let shuttingDown = false;
+
+function closeWssSafely(wsServer, label) {
+  return new Promise((resolve) => {
+    if (!wsServer) return resolve();
+    try {
+      for (const client of wsServer.clients || []) {
+        try { client.terminate(); } catch (_) {}
+      }
+      const done = () => resolve();
+      wsServer.close(done);
+      // 某些版本/状态下 close 回调可能不触发，兜底 1 秒后继续
+      setTimeout(done, 1000).unref?.();
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
 async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
   logger.info(`收到 ${signal} 信号，正在优雅关闭...`);
 
-  // 停止临时文件清理
-  stopScheduler();
+  // 强制退出兜底：无论 WS/HTTP 连接或第三方库关闭是否卡住，8 秒后强制结束进程
+  const forceTimer = setTimeout(() => {
+    logger.warn('[Shutdown] 优雅关闭超时（8s），强制退出');
+    try { process.exit(1); } catch (_) {}
+  }, 8000);
+  if (forceTimer.unref) forceTimer.unref();
 
-  // 关闭磁力下载模块（停止下载任务、落盘历史）
+  // 停止临时文件清理
+  try { stopScheduler(); } catch (_) {}
+
+  // 关闭磁力下载模块（停止下载任务、落盘历史）；内部已带超时，外层再兜底
   try {
-    await require('./modules/magnet-tool').shutdown();
+    await Promise.race([
+      require('./modules/magnet-tool').shutdown(),
+      new Promise((resolve) => setTimeout(resolve, 3000).unref?.()),
+    ]);
   } catch (err) {
     logger.warn(`[Magnet] 关闭模块失败: ${err.message}`);
   }
 
-  // 关闭 WebSocket Server
-  await new Promise((resolve) => {
-    wss.close(() => {
-      logger.info('WebSocket 服务已关闭');
-      resolve();
-    });
-  });
+  // 关闭 WebSocket Server（先 terminate 所有客户端，避免 close 回调永不触发）
+  await closeWssSafely(wss, 'device');
+  logger.info('WebSocket 服务已关闭');
+  await closeWssSafely(monitorWss, 'monitor');
 
-  // 关闭 HTTP Server
+  // 关闭 HTTP Server（主动结束 idle/keep-alive 连接，避免 server.close 悬挂）
   await new Promise((resolve) => {
-    server.close(() => {
-      logger.info('HTTP 服务已关闭');
-      resolve();
-    });
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    try { server.close(finish); } catch (_) { finish(); }
+    try { server.closeIdleConnections?.(); } catch (_) {}
+    setTimeout(() => { try { server.closeAllConnections?.(); } catch (_) {} finish(); }, 800);
   });
+  logger.info('HTTP 服务已关闭');
 
   // 关闭数据库连接
-  await closeDatabases();
+  try { await closeDatabases(); } catch (err) { logger.warn(`[DB] 关闭落盘失败: ${err.message}`); }
 
   logger.info('服务已完全关闭');
+  clearTimeout(forceTimer);
   process.exit(0);
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-// 未捕获异常处理
+// 未捕获异常处理：记录后触发带强制超时的关闭，避免进程停留在不一致状态
 process.on('uncaughtException', (err) => {
   logger.error(`未捕获异常: ${err.message}`, { stack: err.stack });
   shutdown('uncaughtException');

@@ -77,9 +77,16 @@ function base32ToHex(input) {
  * @param {string} raw 用户输入的 magnet 链接
  * @returns {{error:string}|{infoHash:string,name:string,trackers:string[],magnet:string,original:string,displayName:string}}
  */
+const MAX_MAGNET_LENGTH = 8192
+const MAX_USER_TRACKERS = 20
+const MAX_TRACKERS_TOTAL = 40
+
 function parseMagnet(raw) {
   const input = String(raw ?? '').trim()
   if (!input) return { error: '请输入磁力链接' }
+  if (input.length > MAX_MAGNET_LENGTH) {
+    return { error: `磁力链接过长（最多 ${MAX_MAGNET_LENGTH} 个字符）` }
+  }
   if (!/^magnet:\?/i.test(input)) {
     return { error: '无效的磁力链接：链接必须以 magnet:? 开头' }
   }
@@ -117,11 +124,16 @@ function parseMagnet(raw) {
     }
   }
 
-  const name = (params.get('dn') || '').trim()
+  const name = (params.get('dn') || '').trim().slice(0, 200)
   const trackers = []
-  for (const tr of [...params.getAll('tr'), ...DEFAULT_TRACKERS]) {
+  // 限制用户自带 Tracker 数量与总数量，避免超长列表造成大量连接资源消耗
+  const userTrackers = params.getAll('tr').slice(0, MAX_USER_TRACKERS)
+  for (const tr of [...userTrackers, ...DEFAULT_TRACKERS]) {
     const value = String(tr || '').trim()
-    if (value && !trackers.includes(value)) trackers.push(value)
+    if (!value || value.length > 512) continue
+    if (!/^(https?|udp|wss?):\/\//i.test(value)) continue
+    if (!trackers.includes(value)) trackers.push(value)
+    if (trackers.length >= MAX_TRACKERS_TOTAL) break
   }
 
   const parts = [`xt=urn:btih:${infoHash}`]

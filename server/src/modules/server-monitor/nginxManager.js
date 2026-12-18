@@ -36,7 +36,11 @@ function loadLinks() {
   return {};
 }
 function saveLinks() {
-  try { fs.writeFileSync(LINKS_FILE, JSON.stringify(_links, null, 2)); } catch (e) {
+  try {
+    const tmp = `${LINKS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(_links, null, 2));
+    fs.renameSync(tmp, LINKS_FILE);
+  } catch (e) {
     logger.error(`[Monitor] nginx links 保存失败: ${e.message}`);
   }
 }
@@ -159,9 +163,13 @@ async function saveConfigContent(id, content) {
     fs.unlinkSync(tmp);
     return { ok: false, md5: null, testOutput: testResult.output, error: 'Nginx 配置语法校验未通过，已拒绝保存。' };
   }
-  // 校验通过，覆盖原文件
-  fs.writeFileSync(item.path, content, 'utf8');
-  try { fs.unlinkSync(tmp); } catch {}
+  // 校验通过：原子替换原文件（tmp 内容即新配置，rename 避免写入中断损坏配置）
+  try {
+    fs.renameSync(tmp, item.path);
+  } catch (_) {
+    fs.writeFileSync(item.path, content, 'utf8');
+    try { fs.unlinkSync(tmp); } catch (_) {}
+  }
   const md5 = crypto.createHash('md5').update(content).digest('hex');
   logger.info(`[Monitor] Nginx 配置已保存: ${item.path}`);
   return { ok: true, md5, testOutput: testResult.output };

@@ -156,7 +156,8 @@ function offMessage(type, callback) {
 function startHeartbeat() {
   stopHeartbeat()
   pingTimer = setInterval(() => {
-    send({ type: 'ping' })
+    if (ws && ws.readyState === WebSocket.OPEN) send({ type: 'ping' })
+    if (pongTimer) clearTimeout(pongTimer)
     pongTimer = setTimeout(() => {
       if (ws) ws.close()
     }, PONG_TIMEOUT)

@@ -158,6 +158,8 @@ const displayContent = computed(() => parsed.value.text)
 /** 附件图片缩略图（带认证头拉取后转 objectURL） */
 const previewMap = reactive({})
 const loadingIds = new Set()
+/** 本组件创建的 blob URL（卸载时统一释放，避免长会话内存泄漏） */
+const ownedPreviewUrls = new Set()
 /** 当前图片放大预览状态 */
 const imagePreview = reactive({ open: false, src: '', name: '' })
 
@@ -174,7 +176,11 @@ watch(
       }
       loadingIds.add(att.id)
       chatApi.downloadAttachment(att.id)
-        .then((blob) => { previewMap[att.id] = URL.createObjectURL(blob) })
+        .then((blob) => {
+          const url = URL.createObjectURL(blob)
+          ownedPreviewUrls.add(url)
+          previewMap[att.id] = url
+        })
         .catch(() => {})
         .finally(() => loadingIds.delete(att.id))
     }
@@ -215,6 +221,11 @@ async function downloadAttachment(att) {
 
 onUnmounted(() => {
   closeImagePreview()
+  for (const url of ownedPreviewUrls) {
+    try { URL.revokeObjectURL(url) } catch (_) {}
+  }
+  ownedPreviewUrls.clear()
+  for (const key of Object.keys(previewMap)) delete previewMap[key]
 })
 
 /** 气泡样式 */

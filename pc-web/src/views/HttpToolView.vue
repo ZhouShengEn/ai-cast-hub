@@ -2321,6 +2321,8 @@ async function sendRequest() {
       headers: requestHeaders,
       data: requestBody,
       timeout: timeoutMs,
+      maxContentLength: 30 * 1024 * 1024,
+      maxBodyLength: 30 * 1024 * 1024,
       validateStatus: () => true,
     })
     const rawBody = normalizeBody(res.data)

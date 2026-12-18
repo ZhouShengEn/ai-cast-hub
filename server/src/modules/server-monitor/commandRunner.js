@@ -154,23 +154,29 @@ function spawnService(opts, logStream) {
       child.stderr.resume();
     }
 
-    child.on('error', (err) => reject(err));
+    let settled = false;
+    let probe = null;
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      if (probe) clearTimeout(probe);
+      reject(err);
+    });
     child.unref(); // 脱离父进程，独立后台运行
 
-    // 给一点时间确认是否立即崩溃
-    const probe = setTimeout(() => {
+    // 300ms 内退出视为启动失败；未退出则 resolve
+    probe = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       resolve({ pid: child.pid, child });
     }, 300);
 
     child.on('exit', (code, signal) => {
-      clearTimeout(probe);
-      // 若 300ms 内退出，视为启动失败
-      if (!child._started) {
-        child._started = true;
-        reject(new Error(`进程启动后立即退出 (code=${code}, signal=${signal})`));
-      }
+      if (probe) clearTimeout(probe);
+      if (settled) return;
+      settled = true;
+      reject(new Error(`进程启动后立即退出 (code=${code}, signal=${signal})`));
     });
-    child._started = true;
   });
 }
 

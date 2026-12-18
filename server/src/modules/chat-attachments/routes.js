@@ -89,12 +89,16 @@ router.get('/:id', (req, res) => {
   const attachment = store.findAttachment(req.params.id);
   const filePath = store.getFilePath(req.params.id);
   if (!attachment || !filePath) return fail(res, 404, '附件不存在');
-  const mimeType = attachment.mime_type || 'application/octet-stream';
-  const isImage = /^image\//i.test(mimeType);
+  const mimeType = String(attachment.mime_type || 'application/octet-stream').trim();
+  // 仅光栅图片允许 inline 预览；SVG（可含脚本）与其它类型强制附件下载，防止同源存储型 XSS
+  const INLINE_IMAGE_RE = /^image\/(png|jpeg|jpg|gif|webp|bmp|avif)(;|$)/i;
+  const isInlineImage = INLINE_IMAGE_RE.test(mimeType);
   res.setHeader('Content-Type', mimeType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
   res.setHeader(
     'Content-Disposition',
-    `${isImage ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.file_name)}`
+    `${isInlineImage ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.file_name)}`
   );
   res.setHeader('Content-Length', attachment.size);
   res.sendFile(path.resolve(filePath));

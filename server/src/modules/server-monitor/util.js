@@ -276,12 +276,15 @@ function listSubDirs(dir, maxDepth = 1, currentDepth = 0, acc = []) {
  * @returns {Promise<string>}
  */
 async function readTail(filePath, lines = 200) {
+  const limit = Math.min(5000, Math.max(1, Number(lines) || 200));
+  const MAX_READ_BYTES = 8 * 1024 * 1024;
   return new Promise((resolve, reject) => {
     fs.stat(filePath, (err, stat) => {
       if (err) return reject(err);
       const fileSize = stat.size;
       const CHUNK = 4096;
-      let start = Math.max(0, fileSize - CHUNK * Math.ceil(lines / 20));
+      const want = Math.min(MAX_READ_BYTES, CHUNK * Math.ceil(limit / 20));
+      let start = Math.max(0, fileSize - want);
       const stream = fs.createReadStream(filePath, {
         encoding: 'utf8',
         start,
@@ -291,9 +294,9 @@ async function readTail(filePath, lines = 200) {
       stream.on('data', (chunk) => { data += chunk; });
       stream.on('error', reject);
       stream.on('end', () => {
-        const all = data.split('\n');
-        // 去掉可能截断的首行
-        if (all.length > lines) all = all.slice(all.length - lines);
+        let all = data.split('\n');
+        // 去掉可能截断的首行；结果按请求行数截取
+        if (all.length > limit) all = all.slice(all.length - limit);
         resolve(all.join('\n'));
       });
     });

@@ -214,7 +214,7 @@ function initWebSocket() {
   // 使用 noServer: 多个 WebSocketServer 共享同一 http server 时，server 选项会各自注册
   // 不过滤 path 的 upgrade 监听器，导致同一次连接被双处理 → 帧解析错误。
   // 统一 upgrade 路由在 src/index.js 中按 path 分发到本 server。
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   logger.info('[WS] WebSocket 服务已挂载到 /ws');
 
@@ -404,6 +404,7 @@ function initWebSocket() {
       }
     }
   }, HEARTBEAT_INTERVAL);
+  if (heartbeatTimer.unref) heartbeatTimer.unref();
 
   wss.on('close', () => {
     clearInterval(heartbeatTimer);
@@ -419,12 +420,14 @@ function initWebSocket() {
   const autoUnbindTimer = setInterval(() => {
     scanAutoUnbind();
   }, 60 * 1000);
+  if (autoUnbindTimer.unref) autoUnbindTimer.unref();
 
   // 房间过期清理定时器（每5分钟清理超过10分钟无活动的房间）
   const roomCleanupTimer = setInterval(() => {
     sessionManager.cleanupExpired();
     roomManager.cleanupExpired();
   }, 5 * 60 * 1000);
+  if (roomCleanupTimer.unref) roomCleanupTimer.unref();
 
   // 返回 wss 以便外部管理
   return wss;

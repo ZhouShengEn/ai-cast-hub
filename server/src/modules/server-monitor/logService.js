@@ -23,7 +23,8 @@ async function readRecent(logFilePath, lines = 500) {
     return { ok: false, content: '', message: '日志文件不存在' };
   }
   try {
-    const content = await readTail(logFilePath, lines);
+    const safeLines = Math.min(5000, Math.max(1, Number(lines) || 500));
+    const content = await readTail(logFilePath, safeLines);
     return { ok: true, content, path: logFilePath };
   } catch (e) {
     return { ok: false, content: '', message: e.message };

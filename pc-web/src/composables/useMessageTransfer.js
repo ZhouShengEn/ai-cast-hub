@@ -475,6 +475,18 @@ export function useMessageTransfer() {
   }
 
   function _handleFileStart(data) {
+    // 防御异常/恶意对端：限制分片数量与文件体积（2GB 上限，与文件传输校验保持一致）
+    const chunks = Number(data.totalChunks)
+    const fileSize = Number(data.fileSize)
+    const MAX_TRANSFER_BYTES = 2 * 1024 * 1024 * 1024
+    const MAX_CHUNKS = Math.ceil(MAX_TRANSFER_BYTES / CHUNK_SIZE) + 16
+    if (!Number.isFinite(chunks) || chunks <= 0 || chunks > MAX_CHUNKS || !Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_TRANSFER_BYTES) {
+      console.warn('[Message] 拒绝异常的 file_start:', data.id, chunks, fileSize)
+      if (_dataChannel && _dataChannel.readyState === 'open') {
+        try { _dataChannel.send(JSON.stringify({ type: 'cancel', id: data.id })) } catch (_) {}
+      }
+      return
+    }
     const isResume = data.resume === true
 
     // 如果是续传且已有缓冲，复用现有缓冲

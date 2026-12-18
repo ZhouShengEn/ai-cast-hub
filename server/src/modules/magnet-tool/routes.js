@@ -203,6 +203,8 @@ router.get('/stream/:id/:fileIndex', async (req, res) => {
       'Cache-Control': 'no-store',
       'Content-Disposition': contentDisposition(req.query.download === '1' ? 'attachment' : 'inline', fileMeta.name),
       'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; media-src 'self'; img-src 'self'; sandbox",
     }
 
     if (size <= 0) {

@@ -30,6 +30,20 @@ function ensureFile() {
  * @param {boolean} entry.success
  * @param {string} [entry.detail] 执行日志摘要
  */
+const MAX_AUDIT_BYTES = 5 * 1024 * 1024;
+const MAX_AUDIT_KEEP_LINES = 5000;
+function trimIfNeeded() {
+  try {
+    const st = fs.statSync(AUDIT_FILE);
+    if (st.size <= MAX_AUDIT_BYTES) return;
+    const lines = fs.readFileSync(AUDIT_FILE, 'utf8').split('\n').filter(Boolean);
+    if (lines.length <= MAX_AUDIT_KEEP_LINES) return;
+    const tmp = `${AUDIT_FILE}.tmp`;
+    fs.writeFileSync(tmp, lines.slice(-MAX_AUDIT_KEEP_LINES).join('\n') + '\n', 'utf8');
+    fs.renameSync(tmp, AUDIT_FILE);
+  } catch (_) {}
+}
+
 function log(entry) {
   ensureFile();
   const record = {
@@ -44,6 +58,7 @@ function log(entry) {
   };
   try {
     fs.appendFileSync(AUDIT_FILE, JSON.stringify(record) + '\n', 'utf8');
+    trimIfNeeded();
   } catch (e) {
     const logger = require('../../utils/logger');
     logger.error(`[Monitor] 审计写入失败: ${e.message}`);
@@ -57,7 +72,9 @@ function log(entry) {
  */
 function query(opts = {}) {
   ensureFile();
-  const { page = 1, pageSize = 50, action, serviceName } = opts;
+  const page = Math.max(1, Number(opts.page) || 1);
+  const pageSize = Math.min(200, Math.max(1, Number(opts.pageSize) || 50));
+  const { action, serviceName } = opts;
   const lines = fs.readFileSync(AUDIT_FILE, 'utf8').split('\n').filter(Boolean);
   let records = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   if (action) records = records.filter((r) => r.action === action);

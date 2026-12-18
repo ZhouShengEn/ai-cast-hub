@@ -791,7 +791,7 @@ async function loadAll() {
       updatedAt: f.updatedAt || f.createdAt || '',
     }))
     if (!currentFile.value && files.value.length) {
-      loadFile(files.value[0])
+      await openFile(files.value[0].id)
     }
   } catch (err) {
     flashNotice('加载失败：' + err.message, true)
@@ -819,8 +819,24 @@ function loadFile(file) {
 async function openFile(id) {
   if (String(id) === String(activeId.value)) return
   await flushPendingSave()
-  const file = files.value.find((f) => String(f.id) === String(id))
-  if (file) loadFile(file)
+  let file = files.value.find((f) => String(f.id) === String(id))
+  if (!file) return
+  if (typeof file.content === 'undefined') {
+    try {
+      const data = await markdownApi.getFile(id)
+      const loaded = data?.file
+      if (!loaded) throw new Error('文件不存在')
+      const idx = files.value.findIndex((f) => String(f.id) === String(id))
+      if (idx !== -1) {
+        files.value.splice(idx, 1, { ...files.value[idx], ...loaded, content: loaded.content || '' })
+      }
+      file = loaded
+    } catch (err) {
+      flashNotice('打开文档失败：' + err.message, true)
+      return
+    }
+  }
+  loadFile(file)
 }
 
 function markChanged() {

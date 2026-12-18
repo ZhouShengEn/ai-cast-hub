@@ -13,7 +13,10 @@ const KEY_FOLDERS = 'markdownTool.folders';
 
 const TITLE_MAX = 120;
 const CONTENT_MAX = 1024 * 1024;
-const FOLDER_DEPTH_MAX = 8;
+const FOLDER_DEPTH_MAX = 8
+/** 全局文档配额：限制文件数与内容总量，避免 store.json 无限膨胀 */
+const MAX_FILES = 1000
+const MAX_TOTAL_CONTENT = 20 * 1024 * 1024;
 
 function readFiles() {
   const value = dataStore.get(KEY_FILES);
@@ -31,17 +34,18 @@ function normalizedTitle(raw, fallback = '') {
 }
 function normalizedContent(raw) { return String(raw ?? '').slice(0, CONTENT_MAX); }
 
-function publicFile(file) {
-  return {
+function publicFile(file, includeContent = true) {
+  const base = {
     id: file.id,
     title: file.title,
-    content: file.content,
     folderId: file.folder_id || null,
     sortOrder: Number(file.sort_order) || 0,
     createdAt: file.created_at,
     updatedAt: file.updated_at,
     size: (file.content || '').length,
   };
+  if (includeContent) base.content = file.content;
+  return base;
 }
 function publicFolder(folder) {
   return {
@@ -59,7 +63,11 @@ function listFiles() {
     .slice()
     .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)
       || String(b.updated_at).localeCompare(String(a.updated_at)))
-    .map(publicFile);
+    .map((f) => publicFile(f, false));
+}
+function getFile(id) {
+  const file = findFile(id);
+  return file ? publicFile(file, true) : null;
 }
 function listFolders() {
   return readFolders()
@@ -97,6 +105,11 @@ function createFile(input = {}) {
   if (!title) return { error: '文件标题不能为空' };
   const folderId = input.folderId || null;
   if (folderId && !findFolder(folderId)) return { error: '目标目录不存在' };
+  if (readFiles().length >= MAX_FILES) return { error: `文档数量已达上限（${MAX_FILES} 个），请先删除旧文档` }
+  const totalContent = readFiles().reduce((sum, f) => sum + (f.content || '').length, 0)
+  if (totalContent + normalizedContent(input.content).length > MAX_TOTAL_CONTENT) {
+    return { error: '文档内容总量已达上限，请清理部分文档后重试' }
+  }
   const now = new Date().toISOString();
   const files = readFiles();
   const file = {
@@ -122,7 +135,12 @@ function updateFile(id, input = {}) {
     if (!title) return { error: '文件标题不能为空' };
     next.title = title;
   }
-  if (typeof input.content !== 'undefined') next.content = normalizedContent(input.content);
+  if (typeof input.content !== 'undefined') {
+    const newContent = normalizedContent(input.content);
+    const totalContent = files.reduce((sum, f) => sum + (f.id === next.id ? 0 : (f.content || '').length), 0) + newContent.length;
+    if (totalContent > MAX_TOTAL_CONTENT) return { error: '文档内容总量已达上限，请清理部分文档后重试' };
+    next.content = newContent;
+  }
   if (typeof input.folderId !== 'undefined') {
     const folderId = input.folderId || null;
     if (folderId && !findFolder(folderId)) return { error: '目标目录不存在' };
@@ -214,7 +232,7 @@ function reorder(kind, orderedIds) {
 }
 
 module.exports = {
-  listFiles, listFolders, findFile, findFolder,
+  listFiles, listFolders, findFile, getFile, findFolder,
   createFile, updateFile, deleteFile,
   createFolder, updateFolder, deleteFolder,
   reorder,

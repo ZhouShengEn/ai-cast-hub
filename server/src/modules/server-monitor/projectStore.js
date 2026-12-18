@@ -33,7 +33,9 @@ function load() {
 
 function save() {
   try {
-    fs.writeFileSync(FILE, JSON.stringify(_store, null, 2), 'utf8');
+    const tmp = `${FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(_store, null, 2), 'utf8');
+    fs.renameSync(tmp, FILE);
   } catch (err) {
     const logger = require('../../utils/logger');
     logger.error(`[Monitor] 项目覆盖保存失败: ${err.message}`);

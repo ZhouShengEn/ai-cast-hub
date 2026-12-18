@@ -27,7 +27,9 @@ const fail = (res, status, message) => res.status(status).json({ code: status, d
 router.get('/conversations', (req, res) => ok(res, { list: store.listConversations() }));
 
 router.post('/conversations', (req, res) => {
-  ok(res, { conversation: store.createConversation(req.body?.title) }, '会话已创建');
+  const conversation = store.createConversation(req.body?.title);
+  if (!conversation) return fail(res, 400, '会话数量已达上限，请先删除旧会话');
+  ok(res, { conversation }, '会话已创建');
 });
 
 router.delete('/conversations/:id', (req, res) => {
@@ -51,6 +53,7 @@ router.post('/messages', (req, res) => {
   const { conversationId, content, type, fileId } = req.body || {};
   if (!conversationId) return fail(res, 400, '缺少 conversationId');
   const message = store.createMessage(conversationId, { type, content, fileId });
+  if (!message) return fail(res, 404, '会话不存在');
   ok(res, { message }, '消息已发送');
 });
 
@@ -173,6 +176,8 @@ router.get('/files/:id/download', (req, res) => {
   const filePath = store.getFilePath(req.params.id);
   if (!file || !filePath) return fail(res, 404, '文件不存在');
   res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.file_name)}`);
   res.setHeader('Content-Length', file.size);
   res.sendFile(path.resolve(filePath));

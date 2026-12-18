@@ -27,6 +27,12 @@ const DOWNLOAD_ROOT = path.join(DATA_ROOT, 'downloads')
 const METADATA_TIMEOUT_MS = Math.max(3000, Number(process.env.MAGNET_METADATA_TIMEOUT_MS) || 45000)
 const STALL_TIMEOUT_MS = Math.max(10000, Number(process.env.MAGNET_STALL_TIMEOUT_MS) || 300000)
 const TICK_INTERVAL_MS = 1000
+/** 同时活跃下载任务上限，防止单实例创建大量任务耗尽带宽/内存 */
+const MAX_ACTIVE_TASKS = Math.max(1, Number(process.env.MAGNET_MAX_ACTIVE_TASKS) || 10)
+/** 运行时任务表软上限（超出后移除最旧的终态任务，历史仍保留最近 100 条） */
+const MAX_RUNTIME_TASKS = 120
+/** 单任务候选节点集合上限，避免 PEX/DHT 发现海量节点导致 Set 无限增长 */
+const MAX_PEER_ADDRS = 2000
 /** 无节点 / 获取元数据阶段定期重新向 Tracker 通告，尽快发现新节点 */
 const REANNOUNCE_INTERVAL_MS = Math.max(5000, Number(process.env.MAGNET_REANNOUNCE_INTERVAL_MS) || 30000)
 
@@ -248,6 +254,7 @@ function trackDiscoveredPeer(task, peer) {
   if (!addr) return
   if (!task.peerAddrSet) task.peerAddrSet = new Set()
   if (task.peerAddrSet.has(addr)) return
+  if (task.peerAddrSet.size >= MAX_PEER_ADDRS) return
   task.peerAddrSet.add(addr)
   task.discoveredPeers = task.peerAddrSet.size
   task.peersDirty = true
@@ -627,6 +634,19 @@ function getRuntimeTask(id) {
   return tasks.get(id) || null
 }
 
+/** 运行时任务表超过软上限时移除最旧的终态任务（不影响磁盘文件，历史记录仍按自身上限保留） */
+function pruneRuntimeTasks() {
+  if (tasks.size <= MAX_RUNTIME_TASKS) return
+  const terminal = [...tasks.values()]
+    .filter((t) => !ACTIVE_STATUSES.includes(t.status))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+  while (tasks.size > MAX_RUNTIME_TASKS && terminal.length) {
+    const victim = terminal.shift()
+    clearTimers(victim)
+    tasks.delete(victim.id)
+  }
+}
+
 /**
  * 创建下载任务
  * @param {string} rawMagnet
@@ -697,6 +717,11 @@ async function createTask(rawMagnet) {
     return { task: serialize(existing), reused: true }
   }
 
+  const activeCount = [...tasks.values()].filter((t) => ACTIVE_STATUSES.includes(t.status)).length
+  if (activeCount >= MAX_ACTIVE_TASKS) {
+    throw httpError(429, `同时进行的下载任务过多（最多 ${MAX_ACTIVE_TASKS} 个），请先完成或暂停部分任务`)
+  }
+  pruneRuntimeTasks()
   const id = crypto.randomUUID()
   const task = {
     id,
@@ -834,13 +859,20 @@ async function shutdown() {
     history.flushNow()
   } catch (_) {}
   try {
-    const client = await clientPromise
+    const client = clientPromise
+      ? await Promise.race([
+        clientPromise,
+        new Promise((resolve) => setTimeout(() => resolve(null), 1000).unref?.()),
+      ])
+      : null
     if (client) {
       await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 2000)
+        if (timer.unref) timer.unref()
         try {
-          client.destroy(() => resolve())
+          client.destroy(() => { clearTimeout(timer); resolve() })
         } catch (_) {
-          resolve()
+          clearTimeout(timer); resolve()
         }
       })
     }

@@ -19,8 +19,16 @@ function writeAll(list) {
   dataStore.set(KEY, list);
 }
 
+const _idCache = new WeakMap();
 function nextId() {
-  return readAll().reduce((max, c) => Math.max(max, Number(c?.id) || 0), 0) + 1;
+  const all = readAll();
+  let max = _idCache.get(all);
+  if (!Number.isFinite(max)) {
+    max = all.reduce((m, c) => Math.max(m, Number(c?.id) || 0), 0);
+  }
+  const next = max + 1;
+  _idCache.set(all, next);
+  return next;
 }
 
 function normalizeConfig(input = {}) {

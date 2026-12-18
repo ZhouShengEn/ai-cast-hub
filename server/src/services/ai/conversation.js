@@ -12,7 +12,7 @@ const TokenUsageModel = require('../../models/TokenUsage');
 const adapter = require('./adapter');
 const { classifyAiError } = require('./aiError');
 const { computeCostRmb } = require('./pricing');
-const { materializeContent, cleanupAttachments } = require('../../modules/chat-attachments/prompt');
+const { materializeContentAsync, cleanupAttachments } = require('../../modules/chat-attachments/prompt');
 
 /** 新对话自动标题：取首个提问内容，压缩空白并截断固定长度 */
 const AUTO_TITLE_LENGTH = 20;
@@ -90,7 +90,7 @@ async function* sendMessage(convId, content, model, config = {}) {
     : 4096;
 
   // 解析消息中的上传附件：读取文件内容用于发送给大模型（对话结束后清理服务端文件）
-  const materialized = materializeContent(content);
+  const materialized = await materializeContentAsync(content);
   const conversationFinished = { value: false };
   try {
     // 1. 存储用户消息（保留原始附件 Markdown，供历史消息展示）

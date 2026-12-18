@@ -17,6 +17,17 @@ let _nextId = 1;
 
 async function create(fromDeviceId, toDeviceId, fileName, fileSize, checksum) {
   const now = new Date().toISOString();
+  // 防无界增长：超过上限时清理最旧的终态传输记录
+  if (_transfers.size >= 1000) {
+    for (const [tid, t] of _transfers) {
+      if (_transfers.size < 800) break;
+      if (t.status !== 'pending' && t.status !== 'transferring') {
+        clearTransferTimeout(tid);
+        _transfers.delete(tid);
+        _receivedChunks.delete(tid);
+      }
+    }
+  }
   const id = _nextId++;
   const transfer = { id, from_device_id: fromDeviceId, to_device_id: toDeviceId, file_name: fileName, file_size: fileSize, status: 'pending', checksum, created_at: now, completed_at: null };
   _transfers.set(id, transfer);
@@ -88,6 +99,7 @@ function setTransferTimeout(id, timeoutMs) {
       console.log(`[FileTransfer] 传输 #${id} 已过期（${timeoutMs / 60000} 分钟无活动）`);
     }
   }, timeoutMs);
+  if (timer.unref) timer.unref();
   _transferTimers.set(Number(id), timer);
 }
 

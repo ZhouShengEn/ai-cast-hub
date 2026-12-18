@@ -363,7 +363,7 @@ function saveApi(payload = {}, id) {
       folderId:
         payload.folderId === undefined ? prev.folderId || null : normalizeFolderId(payload.folderId, folders),
       headers: payload.headers === undefined ? prev.headers : normalizeHeaders(payload.headers),
-      body: typeof payload.body === 'string' ? payload.body : prev.body || '',
+      body: typeof payload.body === 'string' ? truncateBody(payload.body) : prev.body || '',
       bodyMode: payload.bodyMode === undefined
         ? normalizeBodyMode(prev.bodyMode)
         : normalizeBodyMode(payload.bodyMode),
@@ -413,7 +413,7 @@ function saveApi(payload = {}, id) {
     url,
     folderId,
     headers: normalizeHeaders(payload.headers),
-    body: typeof payload.body === 'string' ? payload.body : '',
+    body: typeof payload.body === 'string' ? truncateBody(payload.body) : '',
     bodyMode: normalizeBodyMode(payload.bodyMode),
     queryParams: normalizePairs(payload.queryParams),
     cookies: normalizePairs(payload.cookies),

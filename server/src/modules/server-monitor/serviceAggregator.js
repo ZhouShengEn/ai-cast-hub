@@ -30,6 +30,10 @@ async function getGitStatusCached(projectPath) {
   try {
     const data = await gitService.getStatus(projectPath);
     _gitCache.set(projectPath, { data, ts: now });
+    if (_gitCache.size > 200) {
+      const oldestKey = _gitCache.keys().next().value;
+      if (oldestKey !== projectPath) _gitCache.delete(oldestKey);
+    }
     return data;
   } catch (e) {
     return { status: 'error', message: e.message };

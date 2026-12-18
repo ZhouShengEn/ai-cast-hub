@@ -146,16 +146,19 @@ function detect(dir) {
 /** 在 target/ 或 build/libs/ 下寻找可运行的 jar 包 */
 function findJar(dir) {
   const candidates = [];
+  const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', 'vendor', 'dist', '.next', '.nuxt', 'coverage']);
+  let visited = 0;
+  const MAX_VISITED = 4000;
   const walk = (d, depth) => {
-    if (depth > 4) return;
+    if (depth > 4 || visited > MAX_VISITED) return;
     let entries;
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
+      if (visited > MAX_VISITED) return;
+      visited += 1;
       const full = path.join(d, e.name);
       if (e.isDirectory()) {
-        if (['node_modules', '.git', 'target', 'build'].includes(e.name) && depth > 2) {
-          // 仍允许进入 target/build（depth 控制）
-        }
+        if (SKIP_DIRS.has(e.name)) continue;
         walk(full, depth + 1);
       } else if (e.name.endsWith('.jar') && !e.name.endsWith('-sources.jar') && !e.name.endsWith('-javadoc.jar')) {
         candidates.push(full);

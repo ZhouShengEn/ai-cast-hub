@@ -103,6 +103,45 @@ function removeAttachment(id) {
   return true;
 }
 
+/**
+ * 清理孤儿附件：超过 maxAgeMs 的元数据/文件统一删除（未发送、发送失败或异常中断遗留）。
+ * 清理磁盘上无元数据记录的半成品文件时同样按 mtime 判断，避免误删进行中的上传。
+ * @param {number} [maxAgeMs=6*60*60*1000]
+ * @returns {{removed:number, files:number}}
+ */
+function cleanupOrphans(maxAgeMs = 6 * 60 * 60 * 1000) {
+  const now = Date.now();
+  const list = readAll();
+  const keep = [];
+  let removed = 0;
+  for (const a of list) {
+    const t = Date.parse(a.created_at || '') || 0;
+    if (t && now - t > maxAgeMs) {
+      try { fs.unlinkSync(path.join(DATA_DIR, String(a.id))); } catch (_) {}
+      removed += 1;
+    } else {
+      keep.push(a);
+    }
+  }
+  if (removed) dataStore.set(KEY_ATT, keep);
+  let files = 0;
+  try {
+    const ids = new Set(keep.map((a) => String(a.id)));
+    for (const name of fs.readdirSync(DATA_DIR)) {
+      if (ids.has(name)) continue;
+      const fp = path.join(DATA_DIR, name);
+      try {
+        const st = fs.statSync(fp);
+        if (st.isFile() && now - st.mtimeMs > maxAgeMs) {
+          fs.unlinkSync(fp);
+          files += 1;
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return { removed, files };
+}
+
 module.exports = {
   ATTACHMENT_LIMIT,
   ATTACHMENT_LIMIT_LABEL,
@@ -113,4 +152,5 @@ module.exports = {
   getFilePath,
   publicAttachment,
   removeAttachment,
+  cleanupOrphans,
 };

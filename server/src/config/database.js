@@ -20,35 +20,75 @@ const STORE_FILE = path.join(DATA_DIR, 'store.json');
 let _store = loadStore();
 
 function loadStore() {
+  if (!fs.existsSync(STORE_FILE)) return {};
   try {
-    if (fs.existsSync(STORE_FILE)) {
-      return JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')) || {};
+    const raw = fs.readFileSync(STORE_FILE, 'utf8');
+    if (!raw.trim()) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    // 文件损坏时保留现场副本便于人工恢复，避免静默覆盖丢失全部数据
+    try {
+      const backup = `${STORE_FILE}.corrupt-${Date.now()}`;
+      fs.renameSync(STORE_FILE, backup);
+      console.error(`[DB] store.json 解析失败，已备份为 ${backup}: ${err.message}`);
+    } catch (_) {
+      console.error(`[DB] store.json 解析失败: ${err.message}`);
     }
-  } catch (_) {
-    /* 损坏则从头开始，不影响启动 */
+    return {};
   }
-  return {};
 }
 
 let _saveTimer = null;
+let _flushing = false;
+let _dirty = false;
+let _closed = false;
 
-/** 立即落盘（同步，用于关闭时） */
+/** 立即落盘（同步，用于关闭时）：临时文件 + rename，避免写入中断留下半截 JSON */
 function flushStore() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(STORE_FILE, JSON.stringify(_store, null, 2));
+    const tmp = `${STORE_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(_store, null, 2));
+    fs.renameSync(tmp, STORE_FILE);
   } catch (e) {
     console.error(`[DB] 数据持久化失败: ${e.message}`);
   }
 }
 
+/** 异步落盘（不阻塞事件循环），多次写入合并为最新快照 */
+async function flushStoreAsync() {
+  if (_flushing) return;
+  _flushing = true;
+  try {
+    while (_dirty && !_closed) {
+      _dirty = false;
+      if (!fs.existsSync(DATA_DIR)) await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      const tmp = `${STORE_FILE}.tmp`;
+      const payload = JSON.stringify(_store, null, 2);
+      await fs.promises.writeFile(tmp, payload);
+      if (_closed) {
+        try { await fs.promises.unlink(tmp); } catch (_) {}
+        break;
+      }
+      await fs.promises.rename(tmp, STORE_FILE);
+    }
+  } catch (e) {
+    console.error(`[DB] 数据持久化失败: ${e.message}`);
+  } finally {
+    _flushing = false;
+  }
+}
+
 /** 防抖落盘，避免高频写入 */
 function scheduleFlush() {
-  if (_saveTimer) return;
+  _dirty = true;
+  if (_saveTimer || _flushing || _closed) return;
   _saveTimer = setTimeout(() => {
     _saveTimer = null;
-    flushStore();
+    flushStoreAsync();
   }, 500);
+  if (_saveTimer.unref) _saveTimer.unref();
 }
 
 /**
@@ -99,6 +139,7 @@ async function initDatabases() {
  * @returns {Promise<void>}
  */
 async function closeDatabases() {
+  _closed = true;
   if (_saveTimer) {
     clearTimeout(_saveTimer);
     _saveTimer = null;

@@ -113,6 +113,55 @@ function materializeContent(content) {
   return { modelContent: modelContent || raw, attachmentIds, attachments: meta };
 }
 
+/**
+ * 异步版本：流式接口/对话链路使用，避免大文件 readFileSync 阻塞事件循环。
+ * 与 materializeContent 逻辑一致，仅将文件读取替换为 fs.promises.readFile。
+ */
+async function materializeContentAsync(content) {
+  const raw = String(content ?? '');
+  const attachmentIds = extractAttachmentIds(raw);
+  const keptLines = [];
+  const attachmentBlocks = [];
+  const meta = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (ATT_IMAGE_LINE_RE.test(line)) continue;
+    if (ATT_FILE_LINE_RE.test(line)) continue;
+    keptLines.push(line);
+  }
+  const textPart = keptLines.join('\n').trim();
+  for (const id of attachmentIds) {
+    const record = store.findAttachment(id);
+    const filePath = store.getFilePath(id);
+    if (!record || !filePath) {
+      meta.push({ id, found: false });
+      attachmentBlocks.push(`[附件不可用：${id}]`);
+      continue;
+    }
+    let buffer;
+    try {
+      buffer = await fs.promises.readFile(filePath);
+    } catch (_) {
+      meta.push({ id, found: false, name: record.file_name });
+      attachmentBlocks.push(`[附件读取失败：${record.file_name}]`);
+      continue;
+    }
+    const mime = String(record.mime_type || 'application/octet-stream');
+    const name = String(record.file_name || '未命名文件');
+    meta.push({ id, found: true, name, mimeType: mime, size: buffer.length });
+    if (/^image\//i.test(mime)) {
+      const base64 = buffer.toString('base64');
+      attachmentBlocks.push(`[图片附件：${name}（${mime}，${buffer.length} 字节）]\n![${name}](data:${mime};base64,${base64})`);
+    } else if (isTextLike(mime, name, buffer)) {
+      const text = buffer.toString('utf8').slice(0, 200000);
+      attachmentBlocks.push(`[文件附件：${name}]\n${text}`);
+    } else {
+      attachmentBlocks.push(`[二进制附件：${name}（${mime}，${buffer.length} 字节）]`);
+    }
+  }
+  const modelContent = [textPart, ...attachmentBlocks].filter(Boolean).join('\n\n');
+  return { modelContent: modelContent || raw, attachmentIds, attachments: meta };
+}
+
 /** 清理已处理的附件（删除服务端文件与元数据） */
 function cleanupAttachments(ids = []) {
   const removed = [];
@@ -129,6 +178,7 @@ function cleanupAttachments(ids = []) {
 module.exports = {
   extractAttachmentIds,
   materializeContent,
+  materializeContentAsync,
   cleanupAttachments,
   isTextLike,
 };

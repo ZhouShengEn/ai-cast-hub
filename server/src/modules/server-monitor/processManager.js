@@ -84,6 +84,15 @@ if (!fs.existsSync(LOG_DIR)) fs.mkdirSync(LOG_DIR, { recursive: true });
 
 const RUNTIME_FILE = path.join(config.DATA_DIR, 'runtime.json');
 let _runtime = loadRuntime();
+/** 每个项目当前的日志写入流，防止重启/停止后文件句柄泄漏 */
+const _logStreams = new Map();
+function closeLogStream(projectPath) {
+  const s = _logStreams.get(projectPath);
+  if (s) {
+    try { s.end(); } catch (_) {}
+    _logStreams.delete(projectPath);
+  }
+}
 
 function loadRuntime() {
   try {
@@ -92,7 +101,11 @@ function loadRuntime() {
   return {};
 }
 function saveRuntime() {
-  try { fs.writeFileSync(RUNTIME_FILE, JSON.stringify(_runtime, null, 2)); } catch (e) {
+  try {
+    const tmp = `${RUNTIME_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(_runtime, null, 2));
+    fs.renameSync(tmp, RUNTIME_FILE);
+  } catch (e) {
     logger.error(`[Monitor] runtime 保存失败: ${e.message}`);
   }
 }
@@ -206,10 +219,24 @@ async function start(projectPath, opts = {}) {
   }
 
   appendLog(projectPath, `>>> 启动服务 (${script.start.note})`, 'INFO');
-  const spawned = await commandRunner.spawnService(
-    { bin: script.start.bin, args: script.start.args, cwd: script.start.cwd, env },
-    fs.createWriteStream(logPathFor(projectPath), { flags: 'a' })
-  );
+  closeLogStream(projectPath);
+  const logStream = fs.createWriteStream(logPathFor(projectPath), { flags: 'a' });
+  logStream.on('error', (e) => {
+    logger.warn(`[Monitor] 日志写入流异常 ${projectPath}: ${e.message}`);
+    if (_logStreams.get(projectPath) === logStream) _logStreams.delete(projectPath);
+  });
+  _logStreams.set(projectPath, logStream);
+  let spawned;
+  try {
+    spawned = await commandRunner.spawnService(
+      { bin: script.start.bin, args: script.start.args, cwd: script.start.cwd, env },
+      logStream
+    );
+  } catch (e) {
+    closeLogStream(projectPath);
+    try { logStream.destroy(); } catch (_) {}
+    throw e;
+  }
   const child = spawned.child || spawned;
 
   _runtime[projectPath] = {
@@ -244,6 +271,8 @@ async function start(projectPath, opts = {}) {
         `⚠️ 进程退出 (code=${code}, signal=${signal})，状态=${cur.phase}`,
         'ERROR',
       );
+      // 进程已退出，结束本次启动对应的日志写入流，避免句柄泄漏
+      if (_logStreams.get(projectPath) === logStream) closeLogStream(projectPath);
       _stopStartupWatcher(projectPath);
       getStatus(projectPath).then((st) => _emitStatusChange(projectPath, st)).catch(() => {});
     });
@@ -331,7 +360,12 @@ async function stop(projectPath, opts = {}) {
   if (script.stop && script.stop.strategy === 'script' && script.stop.script) {
     const s = script.stop.script;
     const r = await commandRunner.run({ bin: s.bin, args: s.args, cwd: s.cwd }, {}, config.get().commandTimeoutSec * 1000);
-    if (rt && rt.pid) await commandRunner.killProcess(rt.pid, config.get().stopGraceSec * 1000);
+    if (rt && rt.pid && isPidAlive(rt.pid) && processMatchesScript(rt.pid, script && script.start)) {
+      await commandRunner.killProcess(rt.pid, config.get().stopGraceSec * 1000);
+    } else if (rt && rt.pid && isPidAlive(rt.pid)) {
+      appendLog(projectPath, `PID ${rt.pid} 与当前项目启动命令不匹配（可能已被系统复用），跳过终止`, 'WARN');
+    }
+    closeLogStream(projectPath);
     delete _runtime[projectPath];
     saveRuntime();
     return { stopped: true, scriptOutput: r.stdout + r.stderr };
@@ -345,7 +379,15 @@ async function stop(projectPath, opts = {}) {
     return { stopped: true, note: '无运行记录，已清理状态。' };
   }
 
-  const res = await commandRunner.killProcess(rt.pid, config.get().stopGraceSec * 1000);
+  let res = { forced: false };
+  if (!isPidAlive(rt.pid)) {
+    res = { forced: false };
+  } else if (!processMatchesScript(rt.pid, script && script.start)) {
+    appendLog(projectPath, `PID ${rt.pid} 与当前项目启动命令不匹配（可能已被系统复用），跳过终止`, 'WARN');
+  } else {
+    res = await commandRunner.killProcess(rt.pid, config.get().stopGraceSec * 1000);
+  }
+  closeLogStream(projectPath);
   delete _runtime[projectPath];
   saveRuntime();
   return { stopped: true, forced: res.forced };
@@ -547,6 +589,10 @@ async function getStatus(projectPath) {
     const now = Date.now();
     if (prev) cpu = computeCpuPercent(prev.sample, sample, now - prev.ts);
     _cpuSamples.set(pid, { sample, ts: now });
+    if (_cpuSamples.size > 200) {
+      const oldestKey = _cpuSamples.keys().next().value;
+      if (oldestKey !== pid) _cpuSamples.delete(oldestKey);
+    }
   }
 
   // 状态判定
@@ -628,6 +674,10 @@ async function _procStatusForPid(base, pid, source) {
     const now = Date.now();
     if (prev) cpu = computeCpuPercent(prev.sample, sample, now - prev.ts);
     _cpuSamples.set(pid, { sample, ts: now });
+    if (_cpuSamples.size > 200) {
+      const oldestKey = _cpuSamples.keys().next().value;
+      if (oldestKey !== pid) _cpuSamples.delete(oldestKey);
+    }
   }
   const startedAt = getProcessStartIso(pid);
   const uptimeSec = startedAt

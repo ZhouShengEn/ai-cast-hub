@@ -83,6 +83,26 @@ function cleanup(maxAgeMs = 3600000) {
     logger.warn(`[TempCleanup] 扫描临时目录失败: ${err.message}`);
   }
 
+  // 清理各业务模块的孤儿上传文件（未发送/中断上传遗留，按 6 小时 TTL）
+  try {
+    const attStore = require('../../modules/chat-attachments/store');
+    if (attStore && typeof attStore.cleanupOrphans === 'function') {
+      const r = attStore.cleanupOrphans(6 * 60 * 60 * 1000);
+      if (r.removed || r.files) logger.info(`[TempCleanup] 清理孤儿聊天附件 ${r.removed} 个，残留文件 ${r.files} 个`);
+    }
+  } catch (err) {
+    logger.debug(`[TempCleanup] 清理聊天附件失败: ${err.message}`);
+  }
+  try {
+    const archiveStore = require('../../modules/message-archive/store');
+    if (archiveStore && typeof archiveStore.cleanupOrphanFiles === 'function') {
+      const n = archiveStore.cleanupOrphanFiles(6 * 60 * 60 * 1000);
+      if (n) logger.info(`[TempCleanup] 清理消息留存残留文件 ${n} 个`);
+    }
+  } catch (err) {
+    logger.debug(`[TempCleanup] 清理消息留存文件失败: ${err.message}`);
+  }
+
   return cleaned;
 }
 

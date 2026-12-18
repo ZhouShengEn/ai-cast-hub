@@ -18,9 +18,18 @@ function writeAll(list) {
   dataStore.set(KEY, list);
 }
 
+const _idCache = new WeakMap();
 function nextId(list) {
-  return list.reduce((max, item) => Math.max(max, Number(item?.id) || 0), 0) + 1;
+  let max = _idCache.get(list);
+  if (!Number.isFinite(max)) {
+    max = list.reduce((m, item) => Math.max(m, Number(item?.id) || 0), 0);
+  }
+  const next = max + 1;
+  _idCache.set(list, next);
+  return next;
 }
+/** 用量记录保留上限（滚动丢弃最旧数据，防止 store.json 无界膨胀） */
+const MAX_USAGE_RECORDS = 50000;
 
 function emptyBucket() {
   return {
@@ -58,6 +67,11 @@ async function record(deviceId, modelName, provider, inputTokens, outputTokens, 
     created_at: new Date().toISOString(),
   };
   list.push(rec);
+  if (list.length > MAX_USAGE_RECORDS) {
+    const kept = list.slice(list.length - MAX_USAGE_RECORDS);
+    writeAll(kept);
+    return rec;
+  }
   writeAll(list);
   return rec;
 }

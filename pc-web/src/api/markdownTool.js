@@ -5,6 +5,9 @@ export default {
   async listFiles() {
     return client.get('/markdown-tool/files')
   },
+  async getFile(id) {
+    return client.get(`/markdown-tool/files/${encodeURIComponent(id)}`)
+  },
   async createFile({ title, content = '', folderId = null }) {
     return client.post('/markdown-tool/files', { title, content, folderId })
   },

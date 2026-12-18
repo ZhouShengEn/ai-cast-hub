@@ -66,7 +66,7 @@ function initMonitorWs() {
   if (wss) return wss;
   // 使用 noServer: 与设备 /ws 共用同一 http server，由 src/index.js 统一 upgrade
   // 路由按 path 分发，避免两个 WebSocketServer 同时处理同一连接导致帧解析错误。
-  wss = new WebSocketServer({ noServer: true });
+  wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   logger.info('[Monitor] WebSocket 已挂载到 /ws/monitor');
 
   wss.on('connection', async (ws, req) => {
@@ -92,6 +92,8 @@ function initMonitorWs() {
 
     clients.add(ws);
     ws._deviceUuid = deviceUuid;
+    ws._isAlive = true;
+    ws.on('pong', () => { ws._isAlive = true; });
 
     // 发送认证 + 角色
     send(ws, 'auth', { role, deviceUuid });
@@ -120,7 +122,11 @@ function initMonitorWs() {
       const stop = subscriptions.get(ws);
       if (stop) { stop(); subscriptions.delete(ws); }
     });
-    ws.on('error', () => { clients.delete(ws); });
+    ws.on('error', () => {
+      clients.delete(ws);
+      const stop = subscriptions.get(ws);
+      if (stop) { stop(); subscriptions.delete(ws); }
+    });
   });
 
   // 启动周期推送
@@ -214,6 +220,20 @@ function startPolling() {
   const tick = async () => {
     const cfg = config.get();
     try {
+      // 心跳：清理半开/失效连接，避免 clients 集合泄漏
+      for (const ws of [...clients]) {
+        if (ws._isAlive === false) {
+          try { ws.terminate(); } catch (_) {}
+          clients.delete(ws);
+          const stop = subscriptions.get(ws);
+          if (stop) { stop(); subscriptions.delete(ws); }
+          continue;
+        }
+        ws._isAlive = false;
+        try { ws.ping(); } catch (_) {}
+      }
+      // 无客户端时不执行昂贵的服务/系统采集，仅保持调度
+      if (clients.size === 0) return;
       const services = await aggregator.getServices(false);
       // 变更检测
       detectAlerts(services);

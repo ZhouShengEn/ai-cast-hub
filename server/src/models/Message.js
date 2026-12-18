@@ -19,17 +19,26 @@ function writeAll(map) {
   dataStore.set(KEY, map);
 }
 
+const _idCache = new WeakMap();
 function nextId() {
-  let max = 0;
   const all = readAll();
-  for (const list of Object.values(all)) {
-    if (!Array.isArray(list)) continue;
-    for (const msg of list) {
-      if (Number(msg?.id) > max) max = Number(msg.id);
+  let max = _idCache.get(all);
+  if (!Number.isFinite(max)) {
+    max = 0;
+    for (const list of Object.values(all)) {
+      if (!Array.isArray(list)) continue;
+      for (const msg of list) {
+        if (Number(msg?.id) > max) max = Number(msg.id);
+      }
     }
   }
-  return max + 1;
+  const next = max + 1;
+  _idCache.set(all, next);
+  return next;
 }
+
+/** 单会话消息上限：仅保留最近 N 条，避免 store.json 与内存无界增长 */
+const MAX_MESSAGES_PER_CONVERSATION = 5000;
 
 async function create(convId, role, content, modelInfo = {}) {
   const now = new Date().toISOString();
@@ -49,6 +58,9 @@ async function create(convId, role, content, modelInfo = {}) {
   const key = String(convId);
   all[key] = Array.isArray(all[key]) ? all[key] : [];
   all[key].push(msg);
+  if (all[key].length > MAX_MESSAGES_PER_CONVERSATION) {
+    all[key] = all[key].slice(all[key].length - MAX_MESSAGES_PER_CONVERSATION);
+  }
   writeAll(all);
   return msg;
 }

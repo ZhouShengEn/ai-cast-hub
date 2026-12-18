@@ -454,6 +454,7 @@ const playing = reactive({
 const lastAutoStarted = ref('')
 let autoTimer = null
 let pollTimer = null
+let refreshInFlight = false
 let mounted = true
 
 /** 记录任务上一次状态，用于识别「刚下载完成」并自动触发浏览器下载 */
@@ -599,6 +600,8 @@ function handleAutoDownload() {
 // ============================================================
 async function refreshTasks(silent = true) {
   if (!mounted) return
+  if (silent && refreshInFlight) return
+  refreshInFlight = true
   if (!silent) loading.value = true
   try {
     const res = await magnetApi.listMagnetTasks()
@@ -607,10 +610,12 @@ async function refreshTasks(silent = true) {
     loadError.value = ''
     syncPlayingState()
     handleAutoDownload()
+    syncPolling()
   } catch (err) {
     if (!mounted) return
     loadError.value = err?.message || '获取下载任务失败，请检查服务是否正常'
   } finally {
+    refreshInFlight = false
     if (mounted) loading.value = false
   }
 }
@@ -638,11 +643,19 @@ function syncPlayingState() {
 }
 
 function startPolling() {
-  stopPolling()
+  if (pollTimer) return
   pollTimer = setInterval(() => {
     if (typeof document !== 'undefined' && document.hidden) return
     refreshTasks(true)
   }, POLL_INTERVAL_MS)
+}
+
+/** 仅当存在进行中任务时轮询；全部结束/中断后停止，避免空转请求 */
+function syncPolling() {
+  if (!mounted) return
+  const hasActive = tasks.value.some((task) => isActive(task))
+  if (hasActive) startPolling()
+  else stopPolling()
 }
 
 function stopPolling() {
@@ -949,7 +962,6 @@ onMounted(() => {
     startDownload(extracted)
   }
   refreshTasks(false)
-  startPolling()
 })
 
 onUnmounted(() => {

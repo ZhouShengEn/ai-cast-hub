@@ -163,7 +163,7 @@ router.post('/services/:id/build', permission.requireAdmin, async (req, res) => 
 
 router.get('/services/:id/logs', async (req, res) => {
   const p = resolvePath(req, res); if (!p) return;
-  const lines = parseInt(req.query.lines, 10) || 500;
+  const lines = Math.min(5000, Math.max(1, parseInt(req.query.lines, 10) || 500));
   const logFile = processManager.externalLogPath(p) || processManager.pm2LogPathFor(p) || processManager.logPathFor(p);
   const r = await logService.readRecent(logFile, lines);
   if (!r.ok) return fail(res, 404, r.message || '无日志');
@@ -270,7 +270,7 @@ router.post('/nginx/control', permission.requireAdmin, async (req, res) => {
 });
 router.get('/nginx/logs/:type', async (req, res) => {
   try {
-    const lines = parseInt(req.query.lines, 10) || 200;
+    const lines = Math.min(5000, Math.max(1, parseInt(req.query.lines, 10) || 200));
     const r = await nginxManager.getLogs(req.params.type, lines);
     if (!r.ok) return fail(res, 404, r.message);
     ok(res, r);
