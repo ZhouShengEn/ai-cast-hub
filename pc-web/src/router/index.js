@@ -16,8 +16,6 @@ const ServerMonitorSettings = () => import('../views/server-monitor/ServerMonito
 
 // HTTP 接口调试工具（独立小工具，记录存浏览器 localStorage）
 const HttpToolView = () => import('../views/HttpToolView.vue')
-// 设置（快捷键配置等）
-const SettingsView = () => import('../views/SettingsView.vue')
 // Markdown On（飞书式文档编辑器，文件与正文持久化在服务端）
 const MarkdownTool = () => import('../views/tools/MarkdownTool.vue')
 
@@ -35,7 +33,6 @@ const routes = [
   { path: '/message-archive', name: 'MessageArchive', component: () => import('../views/MessageArchiveView.vue'), meta: { title: '消息留存' } },
   { path: '/markdown-tool', name: 'MarkdownTool', component: MarkdownTool, meta: { title: 'Markdown On' } },
   { path: '/http-tool', name: 'HttpTool', component: HttpToolView, meta: { title: 'HTTP 接口调试' } },
-  { path: '/settings', name: 'Settings', component: SettingsView, meta: { title: '设置' } },
 
   // ---- 工具（左侧「工具」一级菜单下的二级子菜单，每个子项独立路由） ----
   { path: '/tools', redirect: '/tools/json' },

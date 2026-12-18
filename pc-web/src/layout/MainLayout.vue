@@ -271,7 +271,6 @@ const navItems = [
     ],
   },
   { path: '/monitor', label: '服务监控', icon: '🖥️', monitor: true },
-  { path: '/settings', label: '设置', icon: '⚙️' },
 ]
 
 /** 二级菜单展开状态：页面初始化默认全部收起，只展示一级菜单，点击一级菜单再展开 */

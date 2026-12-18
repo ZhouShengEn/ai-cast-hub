@@ -1,6 +1,6 @@
 # AI Cast Hub
 
-跨设备 AI 协作平台 —— 手机屏幕实时投屏到浏览器 + Web 端远程触控手机 + P2P 文件/消息传输 + 多模型 AI 对话。
+跨设备 AI 协作平台 —— 手机屏幕实时投屏到浏览器 + Web 端远程触控手机 + P2P 文件/消息传输 + 多模型 AI 对话 + 设备防盗定位 + 服务端持久化工具集（消息留存 / Markdown On / HTTP 接口调试 / JSON·时间戳·文本·磁力下载）+ 服务器运维监控面板。
 
 三端组成：**Flutter Android App**（被控端/采集端）· **Vue 3 PC Web**（控制端/展示端）· **Node.js 信令服务**（配对、房间、中继）。
 
@@ -19,6 +19,12 @@
   - [4.5 P2P 消息与文件传输](#45-p2p-消息与文件传输)
   - [4.6 AI 多模型对话](#46-ai-多模型对话)
   - [4.7 设备在线状态与自动解绑](#47-设备在线状态与自动解绑)
+  - [4.8 设备防盗与定位](#48-设备防盗与定位)
+  - [4.9 消息留存](#49-消息留存)
+  - [4.10 Markdown On](#410-markdown-on)
+  - [4.11 HTTP 接口调试](#411-http-接口调试)
+  - [4.12 工具箱](#412-工具箱)
+  - [4.13 服务监控](#413-服务监控)
 - [5. 协议规范](#5-协议规范)
   - [5.1 REST API](#51-rest-api)
   - [5.2 WebSocket 信令](#52-websocket-信令)
@@ -49,7 +55,7 @@ graph TB
     end
 
     subgraph Cloud["☁️ Node.js 信令服务"]
-        B1[Express REST /api/v1]
+        B1[Express REST /api/v1 + modules/*]
         B2[WebSocket /ws 信令]
         B3[Signaling + SessionManager + RoomManager]
         B4[AI Adapter: 7 Provider]
@@ -60,7 +66,7 @@ graph TB
     end
 
     subgraph Web["🖥️ PC Web (Vue 3)"]
-        C1[HomeView / CastView / MessageView / ChatView]
+        C1["views: Home / Chat / Cast / Message / MessageArchive / HttpTool / MarkdownTool / tools/* / server-monitor/*"]
         C2[Pinia Stores]
         C3[Composables: useCastReceiver / useMessageTransfer / useWebSocket / useWebRTC]
         C4[components: CastReceiver / ChatPanel / ModelSelector ...]
@@ -80,7 +86,7 @@ graph TB
 | 手机端是投屏发起方 | `create_room {type:'cast'}` 由 Flutter 发起，PC 被动接受邀请 |
 | 消息链路双方都可发起 | PC 用统一入口 `startConnectDevice()`，手机用 `MessageService.connect()` |
 | 控制与数据分通道 | 投屏：`control`(JSON) + `audio`(二进制 PCM)；消息：`message`(控制) + `file-0/1/2`(并行分片) |
-| 服务端无数据库依赖 | 当前全部模型为内存 Map，MySQL 连接池已配置但未接入业务层 |
+| 持久化分层，无数据库依赖 | 设备与绑定关系异步落盘 `server/data/device-store.json`；各扩展模块的数据（会话留存、Markdown、HTTP 接口、磁力历史等）以 JSON / 文件形式存于 `server/data/<模块>/`；AI 会话、消息、文件传输记账仍是内存 Map。MySQL 连接池已配置但未接入业务层 |
 
 ---
 
@@ -99,6 +105,7 @@ graph TB
 | 数据库 | mysql2 | ^3.9.0 | **连接池已建，业务层未接入** |
 | 容器 | dockerode | ^4.0.0 | 沙箱（未启用） |
 | AI SDK | openai / @anthropic-ai/sdk / @google/generative-ai | ^4.40 / ^0.25 / ^0.10 | 7 家 Provider |
+| 磁力下载 | webtorrent | ^2.8.5 | 服务端代下载 + 边下边播；`overrides` 固定 `fs-native-extensions@1.5.5`（1.6.0 在 Node 20 下 require 即崩溃） |
 | 加密 | node:crypto | 内置 | AES-256-GCM 加密 API Key |
 
 ### PC Web `pc-web/`
@@ -111,7 +118,8 @@ graph TB
 | 路由 | vue-router | ^4.3.0 |
 | 样式 | TailwindCSS | ^3.4.0 |
 | HTTP | axios | ^1.6.0 |
-| 测试 | vitest + @vue/test-utils | ^4.1.8 / ^2.4.11 |
+| 地图 | leaflet | ^1.9.4（防盗定位地图） |
+| 测试 | vitest + @vue/test-utils + happy-dom | ^4.1.8 / ^2.4.11 / ^20.10.1 |
 
 > `@vueuse/core`、`qrcode` 已声明但代码无引用（历史冗余）。
 
@@ -152,14 +160,29 @@ graph TB
 |------|------|------|
 | `/` | `HomeView` | 6 位连接码展示与刷新、已配对设备列表（在线点/离线时间/尝试连接/解绑）、三步配对引导 |
 | `/cast` | `CastView` | 投屏接收：画面渲染、画质切换、系统声音开关、快捷控制按钮（Home/Back/多任务/音量/截图/电源/停止） |
+| `/chat` | `ChatView` | AI 对话：会话列表、流式气泡、模型选择、对话参数（temperature / maxTokens）、图片与文件附件（单文件上限 50MB）、多 API Key 管理、Token 用量与费用估算 |
 | `/message` | `MessageView` | P2P 文本与文件收发：连接状态条、统一连接入口、进度与分片数、下载/移除、已读回执 |
-| `/chat` | `ChatView` | AI 对话：会话列表、流式气泡、模型选择、Token 统计 |
+| `/message-archive` | `MessageArchiveView` | 消息留存：会话 + 文字 + 文件保存在服务端，刷新不丢失；支持粘贴、上传实时进度、图片预览编辑、分栏拖拽调整 |
+| `/markdown-tool` | `MarkdownTool` | Markdown On：飞书式文档编辑器，文件树 / 目录管理，正文持久化在服务端，Word (.docx) 导入 / 导出 |
+| `/http-tool` | `HttpToolView` | HTTP 接口调试：目录树管理、cURL 导入、OpenAPI 导入 / 导出、请求记录、拖拽排序（数据存服务端，全局共享） |
+| `/tools/json` | `JsonTool` | JSON 美化 / 树形折叠 / 转义 / 对比 |
+| `/tools/timestamp` | `TimestampTool` | 时间戳 ↔ 当地时间互转、批量转换 |
+| `/tools/text` | `TextTool` | 拆行、批量加前后缀、去空格 / 换行 / 转义，支持链式处理 |
+| `/tools/magnet` | `MagnetTool` | 磁力链接下载：服务端 WebTorrent 代下，视频 / 音频边下边播，暂停 / 恢复 / 历史 |
+| `/monitor` | `ServerMonitorDashboard` | 服务监控概览：系统资源、统计卡片、实时告警 |
+| `/monitor/services`、`/monitor/service/:id` | `ServerMonitorServices`、`ServerMonitorServiceDetail` | 项目 / 服务列表与详情：启停重启、构建、日志、Git 状态与拉取、端口 / 环境变量 / 脚本配置 |
+| `/monitor/nginx` | `ServerMonitorNginx` | Nginx 配置在线编辑（强制语法校验）、测试 / 重载 / 启停、访问与错误日志、站点与后端端口联动 |
+| `/monitor/audit` | `ServerMonitorAudit` | 操作审计查询与导出 |
+| `/monitor/settings` | `ServerMonitorSettings` | 监控模块配置：扫描根目录、递归深度、忽略列表、权限角色、推送间隔等 |
+
+左侧导航：首页 · AI 对话 · 投屏接收 · 消息（app 消息 / 消息留存）· Markdown On · HTTP 调试 · 工具（二级菜单）· 服务监控。首页下方为「设备防盗与定位」面板。
 
 **组件分类**
 
-- 通用：`common/Spinner`
-- 投屏：`cast/CastReceiver`、`cast/ConnectionBadge`、`cast/DevicePairCode`
-- 聊天：`chat/ChatPanel`、`chat/ConversationList`、`chat/ChatMessage`、`chat/ChatInput`、`chat/ModelSelector`、`chat/TokenUsage`
+- 通用：`common/Spinner`、`common/FileTypeIcon`、`common/ImagePreviewModal`
+- 投屏：`cast/CastReceiver`、`cast/ConnectionBadge`、`cast/DevicePairCode`、`cast/AntiTheftPanel`（防盗与定位面板，挂在首页）
+- 聊天：`chat/ChatPanel`、`chat/ConversationList`、`chat/ChatMessage`、`chat/ChatInput`、`chat/ModelSelector`、`chat/TokenUsage`、`chat/ChatParams`、`chat/ApiKeySettings`
+- 监控：`monitor/StatCard`、`monitor/StatusBadge`、`monitor/LogViewer`
 - 文件：`file/FileReceivePanel`（未挂载）、`file/ProgressBar`
 
 **Composables**
@@ -173,7 +196,11 @@ graph TB
 | `useDeviceConnect` | 统一「主动连接 App」入口：状态守卫 + 强制重置 + toast + 异常捕获 |
 | `usePcmPlayer` | PCM 播放：抖动缓冲 6 帧、前瞻 0.3s、队列上限 50 帧 |
 | `castQuality` | 画质档位：`high 1920×1080@30 4Mbps` / `medium 1280×720@30 2Mbps` / `low 854×480@15 800kbps` |
+| `useAntiTheft` | 设备防盗与定位（单例，App 启动即常驻）：向已配对手机下发防盗指令，接收坐标与执行回执 |
+| `useMonitorWs` | 服务监控独立 WebSocket（`/ws/monitor`）客户端：实时状态与日志推送 |
 | `useSSE`、`useFileTransfer` | 历史遗留，**无调用方** |
+
+**纯函数工具 `utils/`**（均有 vitest 单测）：`jsonTool`、`timestamp`、`textTool`、`markdownTool`（安全渲染 + 模糊检索）、`docx`（零依赖 Word 导入 / 导出）、`curlTool`（cURL 解析）、`openapiTool`（OpenAPI 导入 / 导出）、`chatAttachments`、`fileType`、`clipboard`、`md5`、`monitorFormat`
 
 **Pinia Stores**
 
@@ -185,6 +212,7 @@ graph TB
 | `chat` | conversations、messages、streaming / streamingContent、selectedModel（默认 `openai:gpt-4o`） |
 | `file` | transfers（旧链路，UI 未挂载） |
 | `ui` | isSidebarOpen、viewportWidth、pcSidebarCollapsed（localStorage 持久化）、isMobile |
+| `monitor` | 服务监控全局状态：WS + REST 聚合、连接状态、服务列表、系统资源、告警 |
 
 ### Flutter 模块
 
@@ -198,10 +226,12 @@ graph TB
 | `/file` | `FileScreen`（REST 旧链路） |
 | `/settings` | 服务器地址、模型/API Key、背景风格、设备信息 |
 | `/network-tools` | Ping + 本机 IP |
+| `/http-tool` | `HttpToolScreen` HTTP 接口调试（接口列表 / 接口请求 / 请求记录，数据只存手机本地） |
+| `/anti-theft` | `AntiTheftScreen` 设备防盗：展示当前被远程触发的行为（响铃 / 位置共享 / 丢失模式），一键停止与操作日志 |
 
-**Providers**（全部 `StateNotifierProvider`）：`deviceProvider`、`castProvider`、`messageProvider`、`chatProvider`、`fileProvider`。
+**Providers**（全部 `StateNotifierProvider`）：`deviceProvider`、`castProvider`、`messageProvider`、`chatProvider`、`fileProvider`、`antiTheftProvider`。
 
-**Services**（18 个）：`api_client`、`websocket_service`、`webrtc_service`、`cast_service`、`message_service`、`chat_service`、`local_ai_service`、`device_service`、`file_service`、`local_storage`、`debug_service`、`background_service`、`screen_capture_service`、`camera_capture_service`、`remote_control_service`、`system_audio_service`、`webrtc_codec_prefs_{io,stub}`。
+**Services**（20 个）：`api_client`、`websocket_service`、`webrtc_service`、`cast_service`、`message_service`、`chat_service`、`local_ai_service`、`device_service`、`file_service`、`local_storage`、`debug_service`、`background_service`、`screen_capture_service`、`camera_capture_service`、`remote_control_service`、`system_audio_service`、`anti_theft_service`、`location_service`、`webrtc_codec_prefs_{io,stub}`。
 
 ---
 
@@ -458,6 +488,111 @@ routes/chat.js  → SSE 流（Content-Type: text/event-stream, X-Accel-Buffering
 | 房间过期 | 10 分钟，每 5 分钟清理 | `sessionManager.cleanupExpired` |
 
 > 自动解绑会**双向各发一条** `device_unbound`，且 `fromDeviceUuid` 都是对方，保证两端各自把对方从列表移除。
+> 设备重新上线连上 WS 后，服务端按持久化的绑定关系自动恢复配对并向双方推送 `device_rebind`，无需用户重新配对。
+
+---
+
+### 4.8 设备防盗与定位
+
+```mermaid
+sequenceDiagram
+    participant Web as PC Web (AntiTheftPanel)
+    participant S as Server (ws/handler)
+    participant App as Flutter App
+
+    Web->>S: WS anti_theft_command {targetDeviceUuid, action}
+    S->>S: isPaired 校验（未配对直接拒绝）+ 动作白名单
+    S-->>App: anti_theft_command
+    App->>App: 响铃 / 开启位置共享（常驻前台通知）/ 丢失模式
+    App-->>S: anti_theft_ack / anti_theft_command_result
+    S-->>Web: 回执
+    loop 位置共享期间
+        App-->>S: device_location_update {lat, lng, ...}
+        S-->>Web: device_location_update
+    end
+```
+
+- 只有**已配对**设备之间可以下发指令，服务端逐条校验，动作不在白名单一律拒绝。
+- 手机端对持有者完全透明：防盗页展示当前被远程触发的行为、常驻通知，并可随时一键停止。
+- 定位仅在用户开启「位置共享」后进行（`geolocator`），不做熄屏 / 后台静默定位。
+- Web 端首页 `AntiTheftPanel` 用 leaflet 地图展示最近一次上报的坐标。
+
+---
+
+### 4.9 消息留存
+
+与 `/message` 的 P2P 实时收发不同，「消息留存」是把文字与文件**保存到服务端**的归档模块（`server/src/modules/message-archive`），刷新或换浏览器后仍可查看。
+
+| 能力 | 说明 |
+|------|------|
+| 会话 | 创建 / 重命名 / 删除，左侧会话列表可折叠 |
+| 文字 | 按会话保存、编辑、删除；支持直接粘贴内容 |
+| 文件 | 上传（实时进度）、列表、下载（浏览器下载）、单个 / 全部清空 |
+| 图片 | 预览与编辑 |
+| 布局 | 会话列表与内容区之间可拖拽调整宽度 |
+
+数据落盘 `server/data/message-archive/`。
+
+---
+
+### 4.10 Markdown On
+
+飞书式 Markdown 文档工具（`/markdown-tool`，后端 `server/src/modules/markdown-tool`）。
+
+- 左侧文件树 + 目录管理（新建 / 重命名 / 删除 / 排序），右侧编辑与预览。
+- 文件列表与正文持久化在服务端（`server/data/` 下 JSON），多端共享。
+- 渲染前先做 HTML 转义，粘贴任意文本都不会执行脚本。
+- 支持导入 / 导出 Word (`.docx`)：导出生成最小 OOXML 包，导入解析标题、段落、列表、强调、行内代码与表格并转回 Markdown（`pc-web/src/utils/docx.js`，零依赖）。
+
+---
+
+### 4.11 HTTP 接口调试
+
+`/http-tool`，后端 `server/src/modules/http-tool`。接口列表、目录与请求记录保存在**服务端**（全局共享一份）。
+
+| 能力 | 说明 |
+|------|------|
+| 目录管理 | 多级目录树，新增 / 重命名 / 删除 / 排序 |
+| 接口管理 | 新增 / 编辑 / 删除 / 复制 / 移动 / 拖拽排序 |
+| 快速导入 | 粘贴 cURL 命令自动解析为请求参数（`utils/curlTool.js`） |
+| OpenAPI | 导入 / 导出；目录路径映射为 tag，请求体模式、Query、Cookies、响应示例经扩展字段 `x-ai-cast-hub` 无损保存，导出 → 导入不丢失 |
+| 请求记录 | 历史请求与响应详情，支持删除单条 / 清空 |
+
+> App 端也有一个 HTTP 调试页（`/http-tool`），功能对齐但数据**只存手机本地**，不上传服务器。
+
+---
+
+### 4.12 工具箱
+
+左侧「工具」二级菜单，入口 `/tools`。纯函数逻辑集中在 `pc-web/src/utils/`，均有 vitest 单测。
+
+| 工具 | 路由 | 能力 | 数据位置 |
+|------|------|------|---------|
+| JSON 工具 | `/tools/json` | 格式化 / 美化（错误提示带行列号）、树形折叠展示、转义 / 反转义、两段 JSON 或文本对比 | 浏览器 |
+| 时间戳转换 | `/tools/timestamp` | 时间戳 ↔ 当地时间互转、批量转换（浏览器本地时区） | 浏览器 |
+| 文本处理 | `/tools/text` | 按分隔符拆行、批量加前缀 / 后缀、去空格 / 换行 / 转义字符，支持基于上一步结果的链式处理 | 浏览器 |
+| 磁力下载 | `/tools/magnet` | 服务端 WebTorrent 代下载；视频 / 音频边下边播；暂停 / 恢复 / 删除；下载历史；完成后可自动触发浏览器下载 | 服务端 `server/data/magnet-tool/` |
+
+浏览器无法直接连接 BitTorrent 节点，因此磁力任务由服务端代理：`POST /api/v1/magnet-tool/tasks` 创建任务，前端通过 `/api/v1/magnet-tool/stream/:id/:fileIndex` 播放（该前缀已加入认证白名单，nginx 对其关闭缓冲）。
+
+---
+
+### 4.13 服务监控
+
+独立的服务器运维监控模块，后端 `server/src/modules/server-monitor/`，前端 `pc-web/src/views/server-monitor/`，导航名「服务监控」。**不改动**投屏、设备、消息等原有业务。
+
+| 能力 | 说明 |
+|------|------|
+| 自动扫描 | 扫描 `/opt/workspace`（可配置），识别 13 种项目类型（Node / Vue / SpringBoot / Python / Go / Rust / PHP / .NET / 静态站点 / Shell / Nginx 站点 / Docker Compose 等） |
+| 脚本生成 | 按项目特征自动生成 start / stop / restart / build 命令，Web 端可覆盖 |
+| 服务管理 | 启动 / 停止 / 重启 / 构建、日志（分级着色、流式推送、关键词过滤）、PID / 端口 / CPU / 内存 / 运行时长 |
+| Nginx 管理 | 配置在线编辑 + 强制语法校验、`nginx -t` / reload / 启停重启、访问与错误日志 |
+| 端口联动锁定 | 解析 `proxy_pass` 自动绑定后端端口与项目，端口置灰锁定，启动前双重校验，配置变更（MD5）告警 |
+| Git 运维 | 多维度状态判定（最新 / 脏代码 / 可拉取 / 非仓库 / 异常）+ 一键 pull（可选 rebase） |
+| 告警与审计 | 宕机 / 配置错误 / 端口冲突实时弹窗；所有写操作留痕，审计可查询导出 |
+| 权限 | 可开启只读 / 管理员角色（按设备 UUID），只读角色禁止一切运维写操作 |
+
+**安全设计**：命令白名单；`cwd` 必须在沙箱根目录内；命令以参数数组 `spawn`（无 shell）执行，杜绝注入；一次性命令超时强杀。配置与运行时数据落在 `server/data/server-monitor/`（不入库）。
 
 ---
 
@@ -482,15 +617,32 @@ routes/chat.js  → SSE 流（Content-Type: text/event-stream, X-Accel-Buffering
 | POST | `/api/v1/device/unbind` | 解绑 |
 | POST | `/api/v1/chat/send` | **SSE 流式**对话 |
 | GET/POST | `/api/v1/chat/conversations` | 列表 / 创建 |
+| PUT | `/api/v1/chat/conversation/:id/config` | 更新单个对话的参数配置 |
 | GET | `/api/v1/chat/conversation/:id/messages` | 消息历史 |
-| DELETE | `/api/v1/chat/conversation/:id` | 删除对话 |
+| PUT / DELETE | `/api/v1/chat/conversation/:id` | 重命名 / 删除对话 |
+| POST | `/api/v1/chat/attachments/upload` | 对话附件上传（图片 / 文件，单文件上限 50MB） |
+| GET | `/api/v1/chat/attachments/:id` | 附件下载 / 预览 |
 | GET | `/api/v1/model/list` | 模型 + `configured` 标志 |
-| POST/GET/DELETE | `/api/v1/model/apikey[/:id]` | API Key 管理（列出时不返回密文） |
+| GET | `/api/v1/model/catalog-version` | 模型目录版本 |
+| POST/GET | `/api/v1/model/apikey`、`/api/v1/model/apikeys` | 新增 API Key / 列出全部 Key |
+| PUT | `/api/v1/model/apikey/:id/activate` | 切换当前生效 Key |
+| PUT/DELETE | `/api/v1/model/apikey[/:id]` | 改备注 / 删除 Key |
 | POST | `/api/v1/file/transfer/init` | 文件传输元数据 |
 | GET | `/api/v1/file/transfer/:id/chunks` | 已收分片（旧链路断点续传） |
 | POST | `/api/v1/file/transfer/:id/chunk` | 上报分片 |
 | POST | `/api/v1/file/transfer/:id/complete`、`/expire` | 完成 / 过期 |
 | GET | `/api/v1/stats/tokens`、`/tokens/by-model` | Token 用量统计 |
+| GET/POST/PUT/DELETE | `/api/v1/message-archive/conversations[/:id]`、`/messages[/:id]` | 消息留存：会话与文字 CRUD |
+| POST/GET/DELETE | `/api/v1/message-archive/files`（`/upload`、`/clear`、`/:id`、`/:id/download`） | 消息留存：文件上传 / 列表 / 下载 / 清空 |
+| GET/POST/PUT/DELETE | `/api/v1/markdown-tool/files[/:id]`、`/folders[/:id]`、`/reorder` | Markdown On：文件、目录与排序 |
+| CRUD | `/api/v1/http-tool/folders[/:id]`、`/apis[/:id]` | HTTP 调试：目录与接口 |
+| POST | `/api/v1/http-tool/apis/:id/copy`、`/move`、`/reorder`、`/folders/:id/reorder` | HTTP 调试：复制 / 移动 / 排序 |
+| GET/POST | `/api/v1/http-tool/export`、`/import` | HTTP 调试：OpenAPI 导出 / 导入 |
+| GET/POST/DELETE | `/api/v1/http-tool/records[/:id]` | HTTP 调试：请求记录 |
+| GET/POST/DELETE | `/api/v1/magnet-tool/tasks[/:id]`、`/history` | 磁力下载：任务创建 / 查询 / 删除、历史 |
+| POST | `/api/v1/magnet-tool/tasks/:id/pause`、`/resume` | 磁力下载：暂停 / 恢复 |
+| GET | `/api/v1/magnet-tool/stream/:id/:fileIndex` | 磁力下载：边下边播流（认证白名单） |
+| — | `/api/v1/server-monitor/**` | 服务监控：扫描、服务启停 / 日志 / Git、Nginx、审计、配置、角色（写操作需管理员） |
 
 > 文件**数据不走 HTTP**，HTTP 只做元数据记账；实际数据经 DataChannel。
 
@@ -506,6 +658,8 @@ routes/chat.js  → SSE 流（Content-Type: text/event-stream, X-Accel-Buffering
 | `join_room` / `close_room` | 用顶层 `roomId` |
 | `signal` | `{signalType:'offer'\|'answer'\|'ice_candidate', sdp?, candidate?}` |
 | `ping` | — |
+| `anti_theft_command` | `{targetDeviceUuid, action}`（仅限已配对设备） |
+| `message_connect_request` | `{targetDeviceUuid}`（请求建立消息连接） |
 
 **服务端 → 客户端**
 
@@ -521,9 +675,16 @@ routes/chat.js  → SSE 流（Content-Type: text/event-stream, X-Accel-Buffering
 | `room_closed` | `{reason:'remote_close'\|'room_removed'\|'user_close'}` |
 | `device_status` | `{deviceUuid, status}` |
 | `device_bound` / `device_unbound` | `{device}` / `{fromDeviceUuid, reason, message}` |
+| `device_rebind` | 设备重新上线后自动恢复配对 |
+| `message_connect_request` / `message_connect_ack` | 消息连接请求 / 应答 |
+| `anti_theft_command` / `anti_theft_command_sent` | 防盗指令下发 / 已下发回执 |
+| `anti_theft_ack` / `anti_theft_command_result` | 手机端执行回执 / 结果 |
+| `device_location_update` | 手机上报的定位坐标 |
 | `pong` | `{timestamp}` |
 
 **房间类型**：`type` 由客户端约定（`cast` / `message`），服务端**只透传不校验**，默认 `cast`。无 `leave_room`，离开走 `close_room` 或直接断连。
+
+服务监控另有一条独立的 WebSocket：`/ws/monitor`，推送服务实时状态、系统资源与日志。
 
 ### 5.3 DataChannel 应用协议
 
@@ -552,7 +713,7 @@ routes/chat.js  → SSE 流（Content-Type: text/event-stream, X-Accel-Buffering
 
 ## 6. 数据模型
 
-服务端**全部为内存实现**（`Map`），进程重启即丢失。
+服务端**不依赖数据库**。设备与绑定关系在内存读写并异步落盘到 `server/data/device-store.json`（重启后保留）；其余模型为内存实现（`Map`），进程重启即丢失。各扩展模块的数据以 JSON / 文件形式保存在 `server/data/<模块名>/`，均已被 `.gitignore` 忽略。
 
 | 模型 | 存储 | 关键字段 |
 |------|------|---------|
@@ -561,7 +722,7 @@ routes/chat.js  → SSE 流（Content-Type: text/event-stream, X-Accel-Buffering
 | `Message` | `Map<convId, msg[]>` | role、content、input_tokens、output_tokens、model_name |
 | `FileTransfer` | `Map<id, transfer>` + `Map<id, Set<idx>>` 分片 | from/to_device、file_name、file_size、checksum、status |
 | `ApiKey` | `Map<provider, ...>` | provider、encrypted_key、key_label |
-| `TokenUsage` | 数组 | device_id、model_name、input/output_tokens、cost(恒 0) |
+| `TokenUsage` | 数组 | device_id、model_name、input/output_tokens、cost（按模型目录单价估算，美元 → 人民币汇率 7.2） |
 
 **移动端本地库**（sqflite `ai_cast_hub.db` v1）：`conversations`、`messages` 两张表 + 2 个索引；SharedPreferences 存 device_uuid / transfer_key / server_url / chat_mode / recent_models / api_keys 等。
 
@@ -607,8 +768,15 @@ ai-cast-hub/
 │       ├── config/              # index.js(全局) + database.js
 │       ├── models/              # Device / Conversation / Message / FileTransfer / ApiKey / TokenUsage
 │       ├── routes/              # index / device / chat / model / file / stats
+│       ├── modules/             # 扩展功能模块（各自独立路由 + 存储）
+│       │   ├── chat-attachments/   # AI 对话附件上传 / 预览
+│       │   ├── http-tool/         # HTTP 接口调试（目录 / 接口 / 记录）
+│       │   ├── magnet-tool/       # 磁力下载（WebTorrent）
+│       │   ├── markdown-tool/     # Markdown On
+│       │   ├── message-archive/   # 消息留存
+│       │   └── server-monitor/    # 服务监控（REST + /ws/monitor）
 │       ├── services/
-│       │   ├── ai/              # adapter + conversation + providerBase + providers×7
+│       │   ├── ai/              # adapter + conversation + modelCatalog + pricing + tokenCounter + providerBase + providers×7
 │       │   ├── webrtc/          # signaling / sessionManager / turnConfig
 │       │   ├── sandbox/         # dockerManager / codeExecutor（未启用）
 │       │   ├── cryptoService.js # AES-256-GCM
@@ -619,13 +787,17 @@ ai-cast-hub/
 │
 ├── pc-web/                      # Vue 3 PC 前端
 │   └── src/
-│       ├── views/               # Home / Chat / Cast / Message
-│       ├── components/          # common / cast / chat / file
-│       ├── stores/              # device / cast / message / chat / file / ui
+│       ├── views/               # Home / Chat / Cast / Message / MessageArchive / HttpTool
+│       │                        # + tools/(Json / Timestamp / Text / Magnet / Markdown)
+│       │                        # + server-monitor/(Dashboard / Services / ServiceDetail / Nginx / Audit / Settings)
+│       ├── layout/              # MainLayout（侧边栏导航，移动端自动切换为汉堡菜单 + 浮层）
+│       ├── components/          # common / cast / chat / file / monitor
+│       ├── stores/              # device / cast / message / chat / file / ui / monitor
 │       ├── composables/         # useWebSocket / useWebRTC / useCastReceiver /
-│       │                        # useMessageTransfer / useDeviceConnect / usePcmPlayer / castQuality
-│       ├── api/                 # client / chat / device / model / stats
-│       └── utils/md5.js
+│       │                        # useMessageTransfer / useDeviceConnect / usePcmPlayer / castQuality /
+│       │                        # useAntiTheft / useMonitorWs
+│       ├── api/                 # client / chat / device / model / stats / monitor / httpTool / magnetTool / markdownTool / messageArchive
+│       └── utils/               # 纯函数工具（见 §3）+ md5.js
 │
 ├── flutter-app/
 │   ├── lib/
@@ -633,7 +805,7 @@ ai-cast-hub/
 │   │   ├── models/              # chat_message / conversation / device / file_transfer / message / cast_session
 │   │   ├── providers/           # device / cast / message / chat / file
 │   │   ├── services/            # 18 个（见 §3）
-│   │   ├── screens/             # home / scan / cast / chat / message / file / settings / network-tools
+│   │   ├── screens/             # home / scan / cast / chat / message / file / settings / network-tools / http_tool / anti_theft
 │   │   ├── widgets/             # cast / chat / common / file
 │   │   └── utils/               # constants / extensions / model_config / file_download* / open_file*
 │   └── android/app/src/main/
@@ -707,6 +879,16 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 - 悬浮调试球（设置页开启）：实时日志 + 网络请求面板
 - `flutter analyze` 静态检查（约 1 分钟，缓存后 4 秒）
 
+### 运行测试
+
+```bash
+# 前端单测（vitest）
+cd pc-web && npx vitest run
+
+# 服务端单测（jest）
+cd server && npx jest
+```
+
 ### 真机验证清单
 
 1. 手机开启「设置 → 无障碍 → AI-Cast-Hub」（首次或改过配置后需开关一次）
@@ -733,11 +915,27 @@ pm2 restart ai-cast-server
 - PM2 守护 Node 进程
 - 健康检查：`GET /api/v1/health`
 
-
 ```bash
 # 一键部署
 bash /opt/workspace/ai-cast-hub/deploy/restart.sh
 ```
+
+> ⚠️ **小内存服务器（≤ 2GB 且无 swap）不要在业务高峰直接执行 `restart.sh`**。它包含 `pc-web` 的 `npm install` + `vite build`，曾导致整机内存 / IO 耗尽而 SSH 失联。推荐做法：**本地构建后只上传产物**，服务器只做轻量操作。
+>
+> ```bash
+> # 本地：构建并打包
+> cd pc-web && npm run build && tar czf /tmp/dist.tgz -C dist .
+> scp /tmp/dist.tgz root@<server>:/tmp/
+>
+> # 服务器：拉代码 → 原子替换 dist → 重启后端（dist 被nginx直接托管，无需 reload）
+> cd /opt/workspace/ai-cast-hub && git pull --ff-only
+> mkdir -p /tmp/dist.new && tar xzf /tmp/dist.tgz -C /tmp/dist.new
+> rm -rf pc-web/dist.old && mv pc-web/dist pc-web/dist.old && mv /tmp/dist.new pc-web/dist
+> pm2 restart ai-cast-server
+> curl -s http://localhost:3100/api/v1/health
+> ```
+>
+> 只有 `server/package.json` 或 `package-lock.json` 发生变化时，才需要在服务器 `cd server && npm install`（同样建议避开高峰）。
 
 ### Docker
 
@@ -780,7 +978,7 @@ flutter build apk --debug --split-per-abi --target-platform android-arm64
 
 | 项 | 现状 | 影响 |
 |----|------|------|
-| **服务端持久化** | 全部模型为内存 Map，MySQL 连接池已建但业务层未接入 | **进程重启所有设备/会话/消息丢失** |
+| **服务端持久化** | 设备与绑定关系落盘 `device-store.json`；扩展模块数据落盘 `server/data/<模块>/`；AI 会话 / 消息 / 文件传输记账仍是内存 Map，MySQL 连接池已建但业务层未接入 | **进程重启后 AI 对话历史与文件传输记账丢失**（设备配对关系保留） |
 | **认证强度** | `X-Transfer-Key` 可选；register/bind/pair-code 均在白名单 | 仅适用局域网可信环境，公网需前置鉴权 |
 | **P2P 打洞成功率** | 两端均已改为从 `/webrtc/config` 取 ICE 配置（STUN + TURN），不再硬编码 STUN；但企业网络若同时封 UDP 与 TCP:3478，仍需开启 `turns:`（见 turn-deployment.md §9.4） | P2P 打不通时自动回落 TURN 中继：能用，但延迟/带宽不如直连，投屏清晰度可能降档 |
 | **浏览器 mDNS 候选** | Chrome 未获媒体授权时会把局域网 IP 匿名化成 `xxxx.local`，Android 端 libwebrtc 不解析 mDNS 候选 | 同一局域网内无法利用 host 候选直连，只能靠 srflx 回环或 TURN |
@@ -799,7 +997,8 @@ flutter build apk --debug --split-per-abi --target-platform android-arm64
 | `pc-web/src/components/file/FileReceivePanel.vue` | 未被任何视图引用 |
 | `flutter-app` 的 `mobile_scanner` | 依赖已声明，扫码已改为手输 6 位码 |
 | `riverpod_generator` / `riverpod_annotation` | 已声明，无 `.g.dart` 生成物 |
-| `@vueuse/core` / `qrcode` / `uuid`(server) / `jest`(server) | 已声明但无引用 |
+| `@vueuse/core` / `qrcode`（pc-web）、`uuid`（server） | 已声明但无代码引用 |
+| `jest`（server） | 被 `server/src/__tests__/*.test.js` 使用，但 `package.json` 没有 `test` 脚本，需手动 `npx jest` |
 
 ---
 

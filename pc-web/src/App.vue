@@ -30,7 +30,7 @@
 
 <script setup>
 import { ref, provide, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useWebSocket } from './composables/useWebSocket'
 import { useDeviceStore } from './stores/device'
 import { useMessageStore } from './stores/message'
@@ -38,10 +38,8 @@ import { useMessageTransfer } from './composables/useMessageTransfer'
 import { useUiStore } from './stores/ui'
 import { useAntiTheft } from './composables/useAntiTheft'
 import MainLayout from './layout/MainLayout.vue'
-import { findShortcutForEvent, loadShortcuts } from './utils/shortcuts'
 
 const route = useRoute()
-const router = useRouter()
 const deviceStore = useDeviceStore()
 const messageStore = useMessageStore()
 const uiStore = useUiStore()
@@ -118,37 +116,7 @@ function onDeviceStatus(msg) {
   }
 }
 
-// ============================================================
-// 全局快捷键跳转（可在「设置 → 快捷键配置」自定义/重置）
-// ============================================================
-
-function isEditableTarget(target) {
-  if (!target) return false
-  const tag = String(target.tagName || '').toUpperCase()
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (target.isContentEditable) return true
-  return false
-}
-
-function onGlobalShortcutKeydown(event) {
-  if (event.defaultPrevented || event.isComposing) return
-  // 输入框/文本域/可编辑区域中不触发，避免影响正常输入
-  if (isEditableTarget(event.target)) return
-  // 图片预览弹窗打开时不触发全局跳转
-  if (typeof document !== 'undefined' && document.querySelector('[data-image-preview-modal]')) return
-  const def = findShortcutForEvent(event)
-  if (!def) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (route.path === def.path) return
-  router.push(def.path).catch(() => {})
-}
-
 onMounted(async () => {
-  // 初始化快捷键配置缓存 + 注册全局监听
-  loadShortcuts()
-  window.addEventListener('keydown', onGlobalShortcutKeydown, true)
-
   // 确保有 UUID
   if (!localStorage.getItem('deviceUuid')) {
     localStorage.setItem('deviceUuid', crypto.randomUUID())
@@ -196,7 +164,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', onGlobalShortcutKeydown, true)
   offMessage('device_bound', onDeviceBound)
   offMessage('device_unbound', onDeviceUnbound)
   offMessage('device_status', onDeviceStatus)
