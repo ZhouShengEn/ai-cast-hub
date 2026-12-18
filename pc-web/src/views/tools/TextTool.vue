@@ -31,7 +31,7 @@
           <div class="flex items-center gap-1.5">
             <input
               v-model="separator"
-              class="tool-input text-toolbar-input tool-input-mono w-24 shrink-0 text-center"
+              class="tool-input text-toolbar-input tool-input-mono flex-1 min-w-0 text-center"
               placeholder=","
               title="默认英文逗号，支持 \n、\t 这类转义写法"
               aria-label="拆行分隔符"
@@ -64,23 +64,27 @@
         <!-- 组 2：前后缀 + 大小写 -->
         <div class="text-group">
           <div class="text-group-title"><span class="text-group-index">02</span>前后缀 / 大小写</div>
-          <div class="flex items-center gap-1.5">
-            <input
-              v-model="prefix"
-              class="tool-input text-toolbar-input flex-1 min-w-0"
-              placeholder="每行开头前缀"
-              aria-label="每行前缀"
-              @keydown.enter="doAddPrefix"
-            />
-            <button type="button" class="tool-btn-sm shrink-0" @click="doAddPrefix">加前缀</button>
-            <input
-              v-model="suffix"
-              class="tool-input text-toolbar-input flex-1 min-w-0"
-              placeholder="每行结尾后缀"
-              aria-label="每行后缀"
-              @keydown.enter="doAddSuffix"
-            />
-            <button type="button" class="tool-btn-sm shrink-0" @click="doAddSuffix">加后缀</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex items-center gap-1.5 basis-full sm:basis-0 sm:flex-1 min-w-0">
+              <input
+                v-model="prefix"
+                class="tool-input text-toolbar-input flex-1 min-w-0"
+                placeholder="每行开头前缀"
+                aria-label="每行前缀"
+                @keydown.enter="doAddPrefix"
+              />
+              <button type="button" class="tool-btn-sm shrink-0" @click="doAddPrefix">加前缀</button>
+            </div>
+            <div class="flex items-center gap-1.5 basis-full sm:basis-0 sm:flex-1 min-w-0">
+              <input
+                v-model="suffix"
+                class="tool-input text-toolbar-input flex-1 min-w-0"
+                placeholder="每行结尾后缀"
+                aria-label="每行后缀"
+                @keydown.enter="doAddSuffix"
+              />
+              <button type="button" class="tool-btn-sm shrink-0" @click="doAddSuffix">加后缀</button>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-1">
             <button type="button" class="tool-btn-sm" title="英文字母全部转为大写" @click="doConvertCase('upper')">全部大写</button>
@@ -94,10 +98,10 @@
         <!-- 组 3：删除清理 + 正则筛选 -->
         <div class="text-group">
           <div class="text-group-title"><span class="text-group-index">03</span>清理 / 正则筛选</div>
-          <div class="flex items-center gap-1">
+          <div class="flex flex-wrap items-center gap-1">
             <input
               v-model="removeTarget"
-              class="tool-input text-toolbar-input flex-1 min-w-0"
+              class="tool-input text-toolbar-input flex-1 basis-28 min-w-0"
               placeholder="要删除的文字，如 。、"
               title="按字面内容全部删除，区分大小写"
               aria-label="要去除的文字或字符"
@@ -109,10 +113,10 @@
             <button type="button" class="tool-btn-sm" @click="doRemoveEscapes">去转义字符</button>
             <button type="button" class="tool-btn-sm-primary" @click="doCleanAll">一键清理</button>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex flex-wrap items-center gap-1">
             <input
               v-model="regexPattern"
-              class="tool-input text-toolbar-input tool-input-mono flex-1 min-w-0"
+              class="tool-input text-toolbar-input tool-input-mono flex-1 basis-full sm:basis-0 min-w-0"
               placeholder="正则表达式，如 ^ID-\d+ 或 \w+@\w+"
               title="直接填写正则表达式源码，无需首尾斜杠；也支持 /pattern/flags 写法"
               aria-label="正则表达式"

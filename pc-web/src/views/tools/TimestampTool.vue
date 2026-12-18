@@ -1,12 +1,12 @@
 <template>
-  <div class="p-3 md:p-4 w-full h-full min-h-0 flex flex-col gap-3 overflow-hidden ts-page">
+  <div class="p-3 md:p-4 w-full h-full min-h-0 flex flex-col gap-3 overflow-y-auto md:overflow-hidden ts-page">
     <!-- ==================== 当前时间戳 ==================== -->
     <section class="tool-card shrink-0">
       <div class="tool-card-header">
         <div class="flex items-center gap-2">
           <span class="text-base leading-none">🕒</span>
-          <h2 class="tool-section-title">当前时间戳</h2>
-          <span class="text-[11px] text-gray-400">{{ timezoneLabel }} · 每秒刷新</span>
+          <h2 class="tool-section-title shrink-0 whitespace-nowrap">当前时间戳</h2>
+          <span class="text-[11px] text-gray-400 min-w-0 truncate">{{ timezoneLabel }} · 每秒刷新</span>
           <span v-if="paused" class="text-[11px] text-amber-600">● 已暂停</span>
         </div>
         <button
@@ -66,7 +66,7 @@
     </section>
 
     <!-- ==================== 批量转换 ==================== -->
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 flex-1 min-h-0">
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 flex-none md:flex-1 md:min-h-0">
       <!-- 时间戳 → 本地时间 -->
       <section class="tool-card flex flex-col overflow-hidden min-h-0">
         <div class="tool-card-header shrink-0">
@@ -108,7 +108,7 @@
                 rows="2"
                 readonly
                 spellcheck="false"
-                class="tool-input tool-input-mono ts-editor h-full"
+                class="tool-input tool-input-mono ts-editor min-h-[140px] md:min-h-0 md:h-full"
                 :class="tsError ? '!border-red-300' : 'bg-surface-50'"
                 placeholder="转换结果：2026-12-16 15:27:46.790"
               ></textarea>
@@ -161,7 +161,7 @@
                 rows="2"
                 readonly
                 spellcheck="false"
-                class="tool-input tool-input-mono ts-editor h-full"
+                class="tool-input tool-input-mono ts-editor min-h-[140px] md:min-h-0 md:h-full"
                 :class="dateError ? '!border-red-300' : 'bg-surface-50'"
                 placeholder="转换结果：1797406066790"
               ></textarea>

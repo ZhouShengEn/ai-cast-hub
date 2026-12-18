@@ -16,7 +16,7 @@
           :alt="att.name"
           data-chat-attachment-thumb
         />
-        <span v-else class="text-sm shrink-0">{{ att.isImage ? '🖼️' : '📎' }}</span>
+        <FileTypeIcon v-else :name="att.name" :mime-type="att.mimeType" size="sm" />
         <div class="min-w-0">
           <div class="text-[11px] text-gray-700 truncate max-w-[140px]" :title="att.name">{{ att.name }}</div>
           <div class="text-[10px] text-gray-400 truncate">
@@ -66,14 +66,12 @@
         data-chat-file-input
         @change="handleFileSelect"
       />
-      <button
-        type="button"
-        class="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center border border-gray-300 text-gray-500 hover:bg-primary-50 hover:text-primary-600 hover:border-primary-300 transition-colors disabled:opacity-50"
+      <UploadButton
         :disabled="disabled"
-        :title="`上传文件 / 图片（单文件最大 50MB）`"
+        title="上传文件 / 图片（单文件最大 50MB）"
         data-chat-upload
         @click="fileInputRef?.click()"
-      >📎</button>
+      />
 
       <!-- 发送/停止按钮 -->
       <button
@@ -95,6 +93,8 @@
 import { computed, ref, nextTick } from 'vue'
 import chatApi from '../../api/chat'
 import { cacheAttachmentPreview } from '../../utils/chatAttachments'
+import UploadButton from '../common/UploadButton.vue'
+import FileTypeIcon from '../common/FileTypeIcon.vue'
 
 const ATTACHMENT_LIMIT = 50 * 1024 * 1024
 

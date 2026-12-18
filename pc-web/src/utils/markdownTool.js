@@ -52,6 +52,15 @@ function splitTableRow(line) {
   return line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
 }
 
+import { BOARD_LANG, boardSvg, parseBoard, serializeBoard } from './board'
+
+/** 画板代码块 → 不可编辑的画板块（SVG 内联，导出 PDF 时同样保留） */
+function boardToHtml(json, index) {
+  const board = parseBoard(json)
+  if (!board) return ''
+  return `<div class="md-board" contenteditable="false" data-board="${escapeHtml(serializeBoard(board))}">${boardSvg(board, { markerId: `md${index}` })}</div>`
+}
+
 /**
  * 渲染 Markdown 为 HTML（安全转义）
  * 支持：标题、代码块、引用、有序/无序列表、表格、分割线、行内样式、链接/图片。
@@ -60,6 +69,7 @@ export function renderMarkdown(source) {
   const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
   const out = []
   let i = 0
+  let boardIndex = 0
 
   const flushList = (tag, items) => {
     if (!items.length) return
@@ -81,6 +91,10 @@ export function renderMarkdown(source) {
         i++
       }
       if (i < lines.length) i++
+      if (lang === BOARD_LANG) {
+        out.push(boardToHtml(buf.join('\n'), boardIndex++))
+        continue
+      }
       out.push(
         `<pre class="md-pre"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}><code>${escapeHtml(buf.join('\n'))}</code></pre>`
       )
@@ -211,6 +225,11 @@ function serializeNode(node) {
   if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u00a0/g, ' ')
   if (node.nodeType !== 1) return ''
   const tag = node.tagName.toUpperCase()
+  // 画板块：原样写回 aicast-board 代码块
+  if (node.classList?.contains('md-board')) {
+    const board = node.getAttribute('data-board') || ''
+    return board ? `\n\n\`\`\`${BOARD_LANG}\n${board.replace(/\s+/g, ' ')}\n\`\`\`\n\n` : ''
+  }
 
   const heading = tag.match(/^H([1-6])$/)
   if (heading) {

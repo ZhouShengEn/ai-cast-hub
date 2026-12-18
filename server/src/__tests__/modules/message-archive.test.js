@@ -168,3 +168,78 @@ describe('清除文件（同步删除服务器文件并保留「已清除」标�
     expect(fs.existsSync(path.join(DATA_DIR, b.file.id))).toBe(true)
   })
 })
+
+describe('合并消息 / 引用 / 会话搜索', () => {
+  const upload = (name, convId) => {
+    const { record, filePath } = store.openUploadStream({ name, mimeType: 'text/plain', conversationId: convId })
+    createdIds.push(record.id)
+    fs.writeFileSync(filePath, Buffer.from('x'))
+    return store.commitUpload(record).file
+  }
+
+  it('文字 + 多个文件合并为一条 mixed 消息，并兼容单文件字段', () => {
+    const conv = store.createConversation('')
+    const a = upload('a.png', conv.id)
+    const b = upload('b.pdf', conv.id)
+    const msg = store.createMessage(conv.id, { content: '会议材料', fileIds: [a.id, b.id, a.id] })
+    expect(msg.type).toBe('mixed')
+    expect(msg.fileIds).toEqual([a.id, b.id])
+    expect(msg.files.map((f) => f.fileName)).toEqual(['a.png', 'b.pdf'])
+    expect(msg.fileId).toBe(a.id)
+    expect(msg.fileCleared).toBe(false)
+    expect(msg.quote).toBeNull()
+    // 文件优先取内容作为标题
+    expect(store.listConversations().find((c) => c.id === conv.id).title).toBe('会议材料')
+  })
+
+  it('引用仅接受同会话内存在的消息，并保存摘要', () => {
+    const conv = store.createConversation('引用测试')
+    const other = store.createConversation('其它会话')
+    const target = store.createMessage(conv.id, { content: '被引用的内容' })
+    const msg = store.createMessage(conv.id, { content: '回复', quote: { messageId: target.id } })
+    expect(msg.quote).toMatchObject({ messageId: target.id, type: 'text', content: '被引用的内容' })
+    // 引用其它会话 / 不存在的消息：忽略引用
+    expect(store.createMessage(conv.id, { content: 'x', quote: { messageId: 99999 } }).quote).toBeNull()
+    const foreign = store.createMessage(other.id, { content: '外部' })
+    expect(store.createMessage(conv.id, { content: 'y', quote: { messageId: foreign.id } }).quote).toBeNull()
+  })
+
+  it('会话搜索同时匹配消息文字与消息内文件名', () => {
+    const conv = store.createConversation('搜索测试')
+    const other = store.createConversation('无关会话')
+    const file = upload('季度报告.PDF', conv.id)
+    store.createMessage(conv.id, { content: '今天讨论 Roadmap', fileIds: [file.id] })
+    store.createMessage(conv.id, { content: '第二季度总结' })
+    store.createMessage(other.id, { content: 'Roadmap in other conversation' })
+    const byText = store.searchMessages(conv.id, 'roadmap')
+    expect(byText.map((m) => m.content)).toEqual(['今天讨论 Roadmap'])
+    const byFile = store.searchMessages(conv.id, '季度报告')
+    expect(byFile.map((m) => m.content)).toEqual(['今天讨论 Roadmap'])
+    expect(store.searchMessages(conv.id, '   ')).toEqual([])
+    expect(store.searchMessages(conv.id, '不存在的内容')).toEqual([])
+  })
+
+  it('编辑混合消息的文字；清空后退化为文件消息，纯文件消息不可编辑', () => {
+    const conv = store.createConversation('编辑测试')
+    const file = upload('note.txt', conv.id)
+    const msg = store.createMessage(conv.id, { content: '原文字', fileIds: [file.id] })
+    expect(store.updateMessage(msg.id, '新文字').type).toBe('mixed')
+    const emptied = store.updateMessage(msg.id, '')
+    expect(emptied.type).toBe('file')
+    expect(emptied.editedAt).toBeTruthy()
+    expect(store.updateMessage(msg.id, 'error').error).toContain('没有可编辑的文字')
+  })
+
+  it('删除合并消息时仅在文件不再被引用时清理文件', () => {
+    const conv = store.createConversation('删除合并消息')
+    const shared = upload('shared.txt', conv.id)
+    const alone = upload('alone.txt', conv.id)
+    const first = store.createMessage(conv.id, { fileIds: [shared.id, alone.id] })
+    const second = store.createMessage(conv.id, { fileIds: [shared.id] })
+    expect(store.deleteMessage(first.id)).toBe(true)
+    expect(fs.existsSync(path.join(DATA_DIR, alone.id))).toBe(false)
+    expect(fs.existsSync(path.join(DATA_DIR, shared.id))).toBe(true)
+    expect(store.deleteMessage(second.id)).toBe(true)
+    expect(fs.existsSync(path.join(DATA_DIR, shared.id))).toBe(false)
+  })
+})

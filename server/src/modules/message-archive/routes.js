@@ -50,16 +50,22 @@ router.get('/conversations/:id/messages', (req, res) => {
 });
 
 router.post('/messages', (req, res) => {
-  const { conversationId, content, type, fileId } = req.body || {};
+  const { conversationId, content, type, fileId, fileIds, quote } = req.body || {};
   if (!conversationId) return fail(res, 400, '缺少 conversationId');
-  const message = store.createMessage(conversationId, { type, content, fileId });
+  const message = store.createMessage(conversationId, { type, content, fileId, fileIds, quote });
   if (!message) return fail(res, 404, '会话不存在');
   ok(res, { message }, '消息已发送');
+});
+
+/** 会话内历史搜索：匹配消息文字与消息内文件名 */
+router.get('/conversations/:id/messages/search', (req, res) => {
+  ok(res, { list: store.searchMessages(req.params.id, req.query.q) });
 });
 
 router.put('/messages/:id', (req, res) => {
   const message = store.updateMessage(req.params.id, req.body?.content);
   if (!message) return fail(res, 404, '消息不存在');
+  if (message.error) return fail(res, 400, message.error);
   ok(res, { message }, '消息已更新');
 });
 

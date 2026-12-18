@@ -1,5 +1,5 @@
 <template>
-  <div ref="layoutEl" class="h-full flex overflow-hidden bg-white" :data-md-tree-hidden="treeHidden ? 'true' : 'false'">
+  <div ref="layoutEl" class="h-full flex overflow-hidden bg-white relative" :data-md-tree-hidden="treeHidden ? 'true' : 'false'">
     <!-- ==================== 左侧：文件树 ==================== -->
     <aside
       v-show="!treeHidden"
@@ -289,7 +289,7 @@
       <!-- 工具栏 -->
       <div
         v-if="currentFile"
-        class="shrink-0 flex flex-wrap items-center gap-0.5 px-4 py-1.5 border-b border-surface-100 bg-white"
+        class="shrink-0 flex flex-wrap items-center gap-0.5 px-2 py-1 md:px-4 md:py-1.5 border-b border-surface-100 bg-white"
         data-md-toolbar
       >
         <button type="button" class="md-tool-btn" title="撤销 (Ctrl+Z)" data-md-cmd="undo" @click="undoEditor">↶</button>
@@ -325,7 +325,7 @@
         <button type="button" class="md-tool-btn" title="表格" data-md-cmd="table" @click="insertTable">▦</button>
         <button type="button" class="md-tool-btn" title="分割线" data-md-cmd="hr" @click="insertHr">—</button>
         <span class="md-tool-sep"></span>
-        <div class="relative" data-md-import>
+        <div class="relative max-md:hidden" data-md-import>
           <button
             type="button"
             class="md-tool-btn !w-auto px-2 text-[11px] gap-0.5"
@@ -351,7 +351,7 @@
           data-md-import-input
           @change="handleImportFile"
         />
-        <div class="relative" data-md-export>
+        <div class="relative max-md:hidden" data-md-export>
           <button
             type="button"
             class="md-tool-btn !w-auto px-2 text-[11px] gap-0.5"
@@ -371,6 +371,19 @@
           </div>
         </div>
         <div class="ml-auto flex items-center gap-2 pl-2">
+          <!-- 手机：大纲以浮层形式展开，不挤占编辑区 -->
+          <button
+            type="button"
+            class="md:hidden w-8 h-8 rounded flex items-center justify-center text-gray-500 hover:bg-surface-100"
+            :title="outlineCollapsed ? '展开大纲' : '收起大纲'"
+            aria-label="切换大纲"
+            data-toggle-outline-mobile
+            @click="outlineCollapsed = !outlineCollapsed"
+          >
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 6h16M4 12h10M4 18h7" />
+            </svg>
+          </button>
           <span
             v-if="notice.text"
             class="text-[11px] truncate max-w-[200px]"
@@ -388,7 +401,7 @@
       <!-- 文档画布 -->
       <div class="flex-1 min-h-0 overflow-y-auto" data-md-scroll>
         <template v-if="currentFile">
-          <div class="mx-auto w-full max-w-[860px] px-10 pt-10 pb-28">
+          <div class="mx-auto w-full max-w-[860px] px-4 pt-6 pb-28 md:px-10 md:pt-10">
             <input
               v-model="draftTitle"
               class="md-doc-title w-full"
@@ -432,6 +445,7 @@
 
     <!-- 编辑器 ↔ 大纲 分割线 -->
     <div
+      v-show="!isMobile"
       class="w-1.5 shrink-0 cursor-col-resize transition-colors self-stretch"
       :class="resizing === 'outline' ? 'bg-primary-400' : 'bg-surface-100 hover:bg-primary-200'"
       title="拖拽调整大纲宽度"
@@ -441,8 +455,10 @@
 
     <!-- ==================== 右侧：大纲 ==================== -->
     <aside
+      v-show="!isMobile || !outlineCollapsed"
       class="shrink-0 min-w-0 flex flex-col bg-white overflow-hidden"
-      :style="{ width: outlineCollapsed ? '36px' : outlineWidth + 'px' }"
+      :class="isMobile ? 'absolute inset-y-0 right-0 z-30 w-[78%] max-w-[300px] shadow-xl' : ''"
+      :style="isMobile ? {} : { width: outlineCollapsed ? '36px' : outlineWidth + 'px' }"
       data-md-outline
     >
       <div class="shrink-0 flex items-center justify-between gap-1 px-3 py-2.5 border-b border-surface-100">
@@ -518,6 +534,14 @@
       <button type="button" class="md-row-btn" title="复制段落链接" data-md-row-action="copy-link" @click="rowAction('copy-link')">🔗</button>
       <button type="button" class="md-row-btn" title="发送到聊天" data-md-row-action="send-chat" @click="rowAction('send-chat')">➤</button>
       <button type="button" class="md-row-btn" title="插入节点" data-md-row-action="insert" @click="rowAction('insert')">＋</button>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn md-row-board-btn" title="插入画板（脑图 / 流程图）" data-md-row-action="board" @click="rowAction('board')">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="9" width="6" height="6" rx="1.5" /><rect x="15" y="3" width="6" height="6" rx="1.5" /><rect x="15" y="15" width="6" height="6" rx="1.5" />
+          <path d="M9 12h3M12 12V6h3M12 12v6h3" />
+        </svg>
+        <span class="text-[11px]">画板</span>
+      </button>
       <span
         v-if="rowFeedback"
         class="md-row-feedback"
@@ -606,6 +630,15 @@
       </div>
     </div>
   </div>
+    <!-- 画板编辑：脑图 / 流程图 -->
+    <BoardEditor
+      :open="boardEditor.open"
+      :board="boardEditor.board"
+      :is-edit="!!boardEditor.target"
+      data-md-board-editor
+      @close="boardEditor.open = false"
+      @apply="applyBoard"
+    />
 </template>
 
 <script setup>
@@ -615,6 +648,8 @@ import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
 import { escapeHtml, htmlToMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
 import { buildDocxBlob, docxToMarkdown } from '../../utils/docx'
+import { parseBoard, serializeBoard, boardSvg } from '../../utils/board'
+import BoardEditor from '../../components/common/BoardEditor.vue'
 
 const router = useRouter()
 
@@ -669,6 +704,8 @@ const blockValue = ref('p')
 
 // 行右键操作菜单 / 图片右键菜单 / 图片放大与裁剪
 const rowBar = reactive({ visible: false, top: 0, left: 0 })
+/** 画板编辑弹窗：board 为编辑中的初始数据，target 为文档内被编辑的画板块（新建时为空） */
+const boardEditor = reactive({ open: false, board: null, target: null, anchorAfter: null })
 const rowBlock = ref(null)
 const rowBlockTag = ref('')
 const rowMode = ref('line')
@@ -1106,7 +1143,7 @@ async function requestDeleteFolder(row) {
 // ---------- 飞书式富文本编辑器：渲染 / 大纲 / 工具栏 ----------
 function syncEditorEmptyState(ed) {
   if (!ed) return
-  const empty = !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre')
+  const empty = !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board')
   ed.classList.toggle('is-empty', empty)
 }
 
@@ -1235,6 +1272,8 @@ function jumpToHeading(item) {
   const el = editorRef.value?.querySelector(`#${item.id}`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   activeOutlineId.value = item.id
+  // 手机：大纲是浮层，跳转后自动收起
+  if (isMobile.value) outlineCollapsed.value = true
 }
 
 function updateBlockValue() {
@@ -1841,7 +1880,52 @@ function syncFromEditorImmediate() {
 }
 
 // ---------- 行 / 图片右键菜单（右键唤起悬浮操作菜单） ----------
-const ROW_TAGS_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,hr,table'
+const ROW_TAGS_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,hr,table,.md-board'
+
+// ---------- 画板（脑图 / 流程图） ----------
+function openBoardEditor(boardEl, anchorAfter = null) {
+  boardEditor.target = boardEl || null
+  boardEditor.board = boardEl ? parseBoard(boardEl.getAttribute('data-board') || '') : null
+  boardEditor.anchorAfter = anchorAfter || null
+  boardEditor.open = true
+}
+
+/** 把画板渲染为文档内的只读块（内容随 data-board 保存，编辑时再打开画板编辑器） */
+function buildBoardElement(board) {
+  const el = document.createElement('div')
+  el.className = 'md-board'
+  el.setAttribute('contenteditable', 'false')
+  el.setAttribute('data-board', serializeBoard(board))
+  el.innerHTML = boardSvg(board, { markerId: `b${Math.random().toString(36).slice(2, 7)}` })
+  return el
+}
+
+function applyBoard(board) {
+  const ed = editorRef.value
+  boardEditor.open = false
+  if (!ed || !board?.nodes?.length) return
+  const target = boardEditor.target
+  if (target && ed.contains(target)) {
+    target.replaceWith(buildBoardElement(board))
+    flashNotice('画板已更新')
+  } else {
+    const el = buildBoardElement(board)
+    const anchor = boardEditor.anchorAfter && ed.contains(boardEditor.anchorAfter) ? boardEditor.anchorAfter : null
+    const spacer = document.createElement('p')
+    spacer.innerHTML = '<br>'
+    if (anchor && anchor.parentNode === ed) {
+      anchor.insertAdjacentElement('afterend', spacer)
+      anchor.insertAdjacentElement('afterend', el)
+    } else {
+      ed.appendChild(el)
+      ed.appendChild(spacer)
+    }
+    flashNotice('已插入画板，点击画板可再次编辑')
+  }
+  boardEditor.target = null
+  boardEditor.anchorAfter = null
+  syncFromEditorImmediate()
+}
 
 function tagToRowValue(block) {
   if (!block) return ''
@@ -2416,7 +2500,7 @@ function removeRowBlock(block) {
   } else {
     block.remove()
   }
-  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table')) ed.innerHTML = '<p><br></p>'
+  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,.md-board')) ed.innerHTML = '<p><br></p>'
   syncAfterRowChange(null)
 }
 
@@ -2810,6 +2894,14 @@ function buildParagraphLink(block) {
 async function rowAction(action) {
   const ed = editorRef.value
   if (!ed) return
+  // 画板：右键点在画板上 → 编辑该画板；否则在当前行之后插入新画板
+  if (action === 'board') {
+    const anchor = rowBlock.value && ed.contains(rowBlock.value) ? rowBlock.value : null
+    hideRowBar()
+    if (anchor?.classList?.contains('md-board')) openBoardEditor(anchor)
+    else openBoardEditor(null, anchor)
+    return
+  }
   // ---------- 有文字选中：只对选中文字生效 ----------
   if (rowMode.value === 'selection' && rowSelection && !rowSelection.collapsed) {
     try {
@@ -3029,6 +3121,13 @@ function onEditorClick(event) {
   const ed = editorRef.value
   const target = event.target
   if (!ed || !target) return
+  // 点击画板：打开画板编辑
+  const boardEl = target.closest?.('.md-board')
+  if (boardEl && ed.contains(boardEl)) {
+    event.preventDefault()
+    openBoardEditor(boardEl)
+    return
+  }
   const img = target.tagName === 'IMG' && ed.contains(target) ? target : target.closest?.('img')
   if (img && ed.contains(img)) {
     event.preventDefault()
@@ -3732,9 +3831,9 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
   border-radius: 6px;
   font-size: 13px;
   color: #4b5563;
@@ -3866,6 +3965,29 @@ onUnmounted(() => {
   transition: outline-color 0.15s ease, box-shadow 0.15s ease;
 }
 .md-doc-editor :deep(img.is-selected),
+/* 画板块：不可编辑的只读块，点击进入画板编辑 */
+.md-doc-editor :deep(.md-board) {
+  margin: 14px 0 18px;
+  padding: 8px;
+  border: 1px solid #eef2f7;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow-x: auto;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.md-doc-editor :deep(.md-board:hover) {
+  border-color: #c7d2fe;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+.md-doc-editor :deep(.md-board .board-node) {
+  cursor: pointer;
+}
+.md-row-board-btn {
+  width: auto !important;
+  padding: 0 7px;
+  gap: 3px;
+}
 .md-doc-editor :deep(img.md-img-selected) {
   outline: 3px solid #3b82f6;
   outline-offset: 2px;

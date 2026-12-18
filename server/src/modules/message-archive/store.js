@@ -62,20 +62,42 @@ function buildFileMap() {
   for (const f of read(KEY_FILE)) map.set(String(f.id), f);
   return map;
 }
+/** 消息引用的文件 id 列表（兼容旧消息的单个 file_id） */
+function messageFileIds(m) {
+  if (Array.isArray(m?.file_ids)) {
+    const ids = m.file_ids.map((id) => String(id || '')).filter(Boolean);
+    return ids.length ? [...new Set(ids)] : (m.file_id ? [String(m.file_id)] : []);
+  }
+  return m?.file_id ? [String(m.file_id)] : [];
+}
+function fileSummary(id, file) {
+  return {
+    id,
+    fileName: file?.file_name || null,
+    mimeType: file?.mime_type || null,
+    size: typeof file?.size === 'number' ? file.size : null,
+    cleared: !file || !!file.cleared_at,
+  };
+}
 function publicMessage(m, fileMap = null) {
-  const file = m.file_id
-    ? (fileMap ? fileMap.get(String(m.file_id)) : read(KEY_FILE).find((f) => String(f.id) === String(m.file_id)))
-    : null;
+  const map = fileMap || buildFileMap();
+  const ids = messageFileIds(m);
+  const files = ids.map((id) => fileSummary(id, map.get(id)));
   return {
     id: m.id,
     conversationId: m.conversation_id,
     type: m.type,
     content: m.content || '',
     fileId: m.file_id || null,
-    fileName: file?.file_name || null,
-    fileMimeType: file?.mime_type || null,
-    fileSize: typeof file?.size === 'number' ? file.size : null,
-    fileCleared: m.type === 'file' ? (!file || !!file.cleared_at) : false,
+    fileIds: ids,
+    files,
+    // 兼容旧前端的单文件字段
+    fileName: files[0]?.fileName || null,
+    fileMimeType: files[0]?.mimeType || null,
+    fileSize: files[0]?.size ?? null,
+    // 消息内的文件全部被清除才视为「已清除」
+    fileCleared: m.type === 'file' || m.type === 'mixed' ? files.every((f) => f.cleared) : false,
+    quote: m.quote ? { ...m.quote } : null,
     createdAt: m.created_at,
     updatedAt: m.updated_at,
     editedAt: m.edited_at || null,
@@ -183,17 +205,62 @@ function listMessages(conversationId) {
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
     .map((m) => publicMessage(m, fileMap));
 }
-function createMessage(conversationId, { type = 'text', content = '', fileId = null } = {}) {
+/**
+ * 会话内历史搜索：匹配消息文字或消息内文件名（不区分大小写），按时间正序返回
+ */
+function searchMessages(conversationId, query, limit = 200) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const fileMap = buildFileMap();
+  return read(KEY_MSG)
+    .filter((m) => Number(m.conversation_id) === Number(conversationId))
+    .filter((m) => (
+      String(m.content || '').toLowerCase().includes(q)
+      || messageFileIds(m).some((id) => String(fileMap.get(id)?.file_name || '').toLowerCase().includes(q))
+    ))
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
+    .slice(-limit)
+    .map((m) => publicMessage(m, fileMap));
+}
+
+/** 规范化引用信息：仅允许引用同一会话内存在的消息，保存摘要供展示 */
+function buildQuote(conversationId, quote) {
+  if (!quote || quote.messageId == null) return null;
+  const source = read(KEY_MSG).find((m) => (
+    Number(m.id) === Number(quote.messageId) && Number(m.conversation_id) === Number(conversationId)
+  ));
+  if (!source) return null;
+  const fileMap = buildFileMap();
+  const fileIds = messageFileIds(source);
+  return {
+    messageId: source.id,
+    type: source.type,
+    content: String(source.content || '').slice(0, 200),
+    fileName: fileIds.length ? (fileMap.get(fileIds[0])?.file_name || '') : '',
+    fileCount: fileIds.length,
+  };
+}
+
+/**
+ * 创建消息：支持「文字 + 多个文件」合并为一条（type=mixed），以及引用其它消息
+ */
+function createMessage(conversationId, { type = 'text', content = '', fileId = null, fileIds = null, quote = null } = {}) {
   // 会话必须存在，避免写入孤儿消息
   if (!read(KEY_CONV).some((c) => Number(c.id) === Number(conversationId))) return null;
   const list = read(KEY_MSG);
   const now = new Date().toISOString();
+  const text = String(content || '').slice(0, 20000);
+  const ids = [...new Set([fileId, ...(Array.isArray(fileIds) ? fileIds : [])].map((id) => String(id || '')).filter(Boolean))];
+  // 显式 type=file 时 content 仅作附注，不升级为混合消息
+  const kind = type === 'file' ? 'file' : ids.length && text ? 'mixed' : ids.length ? 'file' : 'text';
   const msg = {
     id: nextId(list),
     conversation_id: Number(conversationId),
-    type: type === 'file' ? 'file' : 'text',
-    content: String(content || '').slice(0, 20000),
-    file_id: fileId || null,
+    type: kind,
+    content: text,
+    file_id: ids[0] || null,
+    file_ids: ids,
+    quote: buildQuote(conversationId, quote),
     created_at: now,
     updated_at: now,
   };
@@ -242,11 +309,15 @@ function createMessage(conversationId, { type = 'text', content = '', fileId = n
   touchConversation(conversationId);
   return publicMessage(msg, buildFileMap());
 }
+/** 编辑消息文字（纯文字或「文字 + 文件」消息均可；纯文件消息没有可编辑的文字） */
 function updateMessage(id, content) {
   const list = read(KEY_MSG);
   const msg = list.find((m) => Number(m.id) === Number(id));
   if (!msg) return null;
+  if (msg.type === 'file') return { error: '文件消息没有可编辑的文字' };
   msg.content = String(content || '').slice(0, 20000);
+  // 文字清空后退化为纯文件消息；补上文字后升级为混合消息
+  if (messageFileIds(msg).length) msg.type = msg.content ? 'mixed' : 'file';
   msg.updated_at = new Date().toISOString();
   msg.edited_at = msg.updated_at;
   write(KEY_MSG, list);
@@ -259,12 +330,12 @@ function deleteMessage(id) {
   if (next.length === list.length) return null;
   write(KEY_MSG, next);
   // 删除文件消息时，如果已无其它消息引用该文件，同步清理磁盘文件与元数据
-  if (removed && removed.type === 'file' && removed.file_id) {
-    const stillUsed = next.some((m) => m.type === 'file' && String(m.file_id) === String(removed.file_id));
+  for (const fileId of messageFileIds(removed)) {
+    const stillUsed = next.some((m) => messageFileIds(m).includes(fileId));
     if (!stillUsed) {
-      try { fs.unlinkSync(path.join(dataDir(), String(removed.file_id))); } catch (_) {}
+      try { fs.unlinkSync(path.join(dataDir(), fileId)); } catch (_) {}
       const files = read(KEY_FILE);
-      const keep = files.filter((f) => String(f.id) !== String(removed.file_id));
+      const keep = files.filter((f) => String(f.id) !== fileId);
       if (keep.length !== files.length) write(KEY_FILE, keep);
     }
   }
@@ -446,7 +517,7 @@ function cleanupOrphanFiles(maxAgeMs = 6 * 60 * 60 * 1000) {
 module.exports = {
   adoptLegacyFiles,
   listConversations, createConversation, deleteConversation, updateConversation,
-  listMessages, createMessage, updateMessage, deleteMessage,
+  listMessages, searchMessages, createMessage, updateMessage, deleteMessage,
   saveFile, listFiles, findFile, getFilePath, publicFile,
   openUploadStream, commitUpload, discardUpload, clearFiles, cleanupOrphanFiles,
   isDefaultTitle, buildTitleFromMessage,

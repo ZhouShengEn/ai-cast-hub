@@ -179,9 +179,20 @@ onUnmounted(() => {
   window.removeEventListener('aicast:auth-expired', onAuthExpired)
 })
 
+let authExpiredHandling = false
 function onAuthExpired() {
-  if (!authStore.isLoggedIn) return
-  const redirect = route.fullPath && route.fullPath !== '/login' ? `&redirect=${encodeURIComponent(route.fullPath)}` : ''
+  if (authExpiredHandling || !authStore.isLoggedIn) return
+  authExpiredHandling = true
+  // 先清理失效的登录态：否则整页刷新后各页面仍会带着旧 token 请求并再次收到 401，形成无限跳转
+  authStore.clearSession()
+  // 当前就在登录页（例如旧 token 已失效）：只提示重新登录，不再把登录页地址层层叠加进 redirect
+  if (route.path === '/login') {
+    window.location.assign('/login?expired=1')
+    return
+  }
+  const redirect = route.fullPath && !route.fullPath.startsWith('/login')
+    ? `&redirect=${encodeURIComponent(route.fullPath)}`
+    : ''
   window.location.assign(`/login?expired=1${redirect}`)
 }
 

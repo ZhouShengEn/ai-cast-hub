@@ -76,9 +76,35 @@
         </form>
       </div>
 
-      <p class="text-center text-xs text-gray-400 mt-4">
-        登录状态会保存在当前浏览器中，直到你主动退出。首页、投屏、消息与部分小工具无需登录即可使用。
-      </p>
+      <!-- 数据私有说明 -->
+      <section class="mt-5 rounded-2xl border border-surface-200 bg-white/80 p-4" data-auth-privacy>
+        <h2 class="flex items-center gap-1.5 text-sm font-semibold text-surface-900">
+          <svg class="w-4 h-4 text-primary-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3.5 5 6v5.2c0 4.4 2.9 7.6 7 9.3 4.1-1.7 7-4.9 7-9.3V6z" /><path d="m9.3 12 2 2 3.6-3.8" />
+          </svg>
+          登录后，这些数据只属于你
+        </h2>
+        <ul class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs text-gray-600">
+          <li v-for="item in privateItems" :key="item.title" class="flex items-start gap-2">
+            <span class="mt-0.5 shrink-0 w-5 h-5 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center">{{ item.icon }}</span>
+            <span><b class="font-medium text-gray-800">{{ item.title }}</b> · {{ item.desc }}</span>
+          </li>
+        </ul>
+        <div class="mt-3 space-y-1.5 text-xs leading-5 text-gray-500">
+          <p class="flex items-start gap-1.5">
+            <span class="text-emerald-500 mt-0.5">✔</span>
+            <span>数据按账号隔离保存，其他账号看不到你的对话、文件、文档和密钥；同一账号在手机、电脑登录后数据互通。</span>
+          </p>
+          <p class="flex items-start gap-1.5">
+            <span class="text-emerald-500 mt-0.5">✔</span>
+            <span>登录状态保存在当前浏览器，长期有效，直到你主动点击「退出」。在公共设备上使用后请记得退出。</span>
+          </p>
+          <p class="flex items-start gap-1.5">
+            <span class="text-gray-400 mt-0.5">○</span>
+            <span>无需登录也能使用：首页设备绑定、投屏接收、App 消息、JSON 工具、时间戳转换、文本处理。</span>
+          </p>
+        </div>
+      </section>
     </div>
   </div>
 </template>
@@ -92,6 +118,15 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
+/** 登录后按账号隔离（私有）的数据 */
+const privateItems = [
+  { icon: '🤖', title: 'AI 对话', desc: '对话记录、模型参数与 API Key' },
+  { icon: '🗃️', title: '消息留存', desc: '会话、消息与上传的文件' },
+  { icon: '📝', title: 'Markdown On', desc: '文档与文件夹' },
+  { icon: '🧪', title: 'HTTP 调试', desc: '记录保存在本浏览器' },
+  { icon: '🧲', title: '磁力下载', desc: '下载任务与文件' },
+  { icon: '🖥️', title: '服务监控', desc: '监控配置与审计记录' },
+]
 const tabs = [
   { id: 'login', label: '登录' },
   { id: 'register', label: '注册' },
@@ -143,8 +178,9 @@ async function submit() {
     } else {
       await auth.register(username.value, password.value)
     }
-    // 回到登录前想访问的页面（仅接受站内路径）
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') ? route.query.redirect : '/'
+    // 回到登录前想访问的页面（仅接受站内路径，且不能是登录页本身，避免来回跳转）
+    const raw = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    const redirect = raw.startsWith('/') && !raw.startsWith('/login') ? raw : '/'
     router.replace(redirect)
   } catch (err) {
     error.value = err.message || (mode.value === 'login' ? '登录失败' : '注册失败')

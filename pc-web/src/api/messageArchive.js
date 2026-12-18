@@ -9,6 +9,10 @@ export default {
   /** 重命名会话 */
   renameConversation(id, title) { return client.put(`/message-archive/conversations/${id}`, { title }) },
   listMessages(conversationId) { return client.get(`/message-archive/conversations/${conversationId}/messages`) },
+  /** 会话内历史搜索：匹配消息文字与消息内文件名 */
+  searchMessages(conversationId, q) {
+    return client.get(`/message-archive/conversations/${conversationId}/messages/search`, { params: { q } })
+  },
   sendMessage(payload) { return client.post('/message-archive/messages', payload) },
   updateMessage(id, content) { return client.put(`/message-archive/messages/${id}`, { content }) },
   deleteMessage(id) { return client.delete(`/message-archive/messages/${id}`) },
