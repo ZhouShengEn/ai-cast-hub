@@ -19,6 +19,21 @@
               data-md-tree-toggle-all
               @click="toggleAllFolders"
             >{{ allFoldersCollapsed ? '全部展出' : '全部收起' }}</button>
+            <div class="relative shrink-0" data-md-dir-export="all">
+              <button
+                type="button"
+                class="md-tree-head-btn"
+                :class="dirExportOpen === 'all' ? '!bg-primary-50 !text-primary-600' : ''"
+                title="导出全部目录（按文件夹结构打包）"
+                data-md-tree-export
+                @click.stop="dirExportOpen = dirExportOpen === 'all' ? '' : 'all'"
+              >导出 ⤓</button>
+              <div v-if="dirExportOpen === 'all'" class="md-dropdown right-0 top-full mt-1" data-md-dir-export-menu @mousedown.stop>
+                <button type="button" class="md-dropdown-item" data-md-dir-export-option="pdf" @click="chooseDirExport('all', 'pdf')">PDF(.pdf)</button>
+                <button type="button" class="md-dropdown-item" data-md-dir-export-option="md" @click="chooseDirExport('all', 'md')">Markdown(.md)</button>
+                <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport('all', 'word')">Word(.docx)</button>
+              </div>
+            </div>
             <button
               type="button"
               class="md-tree-btn-icon"
@@ -36,6 +51,22 @@
           aria-label="搜索文件"
           data-md-search
         />
+      </div>
+
+      <!-- 目录导出进度 -->
+      <div
+        v-if="dirExportJob"
+        class="shrink-0 px-3 py-1.5 border-b border-surface-200/70 bg-primary-50/80"
+        data-md-dir-export-progress
+        :data-md-dir-export-state="dirExportJob.state"
+      >
+        <div class="flex items-center justify-between gap-2 text-[11px] text-primary-700">
+          <span class="truncate">{{ dirExportLabel }}</span>
+          <span class="shrink-0 tabular-nums">{{ dirExportJob.total ? `${Math.round(dirExportJob.percent)}%` : '' }}</span>
+        </div>
+        <div class="mt-1 h-1 rounded-full bg-primary-100 overflow-hidden">
+          <div class="h-full bg-primary-500 transition-[width] duration-200" :style="{ width: dirExportJob.percent + '%' }"></div>
+        </div>
       </div>
 
       <div
@@ -76,7 +107,21 @@
           >
             <span class="shrink-0 text-[13px] leading-none" aria-hidden="true">🗂</span>
             <span class="flex-1 min-w-0 text-xs font-semibold text-gray-700 truncate">根目录</span>
-            <div class="hidden group-hover:flex items-center gap-0.5 shrink-0">
+            <div class="relative hidden group-hover:flex items-center gap-0.5 shrink-0">
+              <div class="relative" data-md-dir-export="all">
+                <button
+                  type="button"
+                  class="md-row-act"
+                  title="导出根目录（按文件夹结构打包）"
+                  data-md-root-export
+                  @click.stop="dirExportOpen = dirExportOpen === 'all' ? '' : 'all'"
+                >⤓</button>
+                <div v-if="dirExportOpen === 'all'" class="md-dropdown right-0 top-full mt-0.5" data-md-dir-export-menu @mousedown.stop>
+                  <button type="button" class="md-dropdown-item" data-md-dir-export-option="pdf" @click="chooseDirExport('all', 'pdf')">导出为 PDF(.pdf)</button>
+                  <button type="button" class="md-dropdown-item" data-md-dir-export-option="md" @click="chooseDirExport('all', 'md')">导出为 Markdown(.md)</button>
+                  <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport('all', 'word')">导出为 Word(.docx)</button>
+                </div>
+              </div>
               <button
                 type="button"
                 class="md-row-act"
@@ -148,7 +193,21 @@
                   </div>
                 </template>
               </div>
-              <div class="hidden group-hover:flex items-center gap-0.5 shrink-0 pt-0.5">
+              <div class="relative hidden group-hover:flex items-center gap-0.5 shrink-0 pt-0.5" data-md-folder-actions>
+                <div class="relative" :data-md-dir-export="String(row.id)">
+                  <button
+                    type="button"
+                    class="md-row-act"
+                    title="导出此目录（含子目录，按文件夹结构打包）"
+                    data-md-folder-export
+                    @click.stop="dirExportOpen = dirExportOpen === String(row.id) ? '' : String(row.id)"
+                  >⤓</button>
+                  <div v-if="dirExportOpen === String(row.id)" class="md-dropdown right-0 top-full mt-0.5" data-md-dir-export-menu @mousedown.stop>
+                    <button type="button" class="md-dropdown-item" data-md-dir-export-option="pdf" @click="chooseDirExport(String(row.id), 'pdf')">导出为 PDF(.pdf)</button>
+                    <button type="button" class="md-dropdown-item" data-md-dir-export-option="md" @click="chooseDirExport(String(row.id), 'md')">导出为 Markdown(.md)</button>
+                    <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport(String(row.id), 'word')">导出为 Word(.docx)</button>
+                  </div>
+                </div>
                 <button
                   type="button"
                   class="md-row-act"
@@ -361,7 +420,7 @@
           >导出 ▾</button>
           <div
             v-if="exportMenuOpen"
-            class="md-dropdown right-0"
+            class="md-dropdown left-0"
             data-md-export-menu
             @mousedown.stop
           >
@@ -629,8 +688,8 @@
         </div>
       </div>
     </div>
-  </div>
-    <!-- 画板编辑：脑图 / 流程图 -->
+
+    <!-- 画板编辑：脑图 / 流程图（必须放在根节点内：路由过渡要求组件只有单一根元素） -->
     <BoardEditor
       :open="boardEditor.open"
       :board="boardEditor.board"
@@ -639,6 +698,7 @@
       @close="boardEditor.open = false"
       @apply="applyBoard"
     />
+  </div>
 </template>
 
 <script setup>
@@ -648,6 +708,8 @@ import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
 import { escapeHtml, htmlToMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
 import { buildDocxBlob, docxToMarkdown } from '../../utils/docx'
+import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
+import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeSvg, safeName } from '../../utils/exportDirectory'
 import { parseBoard, serializeBoard, boardSvg } from '../../utils/board'
 import BoardEditor from '../../components/common/BoardEditor.vue'
 
@@ -719,6 +781,11 @@ const crop = reactive({ open: false, src: '', alt: '', targetImg: null, applying
 // 导入 / 导出下拉
 const importMenuOpen = ref(false)
 const exportMenuOpen = ref(false)
+/** 目录导出下拉：'' 关闭，'all' 为全部，其余为目录 id */
+const dirExportOpen = ref('')
+/** 目录导出任务：{ state: 'preparing'|'running'|'done', done, total, percent } */
+const dirExportJob = ref(null)
+const dirExportJobText = ref('')
 const importKind = ref('md')
 const importInputRef = ref(null)
 
@@ -2604,7 +2671,7 @@ function chooseExport(kind) {
 
 /**
  * 导出当前文档：
- * - pdf：打开排版 HTML 打印窗口另存为 PDF
+ * - pdf：生成带书签的 PDF 文件（失败时回退到打印预览）
  * - md：下载 Markdown(.md)
  * - word：生成标准 OOXML Word 文档(.docx)
  */
@@ -2612,7 +2679,6 @@ function exportDocument(kind) {
   const ed = editorRef.value
   const base = safeExportBase()
   const md = draftContent.value || ''
-  const bodyHtml = renderMarkdown(md)
   if (kind === 'md') {
     triggerBlobDownload(new Blob([md], { type: 'text/markdown;charset=utf-8' }), `${base}.md`)
     if (ed) {
@@ -2633,28 +2699,115 @@ function exportDocument(kind) {
     return
   }
   if (kind === 'pdf') {
-    const html = buildExportHtml(base, bodyHtml)
-    let win = null
-    try { win = window.open('', '_blank', 'width=900,height=700') } catch (_) { win = null }
-    if (!win) {
-      flashNotice('请允许弹出窗口后再导出 PDF', true)
-      return
-    }
-    try {
-      win.document.write(html)
-      win.document.close()
-    } catch (_) {
-      /* 某些浏览器写文档异常时仍尝试打印 */
-    }
+    exportPdfDocument(base, md, ed)
+  }
+}
+
+/**
+ * 生成真正的 PDF 文件：文字可选中、可复制，中文完整，标题带书签，不依赖浏览器弹窗与打印。
+ * 生成失败时回退到原来的打印预览方式。
+ */
+async function exportPdfDocument(base, md, ed) {
+  flashNotice('正在生成 PDF…')
+  try {
+    const font = await loadPdfFont()
+    const bytes = await markdownToPdfBytes(md, { title: base, font, loadImage: fetchImageBytes, rasterize: rasterizeSvg })
+    triggerBlobDownload(new Blob([bytes], { type: 'application/pdf' }), `${base}.pdf`)
     if (ed) {
       ed.dataset.lastExport = 'pdf'
       ed.dataset.lastExportFile = `${base}.pdf`
     }
-    try { win.focus?.() } catch (_) {}
+    flashNotice('已导出 PDF')
+  } catch (_) {
+    openPrintPreviewPdf(base, buildExportHtml(base, renderMarkdown(md)), ed)
+  }
+}
+
+/** 回退方案：打开排版 HTML 的打印窗口，由用户另存为 PDF */
+function openPrintPreviewPdf(base, html, ed) {
+  let win = null
+  try { win = window.open('', '_blank', 'width=900,height=700') } catch (_) { win = null }
+  if (!win) {
+    flashNotice('PDF 生成失败，且弹出窗口被拦截，请允许弹出窗口后重试', true)
+    return
+  }
+  try {
+    win.document.write(html)
+    win.document.close()
+  } catch (_) {
+    /* 某些浏览器写文档异常时仍尝试打印 */
+  }
+  if (ed) {
+    ed.dataset.lastExport = 'pdf'
+    ed.dataset.lastExportFile = `${base}.pdf`
+  }
+  try { win.focus?.() } catch (_) {}
+  setTimeout(() => {
+    try { win.print?.() } catch (_) {}
+  }, 220)
+  flashNotice('已打开打印预览，可另存为 PDF')
+}
+
+// ---------- 目录导出：整个目录按文件夹结构打包 ----------
+const dirExportLabel = computed(() => {
+  const job = dirExportJob.value
+  if (!job) return ''
+  if (job.state === 'running') {
+    return `正在导出 ${job.formatLabel}：${job.done} / ${job.total}${job.title ? ` · ${job.title}` : ''}`
+  }
+  if (job.state === 'preparing') return `正在准备${job.formatLabel} 导出，共 ${job.total} 篇…`
+  return dirExportJobText.value
+})
+
+function chooseDirExport(scope, kind) {
+  dirExportOpen.value = ''
+  exportDirectoryArchive(scope, kind)
+}
+
+/**
+ * 导出一个目录（含全部子目录）为压缩包：每篇文档一个文件，路径与目录结构一致。
+ * @param scope 'all' 表示根目录，否则为目录 id
+ */
+async function exportDirectoryArchive(scope, kind) {
+  if (dirExportJob.value) return
+  const spec = EXPORT_KINDS[kind]
+  if (!spec) return
+  const current = currentFile.value
+    ? { id: activeId.value, title: draftTitle.value, content: draftContent.value }
+    : null
+  const scopeName = scope === 'all' ? '全部目录' : (folders.value.find((f) => String(f.id) === String(scope))?.name || '目录')
+  // 导出单个目录时，用目录名作为压缩包里的顶层文件夹；导出全部则直接按根目录结构存放
+  const entries = collectExportEntries({ files: files.value, folders: folders.value, scope, current, rootName: scope === 'all' ? '' : scopeName })
+  if (!entries.length) {
+    flashNotice(`「${scopeName}」里没有可导出的文档`, true)
+    return
+  }
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+  const base = `${safeName(scopeName, '目录')}-${stamp}`
+  const makeJob = (state, done, total, title = '') => ({
+    state, done, total, title,
+    percent: total ? Math.min(100, (done / total) * 100) : 100,
+    formatLabel: spec.label,
+  })
+  dirExportJob.value = makeJob('preparing', 0, entries.length)
+  try {
+    const font = kind === 'pdf' ? await loadPdfFont() : null
+    const blob = await buildDirectoryArchive(entries, kind, {
+      font,
+      onProgress: (done, total, title) => { dirExportJob.value = makeJob('running', done, total, title) },
+    })
+    triggerBlobDownload(blob, `${base}.zip`)
+    dirExportJobText.value = `已导出 ${entries.length} 篇文档 → ${base}.zip`
+    dirExportJob.value = makeJob('done', entries.length, entries.length)
+    flashNotice(`已导出「${scopeName}」共 ${entries.length} 篇（${spec.label}）`)
     setTimeout(() => {
-      try { win.print?.() } catch (_) {}
-    }, 220)
-    flashNotice('已打开打印预览，可另存为 PDF')
+      if (dirExportJob.value?.state === 'done') dirExportJob.value = null
+    }, 4000)
+  } catch (err) {
+    dirExportJob.value = null
+    flashNotice('目录导出失败：' + (err?.message || '未知错误'), true)
   }
 }
 
@@ -3574,6 +3727,7 @@ function onGlobalMouseDown(event) {
   if (!target?.closest?.('[data-md-image-menu]')) hideImageMenu()
   if (!target?.closest?.('[data-md-import]')) importMenuOpen.value = false
   if (!target?.closest?.('[data-md-export]')) exportMenuOpen.value = false
+  if (!target?.closest?.('[data-md-dir-export]')) dirExportOpen.value = ''
 }
 
 watch(query, () => {

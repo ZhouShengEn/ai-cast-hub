@@ -115,6 +115,18 @@ function currentOwner() {
   return store ? store.owner : null;
 }
 
+/**
+ * 把回调绑定到「创建它时」的数据归属。
+ * 流 / 定时器等异步资源触发的事件回调不一定延续请求的归属上下文
+ * （例如上传请求的 finish 事件），在回调里读写数据前必须用本函数包裹，
+ * 否则文件会写错目录、记录会落到全局命名空间。
+ */
+function bindOwner(fn) {
+  const store = ownerContext.getStore();
+  if (!store) return fn;
+  return (...args) => ownerContext.run(store, fn, ...args);
+}
+
 /** 在指定归属下执行 fn（fn 内部发起的所有同步/异步读写都归属到该命名空间） */
 function runAsOwner(owner, fn) {
   // owner 为 null 表示回到「无归属」的全局键值（用于启动阶段的遗留数据）
@@ -246,6 +258,7 @@ module.exports = {
   dataStore,
   currentOwner,
   isUserScope,
+  bindOwner,
   runAsOwner,
   encodeOwner,
 };

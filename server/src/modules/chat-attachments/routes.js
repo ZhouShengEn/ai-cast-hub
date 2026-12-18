@@ -9,6 +9,7 @@ const { Router } = require('express');
 const fs = require('fs');
 const path = require('path');
 const { Transform } = require('stream');
+const { bindOwner } = require('../../config/database');
 const store = require('./store');
 
 const router = Router();
@@ -32,7 +33,8 @@ router.post('/upload', (req, res) => {
   }
 
   const { record, filePath } = store.openUploadStream({ name, mimeType });
-  const out = fs.createWriteStream(filePath);
+  // 1MB 缓冲：减少大文件落盘的系统调用次数
+  const out = fs.createWriteStream(filePath, { highWaterMark: 1024 * 1024 });
   let size = 0;
   let done = false;
 
@@ -60,18 +62,20 @@ router.post('/upload', (req, res) => {
     try { req.resume(); } catch (_) {}
   };
 
-  limiter.on('error', (err) => {
+  limiter.on('error', bindOwner((err) => {
     const tooLarge = err?.code === 'TOO_LARGE';
     abort(tooLarge ? 413 : 500, tooLarge ? `文件不能超过 ${store.ATTACHMENT_LIMIT_LABEL}` : '上传失败：' + (err?.message || '未知错误'));
-  });
-  out.on('error', (err) => abort(500, '文件写入失败：' + err.message));
-  req.on('error', () => abort(400, '上传已中断'));
-  req.on('aborted', () => abort(400, '上传已中断'));
-  res.on('close', () => {
+  }));
+  out.on('error', bindOwner((err) => abort(500, '文件写入失败：' + err.message)));
+  req.on('error', bindOwner(() => abort(400, '上传已中断')));
+  req.on('aborted', bindOwner(() => abort(400, '上传已中断')));
+  res.on('close', bindOwner(() => {
     if (!done && !res.writableEnded) abort(400, '上传已中断');
-  });
+  }));
 
-  out.on('finish', () => {
+  // 归属上下文不会自动延续到流事件回调：所有回调都用 bindOwner 包裹，
+  // 否则登录用户的大文件上传会间歇性报「文件写入失败」并把记录写错位置
+  out.on('finish', bindOwner(() => {
     if (done) return;
     done = true;
     const result = store.commitUpload(record);
@@ -80,7 +84,7 @@ router.post('/upload', (req, res) => {
       return fail(res, 400, result.error);
     }
     ok(res, { attachment: result.attachment }, '附件已上传');
-  });
+  }));
 
   req.pipe(limiter).pipe(out);
 });

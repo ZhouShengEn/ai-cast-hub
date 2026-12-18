@@ -38,19 +38,19 @@ export default {
    * @returns {Promise<{file: object}>}
    */
   uploadFileStream(file, { conversationId, onProgress } = {}) {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest()
-      const params = new URLSearchParams({
+    const xhr = new XMLHttpRequest()
+    const params = new URLSearchParams({
         name: file?.name || '未命名文件',
         mimeType: file?.type || 'application/octet-stream',
       })
-      if (conversationId != null && conversationId !== '') params.set('conversationId', String(conversationId))
-      xhr.open('POST', `/api/v1/message-archive/files/upload?${params.toString()}`)
-      // 固定为二进制流，避免被全局 JSON 解析中间件当作 JSON 处理
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-      // 已登录时附带登录凭证：消息留存的数据归属到当前用户
-      const headers = authHeaders()
-      for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v)
+    if (conversationId != null && conversationId !== '') params.set('conversationId', String(conversationId))
+    xhr.open('POST', `/api/v1/message-archive/files/upload?${params.toString()}`)
+    // 固定为二进制流，避免被全局 JSON 解析中间件当作 JSON 处理
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    // 已登录时附带登录凭证：消息留存的数据归属到当前用户
+    const headers = authHeaders()
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v)
+    const request = new Promise((resolve, reject) => {
       xhr.upload.onprogress = (event) => {
         if (!event.lengthComputable) return
         const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)))
@@ -70,6 +70,9 @@ export default {
       xhr.onabort = () => reject(new Error('上传已取消'))
       xhr.send(file)
     })
+    // 暴露底层请求：离开页面或移除消息时可中止上传
+    request.xhr = xhr
+    return request
   },
 
   /** 带认证头下载，返回 Blob（<a download> 无法携带自定义头） */

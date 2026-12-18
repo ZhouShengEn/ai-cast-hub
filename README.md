@@ -165,7 +165,7 @@ graph TB
 | `/chat` | `ChatView` | AI 对话：会话列表、流式气泡、模型选择、对话参数（temperature / maxTokens）、图片与文件附件（单文件上限 50MB）、多 API Key 管理、Token 用量与费用估算 |
 | `/message` | `MessageView` | P2P 文本与文件收发：连接状态条、统一连接入口、进度与分片数、下载/移除、已读回执 |
 | `/message-archive` | `MessageArchiveView` | 消息留存：会话 + 文字 + 文件保存在服务端，刷新不丢失；支持粘贴、上传实时进度、图片预览编辑、分栏拖拽调整 |
-| `/markdown-tool` | `MarkdownTool` | Markdown On：飞书式文档编辑器，文件树 / 目录管理，正文持久化在服务端，Word (.docx) 导入 / 导出 |
+| `/markdown-tool` | `MarkdownTool` | Markdown On：飞书式文档编辑器，文件树 / 目录管理，正文持久化在服务端，Word (.docx) 导入 / 导出，单篇或整个目录导出 PDF / Markdown / Word |
 | `/http-tool` | `HttpToolView` | HTTP 接口调试：目录树管理、cURL 导入、OpenAPI 导入 / 导出、请求记录、拖拽排序（数据存服务端，全局共享） |
 | `/tools/json` | `JsonTool` | JSON 美化 / 树形折叠 / 转义 / 对比 |
 | `/tools/timestamp` | `TimestampTool` | 时间戳 ↔ 当地时间互转、批量转换 |
@@ -202,7 +202,7 @@ graph TB
 | `useMonitorWs` | 服务监控独立 WebSocket（`/ws/monitor`）客户端：实时状态与日志推送 |
 | `useSSE`、`useFileTransfer` | 历史遗留，**无调用方** |
 
-**纯函数工具 `utils/`**（均有 vitest 单测）：`jsonTool`、`timestamp`、`textTool`、`markdownTool`（安全渲染 + 模糊检索）、`docx`（零依赖 Word 导入 / 导出）、`curlTool`（cURL 解析）、`openapiTool`（OpenAPI 导入 / 导出）、`chatAttachments`、`fileType`、`clipboard`、`md5`、`monitorFormat`
+**纯函数工具 `utils/`**（均有 vitest 单测）：`jsonTool`、`timestamp`、`textTool`、`markdownTool`（安全渲染 + 模糊检索）、`docx`（零依赖 Word 导入 / 导出）、`pdfExport`（Markdown → PDF 排版）、`exportDirectory`（目录打包导出）、`curlTool`（cURL 解析）、`openapiTool`（OpenAPI 导入 / 导出）、`chatAttachments`、`fileType`、`clipboard`、`md5`、`monitorFormat`
 
 **Pinia Stores**
 
@@ -550,6 +550,8 @@ sequenceDiagram
 - 文件列表与正文持久化在服务端（`server/data/` 下 JSON），多端共享。
 - 渲染前先做 HTML 转义，粘贴任意文本都不会执行脚本。
 - 支持导入 / 导出 Word (`.docx`)：导出生成最小 OOXML 包，导入解析标题、段落、列表、强调、行内代码与表格并转回 Markdown（`pc-web/src/utils/docx.js`，零依赖）。
+- **PDF 导出**：纯前端生成真正的 PDF（文字可选中、可复制），中文使用随站点发布的思源黑体子集并只嵌入用到的字形，标题自动生成书签，支持粗体 / 斜体 / 删除线 / 链接 / 代码块 / 表格 / 任务列表 / 引用 / 图片 / 画板（`pc-web/src/utils/pdfExport.js`，基于 pdfkit，按需加载）。
+- **目录导出**：文件树头部的「导出」或悬停目录行 / 根目录行点 `⤓`，可把整个目录（含全部子目录）按文件夹结构打成一个压缩包，每篇文档一个文件，格式可选 PDF / Markdown / Word；正在编辑未保存的文档以当前内容为准（`pc-web/src/utils/exportDirectory.js`）。
 - **画板**：在正文中右键选择「画板」可插入脑图 / 流程图（`pc-web/src/utils/board.js` + `components/common/BoardEditor.vue`）。支持增删子节点 / 同级节点、修改文字、切换脑图与流程图、流程图节点形状（开始 / 步骤 / 判断）、拖动节点调整层级、导出 PNG。画板数据以 ```` ```aicast-board ```` 代码块的 JSON 形式随文档保存，点击文档中的画板可再次编辑。
 
 ---

@@ -212,73 +212,80 @@
           </div>
         </div>
 
-        <div ref="listEl" class="flex-1 min-h-0 overflow-y-auto px-3 md:p-4 py-3 space-y-3" data-archive-message-list>
-          <div v-if="!messages.length && !uploadGroups.length" class="h-full flex flex-col items-center justify-center text-gray-400 gap-1">
-            <span class="text-3xl">💬</span>
-            <p class="text-sm">暂无消息，输入内容或上传文件开始</p>
+        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" data-archive-message-list>
+          <div v-if="!messages.length && !outgoing.length" class="archive-empty">
+            <span class="archive-empty-icon">
+              <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M40 22.5c0 8-7.2 14.5-16 14.5-1.9 0-3.8-.3-5.5-.8L11 39l1.9-5.4A13.6 13.6 0 0 1 8 22.5C8 14.4 15.2 8 24 8s16 6.4 16 14.5z" />
+                <path d="M17 20.5h14M17 26h8" />
+              </svg>
+            </span>
+            <p class="text-sm text-gray-500">这里还很安静</p>
+            <p class="text-xs text-gray-400">输入文字、粘贴图片或选择文件，按 Enter 发送</p>
           </div>
 
-          <!-- 消息气泡 -->
-          <div
-            v-for="msg in messages"
-            :key="msg.id"
-            class="flex justify-end"
-            :class="isMobile ? 'select-none' : ''"
-            :data-message-id="msg.id"
-            @contextmenu.prevent="openMenu($event, msg)"
-            @touchstart.passive="onTouchStart(msg, $event)"
-            @touchend.passive="onTouchEnd"
-            @touchmove.passive="onTouchEnd"
-          >
+          <template v-for="(msg, idx) in messages" :key="msg.id">
+            <!-- 日期分隔线 -->
+            <div v-if="showDayDivider(idx)" class="archive-day" data-archive-day-divider><span>{{ dayLabel(msg.createdAt) }}</span></div>
+
+            <!-- 一条消息：气泡 + 下方时间/操作 -->
             <div
-              class="max-w-[88%] md:max-w-[80%] min-w-0 transition-shadow duration-300"
-              :class="String(highlightId) === String(msg.id) ? 'message-highlight' : ''"
+              class="archive-row"
+              :class="{
+                'is-highlight': String(highlightId) === String(msg.id),
+                'is-entering': String(enteringId) === String(msg.id),
+              }"
+              :data-message-id="msg.id"
+              @contextmenu.prevent="openMenu($event, msg)"
+              @touchstart.passive="onTouchStart(msg, $event)"
+              @touchend.passive="onTouchEnd"
+              @touchmove.passive="onTouchEnd"
             >
-              <div class="px-3 py-2 rounded-2xl rounded-br-md bg-primary-600 text-white text-sm break-words">
+              <div class="archive-bubble" :class="bubbleClass(msg)">
                 <!-- 引用的消息 -->
                 <button
                   v-if="msg.quote"
                   type="button"
-                  class="mb-1.5 w-full text-left px-2 py-1.5 rounded-lg bg-white/15 border-l-2 border-white/70 text-[12px] text-white/85 hover:bg-white/25 transition-colors"
+                  class="archive-quote"
                   title="查看引用的原消息"
                   :data-quote-of="msg.quote.messageId"
                   @click.stop="jumpToMessage(msg.quote.messageId)"
                 >
-                  <span class="text-white/60">{{ quoteTitle(msg.quote) }}</span>
-                  <span class="line-clamp-2">{{ quoteBody(msg.quote) }}</span>
+                  <span class="archive-quote-title">{{ quoteTitle(msg.quote) || '引用' }}</span>
+                  <span class="archive-quote-body">{{ quoteBody(msg.quote) }}</span>
+                  <svg class="archive-quote-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
                 </button>
 
                 <!-- 编辑文字 -->
-                <template v-if="editingId === msg.id">
+                <div v-if="editingId === msg.id" class="archive-editing">
                   <textarea
                     v-model="editDraft"
-                    class="w-full md:w-72 max-w-full h-20 p-2 rounded-lg text-gray-900 text-sm outline-none"
+                    class="w-full md:w-72 max-w-full h-20 p-2.5 rounded-xl text-gray-900 text-sm outline-none focus:ring-2 focus:ring-primary-300 bg-white/95"
                     data-edit-input
                     @keydown.ctrl.enter.prevent="submitEdit"
                     @keydown.meta.enter.prevent="submitEdit"
                     @keydown.enter.exact.prevent="submitEdit"
                     @keydown.esc.prevent="editingId = null"
                   ></textarea>
-                  <div class="flex justify-end gap-2 mt-1">
-                    <button type="button" class="text-xs px-2 py-1 rounded bg-white/20 hover:bg-white/30" @click="editingId = null">取消</button>
-                    <button type="button" class="text-xs px-2 py-1 rounded bg-white text-primary-700" data-confirm-edit @click="submitEdit">保存</button>
+                  <div class="flex justify-end gap-2 mt-1.5">
+                    <button type="button" class="archive-edit-btn" @click="editingId = null">取消</button>
+                    <button type="button" class="archive-edit-btn is-primary" data-confirm-edit @click="submitEdit">保存</button>
                   </div>
-                </template>
+                </div>
 
                 <template v-else>
-                  <!-- 多张图片：网格展示在同一条消息内 -->
+                  <!-- 图片：单张大图 / 多张宫格 -->
                   <div
                     v-if="imageFiles(msg).length"
-                    class="gap-1.5"
-                    :class="imageFiles(msg).length === 1 ? '' : 'grid grid-cols-3'"
+                    class="archive-images"
+                    :class="'is-' + Math.min(imageFiles(msg).length, 4)"
                     data-archive-image-message
                   >
                     <button
                       v-for="f in imageFiles(msg)"
                       :key="f.id"
                       type="button"
-                      class="relative overflow-hidden rounded-xl bg-black/10 disabled:cursor-default"
-                      :class="imageFiles(msg).length === 1 ? 'block' : 'aspect-square'"
+                      class="archive-image"
                       :disabled="f.cleared"
                       :title="f.cleared ? '文件已清除' : f.fileName"
                       @click.stop="f.cleared ? null : openImagePreview(msg, f)"
@@ -287,108 +294,151 @@
                         v-if="!f.cleared && previewUrls[f.id]"
                         :src="previewUrls[f.id]"
                         :alt="f.fileName"
-                        class="block max-h-64 max-w-full rounded-xl cursor-zoom-in object-cover"
-                        :class="imageFiles(msg).length === 1 ? '' : 'w-full h-full'"
+                        class="block w-full h-full object-cover"
                         data-archive-image-preview
                       />
-                      <span
-                        v-else-if="!f.cleared"
-                        class="flex items-center justify-center text-[11px] text-white/75 h-20 w-full"
-                        data-archive-image-loading
-                      >图片加载中…</span>
-                      <span v-else class="flex items-center justify-center text-[11px] text-white/75 h-16 w-full">已清除</span>
+                      <span v-else-if="!f.cleared" class="archive-image-skeleton" data-archive-image-loading></span>
+                      <span v-else class="archive-image-cleared">已清除</span>
                     </button>
                   </div>
 
                   <!-- 视频：点击后在消息内播放 -->
-                  <div v-for="f in videoFiles(msg)" :key="'v' + f.id" class="mt-1.5 first:mt-0" :data-video-file="f.id">
+                  <div v-for="f in videoFiles(msg)" :key="'v' + f.id" class="archive-video" :data-video-file="f.id">
                     <video
                       v-if="!f.cleared && videoUrls[f.id]"
                       :src="videoUrls[f.id]"
                       controls
                       playsinline
                       preload="metadata"
-                      class="block max-h-72 max-w-full rounded-xl bg-black"
+                      class="block max-h-72 w-full rounded-2xl bg-black"
                     ></video>
                     <button
                       v-else
                       type="button"
-                      class="w-full flex items-center gap-3 p-2 rounded-xl bg-white/15 hover:bg-white/25 transition-colors text-left disabled:cursor-default disabled:opacity-60"
+                      class="archive-file is-video"
                       :disabled="f.cleared"
                       @click.stop="playVideo(f)"
                     >
-                      <span class="w-12 h-12 rounded-xl bg-black/25 flex items-center justify-center shrink-0">
-                        <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l9.6-6.2c.6-.4.6-1.4 0-1.8L10.1 4.9c-.7-.4-1.6.1-1.6.9z" /></svg>
+                      <span class="archive-play">
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l9.6-6.2c.6-.4.6-1.4 0-1.8L10.1 4.9c-.7-.4-1.6.1-1.6.9z" /></svg>
                       </span>
-                      <span class="min-w-0">
-                        <span class="block text-xs truncate">{{ f.fileName }}</span>
-                        <span class="block text-[10px] text-white/70">{{ f.cleared ? '文件已清除' : `${formatSize(f.size)} · 点击播放` }}</span>
+                      <span class="archive-file-main">
+                        <span class="archive-file-name">{{ f.fileName }}</span>
+                        <span class="archive-file-meta">{{ f.cleared ? '文件已清除' : formatSize(f.size) + ' · 点击播放' }}</span>
                       </span>
                     </button>
                   </div>
 
-                  <!-- 其它文件：txt / pdf / 音频等点击直接预览，其余点击下载 -->
-                  <button
+                  <!-- 其它文件：白色卡片，txt / pdf / 音频在线预览，其余下载 -->
+                  <div
                     v-for="f in otherFiles(msg)"
                     :key="'o' + f.id"
-                    type="button"
-                    class="mt-1.5 first:mt-0 w-full flex items-center gap-2 text-left disabled:cursor-default disabled:opacity-60"
-                    :disabled="f.cleared"
+                    class="archive-file"
+                    :class="{ 'is-disabled': f.cleared }"
                     :data-file-bubble="f.id"
                     :title="f.cleared ? '文件已清除' : fileActionLabel(f)"
+                    role="button"
+                    tabindex="0"
                     @click.stop="f.cleared ? null : openFile(f)"
+                    @keydown.enter.stop.prevent="f.cleared ? null : openFile(f)"
                   >
                     <FileTypeIcon :name="f.fileName" :mime-type="f.mimeType" size="sm" />
-                    <span class="truncate flex-1">{{ f.fileName }}</span>
-                    <span class="text-[10px] text-white/70 shrink-0">{{ formatSize(f.size) }}</span>
-                    <span v-if="!f.cleared" class="text-[10px] px-1.5 py-0.5 rounded bg-white/20 shrink-0">{{ fileActionLabel(f) }}</span>
-                    <span
+                    <span class="archive-file-main">
+                      <span class="archive-file-name">{{ f.fileName }}</span>
+                      <span class="archive-file-meta">{{ formatSize(f.size) }}</span>
+                    </span>
+                    <button
                       v-if="!f.cleared"
-                      class="text-[10px] px-1.5 py-0.5 rounded bg-white/20 hover:bg-white/30 shrink-0"
-                      role="button"
-                      :data-download-file="f.id"
+                      type="button"
+                      class="archive-chip"
                       title="下载"
+                      :data-download-file="f.id"
                       @click.stop="download(f.id)"
-                    >下载</span>
-                  </button>
+                    >下载</button>
+                    <span v-if="!f.cleared" class="archive-chip is-ghost">{{ fileActionLabel(f) }}</span>
+                  </div>
 
                   <!-- 文字内容 -->
-                  <div v-if="hasText(msg)" class="whitespace-pre-wrap" :class="msgFiles(msg).length ? 'mt-1.5' : ''" data-message-text>{{ msg.content }}</div>
+                  <div v-if="hasText(msg)" class="archive-text" data-message-text>{{ msg.content }}</div>
                 </template>
               </div>
-              <p v-if="msgFiles(msg).length && msg.fileCleared" class="text-[10px] text-gray-400 mt-0.5 text-right" data-msg-file-cleared>文件已清除</p>
-              <p class="text-[10px] text-gray-400 mt-1 text-right">
-                <span v-if="msg.editedAt" class="mr-1.5 text-amber-600" data-msg-edited>【已编辑】{{ formatTime(msg.editedAt) }}</span>
-                <span>{{ formatTime(msg.createdAt) }}</span>
-              </p>
-            </div>
-          </div>
 
-          <!-- 正在上传：同一次发送的文件放在同一个气泡内，逐个显示进度 -->
+              <!-- 时间 / 已编辑 / 更多操作：悬停或与上一条间隔较大时显示 -->
+              <div class="archive-meta" :class="{ 'is-visible': showTime(idx) }">
+                <button type="button" class="archive-more" title="复制 / 引用 / 编辑" aria-label="消息操作" @click.stop="openMenuAt($event, msg)">
+                  <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="15.5" cy="10" r="1.6" /></svg>
+                </button>
+                <span v-if="msg.editedAt" class="archive-edited" data-msg-edited :title="'编辑于 ' + clockLabel(msg.editedAt)">已编辑</span>
+                <span>{{ clockLabel(msg.createdAt) }}</span>
+              </div>
+            </div>
+          </template>
+
+          <!-- 发送中的消息：先以本地内容上屏，文件并发上传并显示实时进度，完成后无缝替换为已保存的消息 -->
           <div
-            v-for="group in uploadGroups"
+            v-for="group in outgoing"
             :key="group.id"
-            class="flex justify-end"
+            class="archive-row is-outgoing"
+            :class="{ 'is-failed': group.state === 'failed' }"
             data-upload-message
+            :data-upload-state="group.state"
             :data-upload-percent="groupPercent(group)"
           >
-            <div class="max-w-[88%] md:max-w-[80%] min-w-[200px] md:min-w-[230px]">
-              <div class="px-3 py-2 rounded-2xl rounded-br-md bg-primary-600/80 text-white text-sm">
-                <div v-for="task in group.tasks" :key="task.tempId" class="py-1.5 border-b border-white/10 last:border-0" :data-upload-task-percent="task.percent">
-                  <img v-if="task.previewUrl" :src="task.previewUrl" :alt="task.name" class="max-h-32 max-w-full rounded-lg opacity-90 mb-1.5" />
-                  <div class="flex items-center gap-2">
-                    <FileTypeIcon :name="task.name" :mime-type="task.mimeType" size="sm" />
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-xs" :title="task.name">{{ task.name }}</div>
-                      <div class="text-[10px] text-white/70">{{ formatSize(task.loaded) }} / {{ formatSize(task.total) }}</div>
-                    </div>
-                    <span class="text-[11px] font-semibold shrink-0 tabular-nums">{{ task.percent }}%</span>
-                  </div>
-                  <div class="mt-1.5 h-1.5 w-full rounded-full bg-white/25 overflow-hidden" role="progressbar" :aria-valuenow="task.percent" aria-valuemin="0" aria-valuemax="100">
-                    <div class="h-full rounded-full bg-white transition-[width] duration-150" :style="{ width: task.percent + '%' }"></div>
-                  </div>
+            <div class="archive-bubble" :class="{ 'is-media': !group.content && !group.quote, 'is-sending': group.state !== 'failed' }">
+              <button
+                v-if="group.quote && quoteTargetInfo(group)"
+                type="button"
+                class="archive-quote"
+                @click.stop="jumpToMessage(group.quote.messageId)"
+              >
+                <span class="archive-quote-title">{{ quoteTitle(quoteTargetInfo(group)) || '引用' }}</span>
+                <span class="archive-quote-body">{{ quoteBody(quoteTargetInfo(group)) }}</span>
+              </button>
+
+              <div v-if="imageItems(group).length" class="archive-images" :class="'is-' + Math.min(imageItems(group).length, 4)">
+                <div v-for="item in imageItems(group)" :key="item.id" class="archive-image" :data-upload-task-percent="Math.round(item.shown)">
+                  <img v-if="item.previewUrl" :src="item.previewUrl" alt="" class="block w-full h-full object-cover" />
+                  <span class="archive-overlay" :class="{ 'is-error': item.state === 'error' }">
+                    <svg v-if="item.state !== 'error'" class="archive-ring" viewBox="0 0 44 44" aria-hidden="true">
+                      <circle class="ring-track" cx="22" cy="22" r="18" />
+                      <circle class="ring-value" cx="22" cy="22" r="18" :style="{ strokeDashoffset: 113.1 * (1 - item.shown / 100) }" />
+                    </svg>
+                    <b>{{ item.state === 'error' ? '!' : Math.min(99, Math.round(item.shown)) + '%' }}</b>
+                  </span>
                 </div>
-                <div class="mt-1 text-[10px] text-white/75">正在上传…</div>
+              </div>
+
+              <div
+                v-for="item in fileItems(group)"
+                :key="item.id"
+                class="archive-file"
+                :class="{ 'is-error': item.state === 'error' }"
+                :data-upload-task-percent="Math.round(item.shown)"
+              >
+                <FileTypeIcon :name="item.file.name" :mime-type="item.file.type" size="sm" />
+                <span class="archive-file-main">
+                  <span class="archive-file-name">{{ item.file.name }}</span>
+                  <span class="archive-file-meta">{{ uploadItemLabel(item) }}</span>
+                  <span v-if="item.state !== 'done'" class="archive-progress" role="progressbar" :aria-valuenow="Math.round(item.shown)" aria-valuemin="0" aria-valuemax="100">
+                    <i :style="{ width: item.shown + '%' }"></i>
+                  </span>
+                </span>
+                <b class="archive-percent" :class="{ 'is-done': item.state === 'done' }">{{ item.state === 'done' ? '✓' : item.state === 'error' ? '!' : Math.min(99, Math.round(item.shown)) + '%' }}</b>
+              </div>
+
+              <div v-if="group.content" class="archive-text" data-message-text>{{ group.content }}</div>
+
+              <div class="archive-state">
+                <template v-if="group.state === 'failed'">
+                  <span class="archive-state-icon is-error" aria-hidden="true">!</span>
+                  <span class="archive-state-text">{{ group.error || '发送失败' }}</span>
+                  <button type="button" class="archive-state-btn" data-upload-retry @click.stop="retryGroup(group)">重试</button>
+                  <button type="button" class="archive-state-btn is-ghost" data-upload-discard @click.stop="discardGroup(group)">移除</button>
+                </template>
+                <template v-else>
+                  <span class="archive-spinner" aria-hidden="true"></span>
+                  <span class="archive-state-text">{{ group.state === 'uploading' ? groupSummary(group) : '发送中' }}</span>
+                </template>
               </div>
             </div>
           </div>
@@ -433,11 +483,10 @@
             </div>
           </div>
 
-          <div class="flex items-end gap-2">
+          <div class="archive-composer">
             <textarea
               v-model="draft"
               rows="2"
-              class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-surface-200 text-sm outline-none focus:border-primary-500 resize-none max-h-40"
               :placeholder="isMobile ? '输入消息，可粘贴图片/文件' : '输入消息，Enter 发送，Shift + Enter 换行，可粘贴图片/文件'"
               data-archive-input
               @input="autoGrow"
@@ -448,12 +497,10 @@
             <button
               type="button"
               class="shrink-0 h-10 px-4 rounded-xl bg-primary-600 text-white text-sm font-medium shadow-sm hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              :disabled="sending || (!draft.trim() && !pendingFiles.length)"
+              :disabled="!canSend"
               data-archive-send
               @click="sendAll"
-            >
-              {{ sending ? '发送中…' : '发送' }}
-            </button>
+            >发送</button>
           </div>
           <p v-if="status.text" class="mt-1 text-[11px]" :class="status.error ? 'text-red-500' : 'text-emerald-600'">{{ status.text }}</p>
         </div>
@@ -671,11 +718,8 @@ const clearing = ref(false)
 const convCollapsed = ref(false)
 const filesCollapsed = ref(false)
 const draft = ref('')
-const sending = ref(false)
 /** 输入框中待发送的文件（含图片预览） */
 const pendingFiles = ref([])
-/** 正在上传的文件任务：同一次发送的文件归为一组 */
-const uploadTasks = ref([])
 /** 图片 / 视频的消息内预览 URL 缓存（fileId -> blob URL） */
 const previewUrls = reactive({})
 const previewLoading = reactive({})
@@ -760,23 +804,27 @@ function msgFileSize(msg) {
 function msgFileMime(msg) {
   return msg?.files?.[0]?.mimeType || msg?.fileMimeType || fileById(msg?.fileId)?.mimeType || ''
 }
-/** 当前会话正在上传的任务，按发送批次分组 */
-const uploadGroups = computed(() => {
-  const groups = []
-  const map = new Map()
-  for (const t of uploadTasks.value) {
-    if (String(t.convId) !== String(activeId.value)) continue
-    let g = map.get(t.groupId)
-    if (!g) {
-      g = { id: t.groupId, tasks: [] }
-      map.set(t.groupId, g)
-      groups.push(g)
-    }
-    g.tasks.push(t)
-  }
-  return groups
-})
-const groupPercent = (group) => Math.min(...group.tasks.map((t) => t.percent))
+/** 发送中的消息：先以本地内容上屏，文件并发上传并显示实时进度，完成后替换为已保存的消息 */
+const outgoing = ref([])
+const groupPercent = (group) => (group.items.length ? Math.round(group.items.reduce((sum, t) => sum + t.shown, 0) / group.items.length) : 100)
+const imageItems = (group) => group.items.filter((t) => isImageFile(t.file.name, t.file.type))
+const fileItems = (group) => group.items.filter((t) => !isImageFile(t.file.name, t.file.type))
+function uploadItemLabel(item) {
+  if (item.state === 'queued') return `${formatSize(item.total)} · 等待上传`
+  if (item.state === 'error') return item.error || '上传失败'
+  if (item.state === 'done') return `${formatSize(item.total)} · 已上传`
+  const parts = [`${formatSize(item.loaded)} / ${formatSize(item.total)}`]
+  if (item.speed > 0) parts.push(`${formatSize(item.speed)}/s`)
+  if (item.eta > 0 && item.eta < 600) parts.push(`剩余 ${Math.max(1, Math.round(item.eta))} 秒`)
+  return parts.join(' · ')
+}
+function groupSummary(group) {
+  const total = group.items.length
+  const done = group.items.filter((t) => t.state === 'done').length
+  return total > 1 ? `上传中 ${done}/${total}` : '上传中'
+}
+/** 发送中消息上展示的引用（发送时已快照，不随输入区变化） */
+const quoteTargetInfo = (group) => group.quoteInfo || null
 
 function quoteTitle(quote) {
   if (!quote) return ''
@@ -957,11 +1005,6 @@ async function loadFiles() {
   }
 }
 
-function scrollToBottom() {
-  nextTick(() => {
-    if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
-  })
-}
 
 async function openConversation(id) {
   activeId.value = id
@@ -1103,8 +1146,9 @@ function runSearch() {
   }, 250)
 }
 
-/* ---------------- 发送 ---------------- */
+/* ---------------- 发送（先上屏，再上传 / 落库） ---------------- */
 
+/** 粘贴的图片 / 文件没有名字时，用时间戳生成文件名 */
 function formatTimestampForName() {
   const d = new Date()
   const pad = (n) => String(n).padStart(2, '0')
@@ -1227,113 +1271,276 @@ function autoGrow(event) {
   el.style.height = 'auto'
   el.style.height = `${Math.min(el.scrollHeight, 160)}px`
 }
-
-/**
- * 上传单个文件（仅上传，不创建消息）；任务期间在消息列表实时展示进度
- * @returns {Promise<{ok:boolean, fileId?:string, previewUrl?:string}>}
- */
-async function uploadFileRecord(file, convId, existingPreviewUrl, groupId) {
-  const isImg = isImageFile(file.name, file.type)
-  let previewUrl = existingPreviewUrl
-  if (isImg && !previewUrl) previewUrl = URL.createObjectURL(file)
-  const task = reactive({
-    convId,
-    groupId,
-    tempId: `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    name: file.name,
-    size: file.size,
-    loaded: 0,
-    total: file.size,
-    percent: 0,
-    mimeType: file.type || '',
-    previewUrl,
+function resetComposerHeight() {
+  nextTick(() => {
+    const el = document.querySelector('[data-archive-input]')
+    if (el) el.style.height = 'auto'
   })
-  uploadTasks.value.push(task)
-  try {
-    const uploaded = await archiveApi.uploadFileStream(file, {
+}
+
+/** 是否可以发送：输入框有文字或有待发送文件 */
+const canSend = computed(() => !!activeId.value && (!!draft.value.trim() || pendingFiles.value.length > 0))
+
+/** 列表是否停在底部附近（用户往上翻看历史时不强制拉到底） */
+function isNearBottom() {
+  const el = listEl.value
+  return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 90
+}
+function scrollToBottom(smooth = false) {
+  nextTick(() => {
+    const el = listEl.value
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  })
+}
+
+/* 进度动画：显示值 shown 平滑追赶真实进度 percent；
+   文件传完后显示值停在 99%，等动画走满再把消息落库，避免进度条瞬间跳到 100% 又卡住 */
+const MAX_CONCURRENT_UPLOADS = 3
+let progressRaf = 0
+function scheduleProgress() {
+  if (!progressRaf) progressRaf = requestAnimationFrame(tickProgress)
+}
+function tickProgress() {
+  progressRaf = 0
+  let animating = false
+  let waiting = false
+  for (const group of outgoing.value) {
+    if (group.state !== 'uploading') continue
+    for (const item of group.items) {
+      const target = item.state === 'done' ? 100 : item.state === 'error' ? item.shown : Math.min(item.percent, 99)
+      if (item.shown === target) continue
+      const next = item.shown + (target - item.shown) * 0.2
+      item.shown = Math.abs(target - next) < 0.3 ? target : next
+      if (item.shown !== target) animating = true
+    }
+    if (group.items.length && group.items.every((t) => t.state === 'done' || t.state === 'error')) {
+      if (group.items.every((t) => t.shown >= 99.5)) {
+        group.ready = true
+        group.resolveReady?.()
+      } else {
+        waiting = true
+      }
+    } else {
+      waiting = true
+    }
+  }
+  if (animating || waiting) progressRaf = requestAnimationFrame(tickProgress)
+}
+
+/** 上传单个文件，实时更新进度 / 速度 / 剩余时间 */
+function uploadItem(item, convId) {
+  return new Promise((resolve) => {
+    const request = archiveApi.uploadFileStream(item.file, {
       conversationId: convId,
       onProgress: (percent, loaded, total) => {
-        task.percent = percent
-        task.loaded = loaded
-        task.total = total || file.size
+        if (item.aborted) return
+        const now = performance.now()
+        const dt = (now - item.lastT) / 1000
+        if (!item.lastT) {
+          item.lastT = now
+          item.lastLoaded = loaded
+        } else if (dt > 0.08) {
+          const instant = (loaded - item.lastLoaded) / dt
+          item.speed = item.speed ? item.speed * 0.65 + instant * 0.35 : instant
+          item.eta = item.speed > 0 ? ((total || item.file.size) - loaded) / item.speed : 0
+          item.lastT = now
+          item.lastLoaded = loaded
+        }
+        item.percent = percent
+        item.loaded = loaded
+        item.total = total || item.file.size
+        scheduleProgress()
       },
     })
-    task.percent = 100
-    return { ok: true, fileId: uploaded.file.id, previewUrl }
+    item.xhr = request.xhr
+    request
+      .then((uploaded) => {
+        item.fileId = uploaded.file.id
+        item.state = 'done'
+        item.percent = 100
+        item.speed = 0
+        item.eta = 0
+        scheduleProgress()
+        resolve(true)
+      })
+      .catch((err) => {
+        if (item.aborted) return resolve(false)
+        item.state = 'error'
+        item.error = '上传失败：' + err.message
+        scheduleProgress()
+        resolve(false)
+      })
+  })
+}
+
+/** 并发上传分组内尚未完成的文件（最多 3 个同时进行） */
+async function uploadGroupFiles(group, convId) {
+  const queue = group.items.filter((t) => t.state !== 'done')
+  const workers = Array.from({ length: Math.min(MAX_CONCURRENT_UPLOADS, queue.length) }, async () => {
+    while (queue.length) {
+      const item = queue.shift()
+      item.state = 'uploading'
+      await uploadItem(item, convId)
+    }
+  })
+  await Promise.all(workers)
+}
+
+function waitGroupReady(group) {
+  if (group.ready) return Promise.resolve()
+  return new Promise((resolve) => {
+    group.resolveReady = resolve
+    scheduleProgress()
+  })
+}
+
+/** 发送一条：上传 → 等进度动画走满 → 创建消息 → 替换为服务端返回的消息 */
+async function runGroup(group) {
+  const convId = group.convId
+  group.state = 'uploading'
+  group.error = ''
+  if (group.items.some((t) => t.state !== 'done')) {
+    scheduleProgress()
+    await uploadGroupFiles(group, convId)
+  }
+  if (group.discarded) return
+  if (group.items.some((t) => t.state === 'error')) {
+    group.state = 'failed'
+    group.error = '部分文件上传失败，已发送的文字会一并重试'
+    return
+  }
+  if (group.items.length) await waitGroupReady(group)
+  if (group.discarded) return
+  group.state = 'sending'
+  try {
+    const data = await archiveApi.sendMessage({
+      conversationId: convId,
+      content: group.content,
+      type: group.items.length ? undefined : 'text',
+      fileIds: group.items.length ? group.items.map((t) => t.fileId) : undefined,
+      quote: group.quote,
+    })
+    commitGroup(group, data.message)
   } catch (err) {
-    flash('上传失败：' + err.message, true)
-    return { ok: false }
-  } finally {
-    const idx = uploadTasks.value.findIndex((t) => t.tempId === task.tempId)
-    if (idx !== -1) uploadTasks.value.splice(idx, 1)
+    group.state = 'failed'
+    group.error = '发送失败：' + err.message
   }
 }
 
-/** 发送：输入框文字 + 待发送文件（多个文件合并为一条消息）+ 引用 */
-async function sendAll() {
-  const convId = activeId.value
-  if (!convId || sending.value) return
-  const content = draft.value.trim()
-  const picked = [...pendingFiles.value]
-  const quote = quoteTarget.value ? { messageId: quoteTarget.value.messageId } : null
-  if (!content && !picked.length) return
-  sending.value = true
-  try {
-    const groupId = `g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-    const fileIds = []
-    const handedPreviews = {}
-    let failedFrom = picked.length
-    for (let i = 0; i < picked.length; i += 1) {
-      const pf = picked[i]
-      const res = await uploadFileRecord(pf.file, convId, pf.previewUrl || '', groupId)
-      if (!res.ok) {
-        failedFrom = i
-        break
-      }
-      fileIds.push(res.fileId)
-      handedPreviews[res.fileId] = res.previewUrl || ''
-      const idx = pendingFiles.value.findIndex((x) => x.id === pf.id)
-      if (idx !== -1) pendingFiles.value.splice(idx, 1)
+/** 发送成功：本地图片预览直接移交给消息，避免再从服务器下载一次 */
+function commitGroup(group, message) {
+  for (const item of group.items) {
+    if (item.previewUrl && item.fileId) {
+      if (previewUrls[item.fileId]) revokePreview(item.fileId)
+      previewUrls[item.fileId] = item.previewUrl
+      delete previewFailed[item.fileId]
+      item.previewUrl = ''
     }
-    const failedCount = picked.length - failedFrom
-    if (picked.length && !fileIds.length) {
-      flash('文件上传失败，已保留在输入区，可重试', true)
-      return
-    }
-    try {
-      const data = await archiveApi.sendMessage({
-        conversationId: convId,
-        content,
-        type: fileIds.length ? undefined : 'text',
-        fileIds: fileIds.length ? fileIds : undefined,
-        quote,
-      })
-      // 图片：本地预览 URL 直接移交给新文件的消息预览，避免再下载一次
-      for (const [fileId, url] of Object.entries(handedPreviews)) {
-        if (!url) continue
-        if (previewUrls[fileId]) revokePreview(fileId)
-        previewUrls[fileId] = url
-        delete previewFailed[fileId]
-      }
-      if (String(activeId.value) === String(convId)) {
-        messages.value.push(data.message)
-        scrollToBottom()
-      }
-      draft.value = ''
-      quoteTarget.value = null
-      nextTick(() => {
-        const el = document.querySelector('[data-archive-input]')
-        if (el) el.style.height = 'auto'
-      })
-      await Promise.all([loadConversations(), loadFiles()])
-      if (failedCount > 0) flash(`${fileIds.length} 个文件已发送，${failedCount} 个上传失败已保留在输入区`)
-      else if (fileIds.length > 1) flash(`${fileIds.length} 个文件已合并为一条消息发送`)
-    } catch (err) {
-      flash('发送失败：' + err.message, true)
-    }
-  } finally {
-    sending.value = false
   }
+  removeGroup(group)
+  if (String(activeId.value) === String(group.convId)) {
+    messages.value.push(message)
+    markEntering(message.id)
+    scrollToBottom(true)
+  }
+  // 刷新会话标题与文件列表在后台进行，不阻塞界面
+  loadConversations().catch(() => {})
+  loadFiles().catch(() => {})
+}
+
+function removeGroup(group) {
+  group.discarded = true
+  group.resolveReady?.()
+  const idx = outgoing.value.findIndex((g) => g.id === group.id)
+  if (idx !== -1) outgoing.value.splice(idx, 1)
+  for (const item of group.items) {
+    item.aborted = true
+    try { item.xhr?.abort?.() } catch (_) {}
+    if (item.previewUrl) {
+      try { URL.revokeObjectURL(item.previewUrl) } catch (_) {}
+    }
+  }
+}
+
+function retryGroup(group) {
+  if (group.state !== 'failed') return
+  for (const item of group.items) {
+    if (item.state === 'error') {
+      item.state = 'queued'
+      item.percent = 0
+      item.shown = 0
+      item.loaded = 0
+      item.error = ''
+    }
+  }
+  group.ready = false
+  runGroup(group)
+}
+
+function discardGroup(group) {
+  removeGroup(group)
+  flash('已移除未发送的消息')
+}
+
+/**
+ * 发送：输入框文字 + 待发送文件（多个文件合并为一条消息）+ 引用。
+ * 点击后立即清空输入区并把消息以「发送中」状态上屏，之后的上传不阻塞继续输入和发送下一条。
+ */
+function sendAll() {
+  const convId = activeId.value
+  if (!convId) return
+  const content = draft.value.trim()
+  const picked = pendingFiles.value.splice(0)
+  const quote = quoteTarget.value
+  if (!content && !picked.length) return
+  if (quote) quoteTarget.value = null
+  draft.value = ''
+  resetComposerHeight()
+  const group = reactive({
+    id: `g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    convId,
+    content,
+    quote: quote ? { messageId: quote.messageId } : null,
+    quoteInfo: quote ? { ...quote } : null,
+    state: 'uploading',
+    error: '',
+    ready: picked.length === 0,
+    discarded: false,
+    resolveReady: null,
+    items: picked.map((pf) => ({
+      id: pf.id,
+      file: pf.file,
+      previewUrl: pf.previewUrl,
+      state: 'queued',
+      percent: 0,
+      shown: 0,
+      loaded: 0,
+      total: pf.file.size,
+      speed: 0,
+      eta: 0,
+      lastT: 0,
+      lastLoaded: 0,
+      fileId: null,
+      error: '',
+      aborted: false,
+      xhr: null,
+    })),
+  })
+  outgoing.value.push(group)
+  scrollToBottom(true)
+  runGroup(group)
+}
+
+/** 新消息进入时的轻量上浮动画 */
+const enteringId = ref(null)
+let enteringTimer = null
+function markEntering(id) {
+  enteringId.value = String(id)
+  clearTimeout(enteringTimer)
+  enteringTimer = setTimeout(() => {
+    if (enteringId.value === String(id)) enteringId.value = null
+  }, 600)
 }
 
 async function download(id) {
@@ -1370,6 +1577,12 @@ function openMenu(event, msg) {
   }
 }
 function closeMenu() { menu.value = { open: false, x: 0, y: 0, message: null } }
+/** 点击气泡下方的「···」：在按钮下方弹出菜单 */
+function openMenuAt(event, msg) {
+  const rect = event.currentTarget?.getBoundingClientRect?.()
+  if (!rect) return
+  openMenu({ clientX: rect.left + rect.width / 2, clientY: rect.bottom + 2 }, msg)
+}
 
 /** 手机长按呼出菜单（桌面端用右键） */
 let touchTimer = null
@@ -1507,6 +1720,50 @@ function onGlobalKeydown(event) {
   }
 }
 
+/* ---------------- 气泡样式 / 时间分组 ---------------- */
+
+/** 纯图片（或视频）消息：气泡收紧成相册样式 */
+function bubbleClass(msg) {
+  return {
+    'is-media': !hasText(msg) && !msg.quote && msgFiles(msg).length > 0 && otherFiles(msg).length === 0,
+  }
+}
+function sameDay(a, b) {
+  const x = new Date(a)
+  const y = new Date(b)
+  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
+}
+function showDayDivider(idx) {
+  return idx === 0 || !sameDay(messages.value[idx - 1].createdAt, messages.value[idx].createdAt)
+}
+function dayLabel(iso) {
+  const d = new Date(iso)
+  const now = new Date()
+  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diffDays = Math.round((startOfDay(now) - startOfDay(d)) / 86400000)
+  if (diffDays === 0) return '今天'
+  if (diffDays === 1) return '昨天'
+  const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
+  const md = `${d.getMonth() + 1}月${d.getDate()}日 周${week}`
+  return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}年${md}`
+}
+const TIME_GAP_MS = 5 * 60 * 1000
+/** 与上一条间隔超过 5 分钟、或是最后一条时显示时间；其余时间悬停显示 */
+function showTime(idx) {
+  if (idx === messages.value.length - 1 && !outgoing.value.length) return true
+  if (idx === 0) return true
+  const cur = new Date(messages.value[idx].createdAt).getTime()
+  const prev = new Date(messages.value[idx - 1].createdAt).getTime()
+  return cur - prev > TIME_GAP_MS
+}
+function clockLabel(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function formatTime(iso) {
   if (!iso) return ''
   const d = new Date(iso)
@@ -1542,23 +1799,507 @@ onUnmounted(() => {
       try { URL.revokeObjectURL(pf.previewUrl) } catch (_) {}
     }
   }
-  for (const task of uploadTasks.value) {
-    if (task.previewUrl) {
-      try { URL.revokeObjectURL(task.previewUrl) } catch (_) {}
+  cancelAnimationFrame(progressRaf)
+  for (const group of outgoing.value) {
+    for (const item of group.items) {
+      item.aborted = true
+      try { item.xhr?.abort?.() } catch (_) {}
+      if (item.previewUrl) {
+        try { URL.revokeObjectURL(item.previewUrl) } catch (_) {}
+      }
     }
   }
 })
 </script>
 
 <style scoped>
-/* 点击引用 / 搜索结果后原消息的高亮 */
-.message-highlight > :first-child {
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.9);
+/* ================= 聊天区 ================= */
+.archive-chat {
+  background-color: #f5f7fc;
+  background-image: radial-gradient(circle at 1px 1px, rgba(99, 112, 160, 0.14) 1px, transparent 0);
+  background-size: 20px 20px;
 }
+.archive-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 24px;
+}
+.archive-empty-icon {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 8px;
+  border-radius: 20px;
+  background: #fff;
+  color: #c3cbdd;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px -12px rgba(30, 41, 80, 0.25);
+}
+.archive-empty-icon svg { width: 30px; height: 30px; }
+
+/* 日期分隔 */
+.archive-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 16px 0 12px;
+}
+.archive-day:first-child { margin-top: 0; }
+.archive-day span {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #8a93a8;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 2px rgba(30, 41, 80, 0.06);
+}
+
+/* 一条消息 */
+.archive-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 6px;
+  padding-bottom: 4px;
+}
+.archive-row:has(.archive-meta.is-visible) { padding-bottom: 20px; }
+.archive-row.is-entering { animation: archive-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* 气泡：柔和的蓝紫渐变 + 分层投影 */
+.archive-bubble {
+  position: relative;
+  max-width: min(78%, 660px);
+  min-width: 0;
+  padding: 9px 13px 10px;
+  border-radius: 20px 20px 20px 6px;
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  background: linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%);
+  box-shadow:
+    0 1px 2px rgba(29, 60, 150, 0.16),
+    0 10px 24px -12px rgba(43, 76, 190, 0.6);
+  transition: box-shadow 0.25s ease, transform 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
+}
+.archive-bubble.is-media { padding: 5px; border-radius: 22px 22px 22px 8px; }
+.archive-bubble.is-sending { opacity: 0.92; }
+.archive-text { white-space: pre-wrap; }
+
+/* 时间 / 已编辑 / 更多：默认收起，悬停或与上一条间隔较大时显示 */
+.archive-meta {
+  position: absolute;
+  top: calc(100% - 3px);
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  color: #9aa3b7;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+.archive-meta.is-visible,
+.archive-row:hover .archive-meta,
+.archive-row:focus-within .archive-meta {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.archive-edited { color: #b0b8c9; }
+.archive-more {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #8a93a8;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.archive-more:hover { background: #e6eaf5; color: #3b6cf6; }
+.archive-more svg { width: 16px; height: 16px; }
+
+/* 引用：玻璃拟态引用块 */
+.archive-quote {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 7px 26px 7px 12px;
+  border: 0;
+  border-left: 3px solid rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+  transition: background 0.15s ease;
+}
+.archive-quote:hover { background: rgba(255, 255, 255, 0.27); }
+.archive-quote-title { display: block; font-size: 11px; line-height: 1.4; opacity: 0.75; }
+.archive-quote-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.5;
+  opacity: 0.96;
+}
+.archive-quote-arrow {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  opacity: 0.6;
+}
+
+/* 图片：单张原图，多张宫格 */
+.archive-images { display: grid; gap: 4px; max-width: 100%; }
+.archive-images.is-1 { grid-template-columns: minmax(0, 1fr); width: fit-content; max-width: 320px; }
+.archive-images.is-2,
+.archive-images.is-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 300px; max-width: 100%; }
+.archive-images.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 320px; max-width: 100%; }
+.archive-images.is-3 .archive-image { aspect-ratio: auto; height: 104px; }
+.archive-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: zoom-in;
+}
+.archive-images:not(.is-1) .archive-image { aspect-ratio: 1 / 1; }
+.archive-images.is-1 .archive-image img { width: auto; height: auto; max-width: 100%; max-height: 320px; object-fit: contain; }
+.archive-image-skeleton {
+  display: block;
+  position: absolute;
+  inset: 0;
+  min-height: 120px;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.34) 50%, rgba(255, 255, 255, 0.14) 70%);
+  background-size: 200% 100%;
+  animation: archive-shimmer 1.3s linear infinite;
+}
+.archive-image-cleared {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.75);
+}
+.archive-video { max-width: 100%; }
+
+/* 文件卡片：气泡内的白色卡片 */
+.archive-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  color: #1f2937;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(20, 30, 70, 0.08);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.archive-file:first-child { margin-top: 0; }
+.archive-images + .archive-file,
+.archive-file + .archive-file,
+.archive-file + .archive-text,
+.archive-images + .archive-text,
+.archive-video + .archive-text { margin-top: 6px; }
+.archive-file:hover { transform: translateY(-1px); box-shadow: 0 8px 16px -10px rgba(20, 30, 70, 0.4); }
+.archive-file.is-disabled { cursor: default; opacity: 0.6; }
+.archive-file-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.archive-file-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #1f2937;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.archive-file-meta { font-size: 11px; line-height: 1.5; color: #8a93a8; }
+.archive-chip {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: #eef2ff;
+  color: #3b6cf6;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.archive-chip:hover { background: #e0e7ff; }
+.archive-chip.is-ghost { background: transparent; color: #8a93a8; }
+.archive-play {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #4c8cf8, #5b5bef);
+  color: #fff;
+}
+.archive-play svg { width: 20px; height: 20px; margin-left: 2px; }
+
+/* 编辑 */
+.archive-edit-btn {
+  padding: 3px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.archive-edit-btn:hover { background: rgba(255, 255, 255, 0.3); }
+.archive-edit-btn.is-primary { background: #fff; color: #3b6cf6; font-weight: 600; }
+.archive-edit-btn.is-primary:hover { background: #eef2ff; }
+
+/* 发送中 / 失败 */
+.archive-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.88);
+}
+.archive-state-text { min-width: 0; }
+.archive-spinner {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: archive-spin 0.8s linear infinite;
+}
+.archive-state-icon {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #dc2626;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.archive-row.is-failed .archive-bubble {
+  box-shadow:
+    0 0 0 2px rgba(239, 68, 68, 0.65),
+    0 10px 24px -12px rgba(43, 76, 190, 0.6);
+}
+.archive-row.is-failed .archive-state-text { color: #fecaca; }
+.archive-state-btn {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: #3b6cf6;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.archive-state-btn:hover { transform: translateY(-1px); background: #eef2ff; }
+.archive-state-btn.is-ghost { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.archive-state-btn.is-ghost:hover { background: rgba(255, 255, 255, 0.28); }
+
+/* 上传进度 */
+.archive-progress {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: #eef0f6;
+  overflow: hidden;
+}
+.archive-progress i {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4c8cf8, #8b5cf6);
+}
+.archive-progress i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  transform: translateX(-100%);
+  animation: archive-sweep 1.2s linear infinite;
+}
+.archive-percent {
+  flex-shrink: 0;
+  min-width: 36px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #3b6cf6;
+}
+.archive-percent.is-done { color: #16a34a; }
+.archive-file.is-error .archive-percent { color: #dc2626; }
+.archive-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 24, 39, 0.46);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.archive-overlay.is-error { background: rgba(185, 28, 28, 0.62); font-size: 16px; }
+.archive-ring { position: absolute; width: 38px; height: 38px; transform: rotate(-90deg); }
+.archive-ring circle { fill: none; stroke-width: 3.5; }
+.ring-track { stroke: rgba(255, 255, 255, 0.28); }
+.ring-value {
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-dasharray: 113.1;
+  transition: stroke-dashoffset 0.15s linear;
+}
+
+/* 点击引用 / 搜索结果后原消息的高亮：金色光圈扩散 + 轻微放大 */
+.archive-row.is-highlight .archive-bubble { animation: archive-flash 1.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* 输入区 */
+.archive-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #e2e8f0, 0 2px 6px -2px rgba(30, 41, 80, 0.08);
+  transition: box-shadow 0.2s ease;
+}
+.archive-composer:focus-within { box-shadow: 0 0 0 2px rgba(59, 108, 246, 0.55), 0 6px 18px -8px rgba(59, 108, 246, 0.35); }
+.archive-composer textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #1f2937;
+  outline: none;
+  resize: none;
+  max-height: 160px;
+}
+.archive-send {
+  flex-shrink: 0;
+  height: 38px;
+  min-width: 68px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #4c8cf8, #5b5bef);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -6px rgba(59, 108, 246, 0.7);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.2s ease;
+}
+.archive-send:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 18px -6px rgba(59, 108, 246, 0.75); }
+.archive-send:active:not(:disabled) { transform: translateY(0); }
+.archive-send:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+
 .archive-menu-item {
   @apply w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-surface-50 active:bg-surface-100 transition-colors;
 }
 .archive-menu-danger {
   @apply text-red-500 hover:bg-red-50;
+}
+
+@media (max-width: 767px) {
+  .archive-bubble { max-width: 86%; }
+  .archive-images.is-2, .archive-images.is-4 { width: 250px; }
+  .archive-images.is-3 { width: 260px; }
+}
+
+@keyframes archive-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes archive-spin { to { transform: rotate(360deg); } }
+@keyframes archive-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@keyframes archive-sweep {
+  to { transform: translateX(100%); }
+}
+@keyframes archive-flash {
+  0% {
+    box-shadow: 0 1px 2px rgba(29, 60, 150, 0.16), 0 10px 24px -12px rgba(43, 76, 190, 0.6);
+    transform: scale(1);
+    filter: none;
+  }
+  14% {
+    box-shadow:
+      0 0 0 5px rgba(251, 191, 36, 0.6),
+      0 0 0 15px rgba(251, 191, 36, 0.2),
+      0 12px 30px -10px rgba(251, 191, 36, 0.55);
+    transform: scale(1.018);
+    filter: brightness(1.1) saturate(1.08);
+  }
+  55% {
+    box-shadow:
+      0 0 0 5px rgba(251, 191, 36, 0.38),
+      0 0 0 15px rgba(251, 191, 36, 0.08),
+      0 12px 30px -10px rgba(251, 191, 36, 0.25);
+    transform: scale(1.008);
+    filter: brightness(1.05);
+  }
+  100% {
+    box-shadow: 0 1px 2px rgba(29, 60, 150, 0.16), 0 10px 24px -12px rgba(43, 76, 190, 0.6);
+    transform: scale(1);
+    filter: none;
+  }
 }
 </style>

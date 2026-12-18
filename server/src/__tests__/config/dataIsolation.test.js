@@ -3,6 +3,7 @@
  */
 const { dataStore, runAsOwner, currentOwner } = require('../../config/database');
 const { authPolicy } = require('../../middleware/requestAuth');
+const db = require('../../config/database');
 
 describe('dataStore 按归属隔离', () => {
   const KEY = 'test.isolation';
@@ -57,6 +58,30 @@ describe('dataStore 按归属隔离', () => {
     expect(dataStore.global.keys()).not.toContain('auth.users');
     expect(dataStore.global.keys()).toContain(KEY);
     dataStore.global.delete('auth.users');
+  });
+});
+
+describe('bindOwner：事件回调延续数据归属', () => {
+  test('在归属上下文之外触发回调时，仍读写原来的命名空间', () => {
+    let delayedWrite = null;
+    let delayedRead = null;
+    db.runAsOwner('u:uploader', () => {
+      const bound = db.bindOwner(() => {
+        db.dataStore.set('bindOwnerProbe', ['from-callback']);
+        return db.currentOwner();
+      });
+      delayedWrite = () => bound();
+      delayedRead = db.bindOwner(() => db.dataStore.get('bindOwnerProbe'));
+    });
+    // 模拟流事件：回调在没有任何归属上下文的异步资源里触发
+    expect(db.currentOwner()).toBeNull();
+    expect(delayedWrite()).toBe('u:uploader');
+    expect(delayedRead()).toEqual(['from-callback']);
+    // 全局命名空间不受影响
+    expect(db.dataStore.get('bindOwnerProbe')).toBeUndefined();
+    // 没有归属上下文时原样返回
+    const plain = () => 'plain';
+    expect(db.bindOwner(plain)).toBe(plain);
   });
 });
 

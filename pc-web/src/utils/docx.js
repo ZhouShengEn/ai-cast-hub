@@ -49,7 +49,7 @@ function crc32(bytes) {
 }
 
 // ---------------- ZIP 写入（STORE） ----------------
-function buildZip(files) {
+export function buildZip(files) {
   const localParts = []
   const centralParts = []
   let offset = 0
