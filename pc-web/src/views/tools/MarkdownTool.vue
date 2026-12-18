@@ -23,16 +23,22 @@
               <button
                 type="button"
                 class="md-tree-head-btn"
-                :class="dirExportOpen === 'all' ? '!bg-primary-50 !text-primary-600' : ''"
+                :class="dirExportOpen === 'head' ? '!bg-primary-50 !text-primary-600' : ''"
                 title="导出全部目录（按文件夹结构打包）"
                 data-md-tree-export
-                @click.stop="dirExportOpen = dirExportOpen === 'all' ? '' : 'all'"
+                @click.stop="toggleDirExport('head', $event)"
               >导出 ⤓</button>
-              <div v-if="dirExportOpen === 'all'" class="md-dropdown right-0 top-full mt-1" data-md-dir-export-menu @mousedown.stop>
+              <FloatingMenu
+                :open="dirExportOpen === 'head'"
+                :anchor="dirExportAnchor"
+                align="right"
+                data-md-dir-export-menu
+                @close="dirExportOpen = ''"
+              >
                 <button type="button" class="md-dropdown-item" data-md-dir-export-option="pdf" @click="chooseDirExport('all', 'pdf')">PDF(.pdf)</button>
                 <button type="button" class="md-dropdown-item" data-md-dir-export-option="md" @click="chooseDirExport('all', 'md')">Markdown(.md)</button>
                 <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport('all', 'word')">Word(.docx)</button>
-              </div>
+              </FloatingMenu>
             </div>
             <button
               type="button"
@@ -114,13 +120,19 @@
                   class="md-row-act"
                   title="导出根目录（按文件夹结构打包）"
                   data-md-root-export
-                  @click.stop="dirExportOpen = dirExportOpen === 'all' ? '' : 'all'"
+                  @click.stop="toggleDirExport('root', $event)"
                 >⤓</button>
-                <div v-if="dirExportOpen === 'all'" class="md-dropdown right-0 top-full mt-0.5" data-md-dir-export-menu @mousedown.stop>
+                <FloatingMenu
+                  :open="dirExportOpen === 'root'"
+                  :anchor="dirExportAnchor"
+                  align="right"
+                  data-md-dir-export-menu
+                  @close="dirExportOpen = ''"
+                >
                   <button type="button" class="md-dropdown-item" data-md-dir-export-option="pdf" @click="chooseDirExport('all', 'pdf')">导出为 PDF(.pdf)</button>
                   <button type="button" class="md-dropdown-item" data-md-dir-export-option="md" @click="chooseDirExport('all', 'md')">导出为 Markdown(.md)</button>
                   <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport('all', 'word')">导出为 Word(.docx)</button>
-                </div>
+                </FloatingMenu>
               </div>
               <button
                 type="button"
@@ -200,13 +212,19 @@
                     class="md-row-act"
                     title="导出此目录（含子目录，按文件夹结构打包）"
                     data-md-folder-export
-                    @click.stop="dirExportOpen = dirExportOpen === String(row.id) ? '' : String(row.id)"
+                    @click.stop="toggleDirExport('folder-' + row.id, $event)"
                   >⤓</button>
-                  <div v-if="dirExportOpen === String(row.id)" class="md-dropdown right-0 top-full mt-0.5" data-md-dir-export-menu @mousedown.stop>
+                  <FloatingMenu
+                    :open="dirExportOpen === 'folder-' + row.id"
+                    :anchor="dirExportAnchor"
+                    align="right"
+                    data-md-dir-export-menu
+                    @close="dirExportOpen = ''"
+                  >
                     <button type="button" class="md-dropdown-item" data-md-dir-export-option="pdf" @click="chooseDirExport(String(row.id), 'pdf')">导出为 PDF(.pdf)</button>
                     <button type="button" class="md-dropdown-item" data-md-dir-export-option="md" @click="chooseDirExport(String(row.id), 'md')">导出为 Markdown(.md)</button>
                     <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport(String(row.id), 'word')">导出为 Word(.docx)</button>
-                  </div>
+                  </FloatingMenu>
                 </div>
                 <button
                   type="button"
@@ -386,21 +404,23 @@
         <span class="md-tool-sep"></span>
         <div class="relative max-md:hidden" data-md-import>
           <button
+            ref="importToggleRef"
             type="button"
             class="md-tool-btn !w-auto px-2 text-[11px] gap-0.5"
+            :class="importMenuOpen ? '!bg-primary-50 !text-primary-600' : ''"
             title="导入 Markdown / Word 文档"
             data-md-import-toggle
             @click.stop="importMenuOpen = !importMenuOpen"
           >导入 ▾</button>
-          <div
-            v-if="importMenuOpen"
-            class="md-dropdown left-0"
+          <FloatingMenu
+            :open="importMenuOpen"
+            :anchor="importToggleRef"
             data-md-import-menu
-            @mousedown.stop
+            @close="importMenuOpen = false"
           >
             <button type="button" class="md-dropdown-item" data-md-import-option="md" @click="chooseImport('md')">导入 Markdown(.md)</button>
             <button type="button" class="md-dropdown-item" data-md-import-option="docx" @click="chooseImport('docx')">导入 Word(.docx)</button>
-          </div>
+          </FloatingMenu>
         </div>
         <input
           ref="importInputRef"
@@ -412,22 +432,24 @@
         />
         <div class="relative max-md:hidden" data-md-export>
           <button
+            ref="exportToggleRef"
             type="button"
             class="md-tool-btn !w-auto px-2 text-[11px] gap-0.5"
+            :class="exportMenuOpen ? '!bg-primary-50 !text-primary-600' : ''"
             title="导出文档"
             data-md-export-toggle
             @click.stop="exportMenuOpen = !exportMenuOpen"
           >导出 ▾</button>
-          <div
-            v-if="exportMenuOpen"
-            class="md-dropdown left-0"
+          <FloatingMenu
+            :open="exportMenuOpen"
+            :anchor="exportToggleRef"
             data-md-export-menu
-            @mousedown.stop
+            @close="exportMenuOpen = false"
           >
             <button type="button" class="md-dropdown-item" data-md-export-option="pdf" data-md-export="pdf" @click="chooseExport('pdf')">PDF(.pdf)</button>
             <button type="button" class="md-dropdown-item" data-md-export-option="md" data-md-export="md" @click="chooseExport('md')">Markdown(.md)</button>
             <button type="button" class="md-dropdown-item" data-md-export-option="word" data-md-export="word" @click="chooseExport('word')">Word(.docx)</button>
-          </div>
+          </FloatingMenu>
         </div>
         <div class="ml-auto flex items-center gap-2 pl-2">
           <!-- 手机：大纲以浮层形式展开，不挤占编辑区 -->
@@ -702,7 +724,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
@@ -712,6 +734,7 @@ import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
 import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeSvg, safeName } from '../../utils/exportDirectory'
 import { parseBoard, serializeBoard, boardSvg } from '../../utils/board'
 import BoardEditor from '../../components/common/BoardEditor.vue'
+import FloatingMenu from '../../components/common/FloatingMenu.vue'
 
 const router = useRouter()
 
@@ -778,11 +801,20 @@ const imageZoom = reactive({ open: false, src: '', alt: '', targetImg: null, sca
 const selectedImage = ref(null)
 const crop = reactive({ open: false, src: '', alt: '', targetImg: null, applying: false })
 
-// 导入 / 导出下拉
+// 导入 / 导出 / 目录导出下拉（菜单经 FloatingMenu 挂到 body，避免被工具栏或面板裁切）
 const importMenuOpen = ref(false)
 const exportMenuOpen = ref(false)
-/** 目录导出下拉：'' 关闭，'all' 为全部，其余为目录 id */
+const importToggleRef = ref(null)
+const exportToggleRef = ref(null)
+/** 目录导出下拉：'' 关闭；'head' 树头部，'root' 根目录行，'folder-<id>' 目录行 */
 const dirExportOpen = ref('')
+/** 当前展开目录导出菜单的触发按钮 */
+const dirExportAnchor = shallowRef(null)
+function toggleDirExport(key, event) {
+  const next = dirExportOpen.value === key ? '' : key
+  dirExportAnchor.value = event?.currentTarget || null
+  dirExportOpen.value = next
+}
 /** 目录导出任务：{ state: 'preparing'|'running'|'done', done, total, percent } */
 const dirExportJob = ref(null)
 const dirExportJobText = ref('')
@@ -1210,7 +1242,10 @@ async function requestDeleteFolder(row) {
 // ---------- 飞书式富文本编辑器：渲染 / 大纲 / 工具栏 ----------
 function syncEditorEmptyState(ed) {
   if (!ed) return
-  const empty = !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board')
+  // 列表 / 引用 / 标题等块级结构即使还没输入文字，也说明编辑区已有内容：
+  // 仅用 textContent 判断会让占位提示词继续显示，与刚插入的无序列表重叠
+  const hasBlock = !!ed.querySelector('ul,ol,li,blockquote,h1,h2,h3,h4,h5,h6,img,hr,table,pre,.md-board')
+  const empty = !ed.textContent.trim() && !hasBlock
   ed.classList.toggle('is-empty', empty)
 }
 
@@ -2769,7 +2804,8 @@ function chooseDirExport(scope, kind) {
  * @param scope 'all' 表示根目录，否则为目录 id
  */
 async function exportDirectoryArchive(scope, kind) {
-  if (dirExportJob.value) return
+  // 只有正在准备 / 导出中的任务才阻止新任务；上一轮「已完成」提示不应挡住紧接着的下一次导出
+  if (dirExportJob.value && dirExportJob.value.state !== 'done') return
   const spec = EXPORT_KINDS[kind]
   if (!spec) return
   const current = currentFile.value
@@ -3870,17 +3906,6 @@ onUnmounted(() => {
 }
 
 /* 工具栏下拉菜单（导入 / 导出） */
-.md-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
-  z-index: 90;
-  min-width: 152px;
-  padding: 4px;
-  border-radius: 8px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
-}
 .md-dropdown-item {
   display: flex;
   align-items: center;

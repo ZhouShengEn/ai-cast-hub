@@ -1165,15 +1165,18 @@ function extFromMime(mime) {
   return 'png'
 }
 
-/** 添加待发送文件（来自粘贴或选择）到输入框预览区 */
+/** 添加待发送文件（来自粘贴或选择）到输入框预览区：一次性写入，选中后立即展示 */
 function addPendingFiles(fileList) {
   const list = Array.from(fileList || [])
   if (!list.length) return 0
-  let added = 0
+  const stamp = formatTimestampForName()
+  const next = []
+  let skipped = 0
   for (const raw of list) {
     if (!raw) continue
     if (raw.size > 10 * 1024 * 1024 * 1024) {
       flash(`「${raw.name || '文件'}」超过 10GB 限制`, true)
+      skipped += 1
       continue
     }
     let file = raw
@@ -1182,23 +1185,24 @@ function addPendingFiles(fileList) {
       const suffix = isImg ? extFromMime(file.type) : 'bin'
       const base = isImg ? '粘贴图片' : '粘贴文件'
       try {
-        file = new File([raw], `${base}-${formatTimestampForName()}.${suffix}`, {
+        file = new File([raw], `${base}-${stamp}.${suffix}`, {
           type: raw.type || (isImg ? 'image/png' : 'application/octet-stream'),
         })
       } catch (_) {
         file = raw
       }
     }
-    const previewUrl = isImg ? URL.createObjectURL(file) : ''
-    pendingFiles.value.push({
+    next.push({
       id: `pf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       file,
-      previewUrl,
+      previewUrl: isImg ? URL.createObjectURL(file) : '',
     })
-    added += 1
   }
-  if (added) flash(`已添加 ${added} 个文件，点击「发送」或按 Enter 一起发送`)
-  return added
+  if (next.length) {
+    pendingFiles.value = [...pendingFiles.value, ...next]
+    if (!skipped) flash(`已添加 ${next.length} 个文件，点击「发送」或按 Enter 一起发送`)
+  }
+  return next.length
 }
 
 function removePendingFile(id) {
@@ -1847,7 +1851,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 16px 0 12px;
+  margin: 12px 0 8px;
 }
 .archive-day:first-child { margin-top: 0; }
 .archive-day span {
@@ -1860,54 +1864,63 @@ onUnmounted(() => {
   box-shadow: 0 1px 2px rgba(30, 41, 80, 0.06);
 }
 
-/* 一条消息 */
+/* 一条消息：气泡在上，时间/操作在下，都在正常文档流里，彻底避免与下一条气泡重叠 */
 .archive-row {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  margin-top: 6px;
-  padding-bottom: 4px;
+  margin-top: 3px;
+  padding-bottom: 0;
 }
-.archive-row:has(.archive-meta.is-visible) { padding-bottom: 20px; }
 .archive-row.is-entering { animation: archive-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
-/* 气泡：柔和的蓝紫渐变 + 分层投影 */
+/* 气泡：柔和的蓝紫渐变 + 分层投影（更紧凑的内边距与行高，减少留白） */
 .archive-bubble {
   position: relative;
-  max-width: min(78%, 660px);
+  max-width: min(78%, 620px);
   min-width: 0;
-  padding: 9px 13px 10px;
-  border-radius: 20px 20px 20px 6px;
+  padding: 7px 12px 8px;
+  border-radius: 18px 18px 18px 6px;
   color: #fff;
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.55;
   overflow-wrap: anywhere;
   background: linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%);
   box-shadow:
     0 1px 2px rgba(29, 60, 150, 0.16),
-    0 10px 24px -12px rgba(43, 76, 190, 0.6);
+    0 8px 20px -12px rgba(43, 76, 190, 0.55);
   transition: box-shadow 0.25s ease, transform 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
 }
-.archive-bubble.is-media { padding: 5px; border-radius: 22px 22px 22px 8px; }
+.archive-bubble.is-media { padding: 5px; border-radius: 20px 20px 20px 7px; }
 .archive-bubble.is-sending { opacity: 0.92; }
-.archive-text { white-space: pre-wrap; }
+.archive-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* 气泡内多元素间距：首个元素不额外留白，文字跟在文件/图片后保持小间距 */
+.archive-bubble > .archive-text:not(:first-child) { margin-top: 5px; }
+.archive-bubble > .archive-file:first-child { margin-top: 0; }
+.archive-bubble > .archive-images + .archive-text,
+.archive-bubble > .archive-video + .archive-text { margin-top: 5px; }
 
-/* 时间 / 已编辑 / 更多：默认收起，悬停或与上一条间隔较大时显示 */
+/* 时间 / 已编辑 / 更多：紧贴气泡下方、占位固定高度（不悬浮、不遮挡） */
 .archive-meta {
-  position: absolute;
-  top: calc(100% - 3px);
-  right: 4px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  line-height: 18px;
+  gap: 3px;
+  height: 16px;
+  margin-top: 1px;
+  padding-right: 3px;
+  font-size: 10.5px;
+  line-height: 16px;
   color: #9aa3b7;
   opacity: 0;
-  transform: translateY(-3px);
+  transform: translateY(2px);
   transition: opacity 0.2s ease, transform 0.2s ease;
   pointer-events: none;
+  user-select: none;
 }
 .archive-meta.is-visible,
 .archive-row:hover .archive-meta,
@@ -1918,10 +1931,10 @@ onUnmounted(() => {
 }
 .archive-edited { color: #b0b8c9; }
 .archive-more {
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 5px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1931,7 +1944,7 @@ onUnmounted(() => {
   transition: background 0.15s ease, color 0.15s ease;
 }
 .archive-more:hover { background: #e6eaf5; color: #3b6cf6; }
-.archive-more svg { width: 16px; height: 16px; }
+.archive-more svg { width: 13px; height: 13px; }
 
 /* 引用：玻璃拟态引用块 */
 .archive-quote {
@@ -2014,12 +2027,12 @@ onUnmounted(() => {
 .archive-file {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  margin-top: 6px;
-  padding: 8px 10px;
+  margin-top: 5px;
+  padding: 7px 9px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 13px;
   background: #fff;
   color: #1f2937;
   text-align: left;

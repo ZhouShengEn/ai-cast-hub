@@ -164,7 +164,7 @@ graph TB
 | `/cast` | `CastView` | 投屏接收：画面渲染、画质切换、系统声音开关、快捷控制按钮（Home/Back/多任务/音量/截图/电源/停止） |
 | `/chat` | `ChatView` | AI 对话：会话列表、流式气泡、模型选择、对话参数（temperature / maxTokens）、图片与文件附件（单文件上限 50MB）、多 API Key 管理、Token 用量与费用估算 |
 | `/message` | `MessageView` | P2P 文本与文件收发：连接状态条、统一连接入口、进度与分片数、下载/移除、已读回执 |
-| `/message-archive` | `MessageArchiveView` | 消息留存：会话 + 文字 + 文件保存在服务端，刷新不丢失；支持粘贴、上传实时进度、图片预览编辑、分栏拖拽调整 |
+| `/message-archive` | `MessageArchiveView` | 消息留存：会话 + 文字 + 文件保存在服务端，刷新不丢失；支持粘贴、分片上传（进度实时准确）、图片预览编辑、分栏拖拽调整 |
 | `/markdown-tool` | `MarkdownTool` | Markdown On：飞书式文档编辑器，文件树 / 目录管理，正文持久化在服务端，Word (.docx) 导入 / 导出，单篇或整个目录导出 PDF / Markdown / Word |
 | `/http-tool` | `HttpToolView` | HTTP 接口调试：目录树管理、cURL 导入、OpenAPI 导入 / 导出、请求记录、拖拽排序（数据存服务端，全局共享） |
 | `/tools/json` | `JsonTool` | JSON 美化 / 树形折叠 / 转义 / 对比 |
@@ -529,7 +529,7 @@ sequenceDiagram
 |------|------|
 | 会话 | 创建 / 重命名 / 删除，左侧会话列表可折叠 |
 | 文字 | 按会话保存、编辑、删除；支持直接粘贴内容 |
-| 文件 | 上传（实时进度）、列表、下载（浏览器下载）、单个 / 全部清空 |
+| 文件 | 上传（分片传输，选完文件立即显示在输入区；HTTP/2 下也能持续、准确显示进度，单片失败自动重试）、列表、下载（浏览器下载）、单个 / 全部清空 |
 | 合并发送 | 多张图片与文字、多个文件可在输入框暂存，一次发送合并为**一条消息**（`type=mixed`，图片网格展示） |
 | 右键 / 长按菜单 | 复制文字、复制图片（可直接粘贴到聊天窗口 / 文档）、引用、编辑、删除 |
 | 引用 | 类似微信：引用内容显示在输入框上方，发送时随消息保存；点击引用可跳回原消息并高亮 |
@@ -685,7 +685,7 @@ graph LR
 | POST | `/api/v1/file/transfer/:id/complete`、`/expire` | 完成 / 过期 |
 | GET | `/api/v1/stats/tokens`、`/tokens/by-model` | Token 用量统计 |
 | GET/POST/PUT/DELETE | `/api/v1/message-archive/conversations[/:id]`、`/messages[/:id]` | 消息留存：会话与文字 CRUD |
-| POST/GET/DELETE | `/api/v1/message-archive/files`（`/upload`、`/clear`、`/:id`、`/:id/download`） | 消息留存：文件上传 / 列表 / 下载 / 清空 |
+| POST/GET/DELETE | `/api/v1/message-archive/files`（`/upload`、`/clear`、`/:id`、`/:id/download`） | 消息留存：文件上传（带 `uploadId`/`offset`/`total` 为分片模式，每片落盘即返回已接收字节）/ 列表 / 下载 / 清空 |
 | GET/POST/PUT/DELETE | `/api/v1/markdown-tool/files[/:id]`、`/folders[/:id]`、`/reorder` | Markdown On：文件、目录与排序 |
 | CRUD | `/api/v1/http-tool/folders[/:id]`、`/apis[/:id]` | HTTP 调试：目录与接口 |
 | POST | `/api/v1/http-tool/apis/:id/copy`、`/move`、`/reorder`、`/folders/:id/reorder` | HTTP 调试：复制 / 移动 / 排序 |

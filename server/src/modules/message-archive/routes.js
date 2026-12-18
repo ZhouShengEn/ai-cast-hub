@@ -18,7 +18,7 @@ const { Router } = require('express');
 const fs = require('fs');
 const path = require('path');
 const { Transform } = require('stream');
-const { bindOwner } = require('../../config/database');
+const { bindOwner, currentOwner } = require('../../config/database');
 const store = require('./store');
 
 const router = Router();
@@ -75,8 +75,10 @@ router.delete('/messages/:id', (req, res) => {
   ok(res, { ok: true }, '消息已删除');
 });
 
-/** 流式上传文件：直接写入磁盘，最大 10GB，支持前端进度条 */
-router.post('/files/upload', (req, res) => {
+/* ---------------- 上传公共逻辑 ---------------- */
+
+/** 从查询参数 / 请求头解析上传元信息 */
+function parseUploadMeta(req) {
   let name = '未命名文件';
   try {
     const rawName = req.query.name != null
@@ -86,10 +88,140 @@ router.post('/files/upload', (req, res) => {
   } catch (_) {
     /* 文件名解码失败时用默认名 */
   }
-  const mimeType = String(req.query.mimeType || 'application/octet-stream');
-  const conversationId = req.query.conversationId;
+  return {
+    name,
+    mimeType: String(req.query.mimeType || 'application/octet-stream'),
+    conversationId: req.query.conversationId,
+  };
+}
+
+/**
+ * 分片上传会话：uploadId -> { id, record, filePath, received, total, owner, timer }
+ * 大文件按分片顺序发送，每片一个请求，一片落盘就返回已接收字节数，
+ * 前端据此得到稳定精确的进度（浏览器在 HTTP/2 下不上报 xhr.upload 进度事件，
+ * 单请求上传时进度条会一直停在 0，直到响应返回才跳到 100%）。
+ * 单片失败可直接重试同一片（按 offset 覆盖写入），不影响已接收的分片。
+ */
+const CHUNK_SESSIONS = new Map();
+const CHUNK_IDLE_MS = 15 * 60 * 1000;
+const CHUNK_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+function dropChunkSession(id, removeFile = true) {
+  const session = CHUNK_SESSIONS.get(id);
+  if (!session) return;
+  CHUNK_SESSIONS.delete(id);
+  clearTimeout(session.timer);
+  if (removeFile) {
+    try { fs.unlinkSync(session.filePath); } catch (_) { /* 已不存在则忽略 */ }
+  }
+}
+
+function touchChunkSession(session) {
+  clearTimeout(session.timer);
+  session.timer = setTimeout(() => dropChunkSession(session.id), CHUNK_IDLE_MS);
+  if (typeof session.timer.unref === 'function') session.timer.unref();
+}
+
+function handleChunkedUpload(req, res, { name, mimeType, conversationId, declared }) {
+  const uploadId = String(req.query.uploadId || '');
+  if (!CHUNK_ID_RE.test(uploadId)) return fail(res, 400, '分片上传标识无效');
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const total = Math.max(0, Number(req.query.total) || 0);
+  if (total > store.FILE_LIMIT) return fail(res, 413, `文件不能超过 ${store.FILE_LIMIT_LABEL}`);
+  const owner = currentOwner();
+
+  let session = CHUNK_SESSIONS.get(uploadId);
+  if (!session) {
+    if (offset !== 0) return fail(res, 409, '上传会话已过期，请重新发送');
+    const { record, filePath } = store.openUploadStream({ name, mimeType, conversationId });
+    session = { id: uploadId, record, filePath, received: 0, total, owner, timer: null };
+    CHUNK_SESSIONS.set(uploadId, session);
+  }
+  if (String(session.owner || '') !== String(owner || '')) return fail(res, 403, '无权继续该上传');
+  if (offset !== session.received) return fail(res, 409, `分片位置不匹配（服务器已接收 ${session.received} 字节）`);
+  if (declared > 0 && offset + declared > (session.total || store.FILE_LIMIT)) {
+    return fail(res, 413, session.total ? '分片超出文件声明大小' : `文件不能超过 ${store.FILE_LIMIT_LABEL}`);
+  }
+
+  let written = 0;
+  let done = false;
+  const limit = session.total || store.FILE_LIMIT;
+  // 按偏移写入：首片用 w 截断重建，其余用 r+ 覆盖写入，
+  // 这样某一片中途断开后重试同一片也不会破坏已写入的内容
+  const out = fs.createWriteStream(session.filePath, {
+    flags: offset === 0 ? 'w' : 'r+',
+    start: offset,
+    highWaterMark: 1024 * 1024,
+  });
+  const limiter = new Transform({
+    transform(chunk, _enc, cb) {
+      written += chunk.length;
+      if (offset + written > limit) {
+        const err = new Error('too_large');
+        err.code = 'TOO_LARGE';
+        cb(err);
+        return;
+      }
+      cb(null, chunk);
+    },
+  });
+  const abort = (status, message) => {
+    if (done) return;
+    done = true;
+    try { req.unpipe(limiter); } catch (_) {}
+    try { limiter.destroy(); } catch (_) {}
+    try { out.destroy(); } catch (_) {}
+    if (!res.headersSent) fail(res, status, message);
+    try { req.resume(); } catch (_) {}
+  };
+
+  limiter.on('error', bindOwner((err) => {
+    const tooLarge = err?.code === 'TOO_LARGE';
+    abort(tooLarge ? 413 : 500, tooLarge ? `文件不能超过 ${store.FILE_LIMIT_LABEL}` : '上传失败：' + (err?.message || '未知错误'));
+  }));
+  out.on('error', bindOwner((err) => abort(500, '文件写入失败：' + err.message)));
+  req.on('error', bindOwner(() => abort(400, '上传已中断')));
+  req.on('aborted', bindOwner(() => abort(400, '上传已中断')));
+  res.on('close', bindOwner(() => {
+    // 客户端断开当前分片：保留会话与已落盘内容，等待重试或超时回收
+    if (!done && !res.writableEnded) abort(400, '上传已中断');
+  }));
+
+  out.on('finish', bindOwner(() => {
+    if (done) return;
+    done = true;
+    session.received = offset + written;
+    if (session.total && session.received < session.total) {
+      touchChunkSession(session);
+      return ok(res, { uploadId, received: session.received, total: session.total }, '分片已接收');
+    }
+    // 全部分片到齐：按声明大小截断（重试覆盖写入可能留下多余字节）后提交为正式文件
+    CHUNK_SESSIONS.delete(uploadId);
+    clearTimeout(session.timer);
+    try {
+      if (session.total) fs.truncateSync(session.filePath, session.received);
+    } catch (_) {
+      /* 截断失败时按实际内容提交 */
+    }
+    const result = store.commitUpload(session.record);
+    if (result.error) {
+      try { fs.unlinkSync(session.filePath); } catch (_) { /* 已不存在则忽略 */ }
+      return fail(res, 400, result.error);
+    }
+    ok(res, { file: result.file }, '文件已上传');
+  }));
+
+  req.pipe(limiter).pipe(out);
+}
+
+/** 流式上传文件：直接写入磁盘，最大 10GB，支持前端进度条（带 uploadId 时为分片模式） */
+router.post('/files/upload', (req, res) => {
+  const { name, mimeType, conversationId } = parseUploadMeta(req);
   const declared = Number(req.headers['content-length']) || 0;
   if (declared > store.FILE_LIMIT) return fail(res, 413, `文件不能超过 ${store.FILE_LIMIT_LABEL}`);
+  if (req.query.uploadId != null) {
+    return handleChunkedUpload(req, res, { name, mimeType, conversationId, declared });
+  }
 
   const { record, filePath } = store.openUploadStream({ name, mimeType, conversationId });
   // 1MB 缓冲：减少大文件落盘的系统调用次数
