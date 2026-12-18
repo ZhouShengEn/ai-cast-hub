@@ -78,7 +78,7 @@
                 <div class="text-[10px] text-gray-400">{{ formatTime(conv.updatedAt) }}</div>
               </template>
             </div>
-            <div v-if="editingConvId !== conv.id" class="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+            <div v-if="editingConvId !== conv.id" class="shrink-0 hidden group-hover:flex items-center gap-0.5">
               <button
                 type="button"
                 class="w-6 h-6 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50"

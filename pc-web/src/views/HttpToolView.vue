@@ -143,7 +143,7 @@
                     </div>
                     <div class="text-[11px] text-gray-500 font-mono truncate">{{ api.url }}</div>
                   </div>
-                  <div class="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                  <div class="shrink-0 hidden group-hover:flex items-center gap-0.5">
                     <button
                       type="button"
                       class="w-6 h-6 rounded text-gray-400 hover:text-primary-600 hover:bg-white"
@@ -215,7 +215,7 @@
                     {{ row.folder.name }}
                   </span>
                   <span class="text-[11px] text-gray-400 shrink-0">{{ row.apiCount }} 个</span>
-                  <div class="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                  <div class="shrink-0 hidden group-hover:flex items-center gap-0.5">
                     <button
                       type="button"
                       class="w-6 h-6 rounded text-gray-400 hover:text-primary-600 hover:bg-white"
@@ -293,7 +293,7 @@
                       </div>
                       <div class="text-[11px] text-gray-500 font-mono truncate">{{ row.api.url }}</div>
                     </div>
-                    <div class="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                    <div class="shrink-0 hidden group-hover:flex items-center gap-0.5">
                       <button
                         type="button"
                         class="w-6 h-6 rounded text-gray-400 hover:text-primary-600 hover:bg-white"
