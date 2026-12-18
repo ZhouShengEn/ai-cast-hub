@@ -92,28 +92,111 @@ function scheduleFlush() {
 }
 
 /**
+ * 请求归属（数据隔离）
+ *
+ * 每个受保护接口在处理期间处于某个「归属」之下：
+ *   - 已登录用户：`u:<userId>`，读写各自独立的命名空间；
+ *   - 仅设备身份访问 AI 相关接口（App 端）：`d:<deviceUuid>`；
+ *   - 无归属（启动阶段、公开接口）：读写历史遗留的全局键值。
+ *
+ * 归属通过 AsyncLocalStorage 在整个请求调用链内传播，业务模块的读写代码无需逐层传参。
+ */
+const { AsyncLocalStorage } = require('async_hooks');
+const ownerContext = new AsyncLocalStorage();
+
+/** store.json 中存放各归属命名空间的保留键 */
+const NS_KEY = '__ns';
+
+/** 归属标识中允许出现的字符（用于拼接到文件路径） */
+const OWNER_SAFE_RE = /^[A-Za-z0-9:_-]{1,160}$/;
+
+function currentOwner() {
+  const store = ownerContext.getStore();
+  return store ? store.owner : null;
+}
+
+/** 在指定归属下执行 fn（fn 内部发起的所有同步/异步读写都归属到该命名空间） */
+function runAsOwner(owner, fn) {
+  // owner 为 null 表示回到「无归属」的全局键值（用于启动阶段的遗留数据）
+  const id = owner == null ? null : String(owner);
+  return ownerContext.run({ owner: id }, fn);
+}
+
+/** 归属标识 → 可用作目录名/Map 键的安全字符串 */
+function encodeOwner(owner) {
+  const s = String(owner || '');
+  if (!OWNER_SAFE_RE.test(s)) throw new Error('非法的数据归属标识');
+  return s;
+}
+
+/** 取得（必要时创建）某归属的命名空间对象 */
+function ownerBucket(owner, create = false) {
+  if (!_store[NS_KEY] || typeof _store[NS_KEY] !== 'object') {
+    if (!create) return null;
+    _store[NS_KEY] = {};
+  }
+  if (!_store[NS_KEY][owner] && create) {
+    _store[NS_KEY][owner] = {};
+  }
+  return _store[NS_KEY][owner] || null;
+}
+
+/** 当前请求的命名空间；无归属时返回 null（走全局键值） */
+function scopedBucket(create = false) {
+  const owner = currentOwner();
+  return owner ? ownerBucket(owner, create) : null;
+}
+
+/** 全部已有的归属标识 */
+function listOwners() {
+  return _store[NS_KEY] && typeof _store[NS_KEY] === 'object' ? Object.keys(_store[NS_KEY]) : [];
+}
+
+/**
  * 文件 / 内存 通用键值存储。
  * 业务模块可 `require('../config/database').dataStore` 持久化任意 JSON 数据。
+ * 在请求归属内调用时，读写自动隔离到该归属的命名空间；否则读写全局键值。
  */
 const dataStore = {
   get(key) {
-    return _store[key];
+    const bucket = scopedBucket();
+    return bucket ? bucket[key] : _store[key];
   },
   set(key, value) {
-    _store[key] = value;
+    const bucket = scopedBucket(true);
+    if (bucket) bucket[key] = value;
+    else _store[key] = value;
     scheduleFlush();
     return value;
   },
   has(key) {
-    return Object.prototype.hasOwnProperty.call(_store, key);
+    const bucket = scopedBucket();
+    const target = bucket || _store;
+    return Object.prototype.hasOwnProperty.call(target, key);
   },
   delete(key) {
-    delete _store[key];
+    const bucket = scopedBucket();
+    delete (bucket || _store)[key];
     scheduleFlush();
   },
   all() {
-    return { ..._store };
+    const bucket = scopedBucket();
+    return bucket ? { ...bucket } : { ..._store };
   },
+  /**
+   * 不受请求归属影响的全局读写（仅用于账号、会话等系统级数据）。
+   * 普通业务数据请勿使用，否则会破坏数据隔离。
+   */
+  global: {
+    get(key) { return _store[key]; },
+    set(key, value) { _store[key] = value; scheduleFlush(); return value; },
+    has(key) { return Object.prototype.hasOwnProperty.call(_store, key); },
+    delete(key) { delete _store[key]; scheduleFlush(); },
+    keys() {
+      return Object.keys(_store).filter((k) => k !== NS_KEY && !k.startsWith('auth.'));
+    },
+  },
+  owners: listOwners,
   flush: flushStore,
 };
 
@@ -152,4 +235,7 @@ module.exports = {
   initDatabases,
   closeDatabases,
   dataStore,
+  currentOwner,
+  runAsOwner,
+  encodeOwner,
 };

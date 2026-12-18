@@ -8,6 +8,9 @@
 
 const logger = require('../../utils/logger');
 const cryptoService = require('../cryptoService');
+// 归属上下文（测试环境可能未提供该能力，此时按无归属处理）
+const db = require('../../config/database');
+const currentOwner = typeof db.currentOwner === 'function' ? db.currentOwner : () => null;
 const ApiKeyModel = require('../../models/ApiKey');
 const catalog = require('./modelCatalog');
 
@@ -22,8 +25,25 @@ const providerConstructors = {
   glm: require('./providers/glm'),
 };
 
-/** @type {Map<string, object>} provider 名称 → Provider 实例 */
+/**
+ * Provider 实例缓存：Map<归属键, Map<provider 名称, 实例>>。
+ * 归属键为当前请求的数据归属（登录用户 / 设备），空串表示无归属的全局数据。
+ * 不同用户各自配置的 API Key 互不影响。
+ */
 const providerInstances = new Map();
+
+function instanceKey() {
+  return currentOwner() || '';
+}
+
+function instancesFor(key) {
+  let map = providerInstances.get(key);
+  if (!map) {
+    map = new Map();
+    providerInstances.set(key, map);
+  }
+  return map;
+}
 
 /**
  * 初始化所有 Provider 实例
@@ -44,14 +64,14 @@ async function initializeProviders() {
         }
         const decryptedKey = cryptoService.decryptApiKey(keyRecord.encrypted_key);
         const instance = new Constructor({ apiKey: decryptedKey });
-        providerInstances.set(providerName, instance);
+        instancesFor('').set(providerName, instance);
         logger.info(`[AI Adapter] Provider "${providerName}" 已初始化`);
       } catch (err) {
         logger.warn(`[AI Adapter] Provider "${providerName}" 初始化失败: ${err.message}`);
       }
     }
 
-    logger.info(`[AI Adapter] 已初始化 ${providerInstances.size} 个 Provider`);
+    logger.info(`[AI Adapter] 已初始化 ${instancesFor('').size} 个 Provider`);
   } catch (err) {
     logger.warn(`[AI Adapter] 初始化 Providers 失败（可能数据库未就绪）: ${err.message}`);
   }
@@ -81,7 +101,14 @@ function parseModelId(modelId) {
  * @returns {object|null} Provider 实例或 null
  */
 function route(providerName) {
-  const instance = providerInstances.get(providerName);
+  const key = instanceKey();
+  const instance = instancesFor(key).get(providerName);
+  if (instance) return instance;
+  // 设备身份（App 端服务器模式 AI 对话）没有自己的 API Key 时，沿用升级前遗留的全局 Key
+  if (key.startsWith('d:')) {
+    const fallback = instancesFor('').get(providerName);
+    if (fallback) return fallback;
+  }
   if (!instance) {
     logger.warn(`[AI Adapter] Provider "${providerName}" 不可用`);
     return null;
@@ -115,7 +142,7 @@ async function* chat(messages, options = {}) {
   const modelId = options.model || 'openai:gpt-6.3';
   const { provider: providerName, modelName } = parseModelId(modelId);
 
-  const provider = route(providerName);
+  const provider = await resolveProvider(providerName);
   if (!provider) {
     throw new Error(`Provider "${providerName}" 不可用，请先配置对应的 API Key`);
   }
@@ -175,7 +202,7 @@ async function chatSync(messages, options = {}) {
   const modelId = options.model || 'openai:gpt-6.3';
   const { provider: providerName, modelName } = parseModelId(modelId);
 
-  const provider = route(providerName);
+  const provider = await resolveProvider(providerName);
   if (!provider) {
     throw new Error(`Provider "${providerName}" 不可用，请先配置对应的 API Key`);
   }
@@ -192,7 +219,7 @@ async function chatSync(messages, options = {}) {
  */
 async function countTokens(messages, modelId) {
   const { provider: providerName } = parseModelId(modelId);
-  const provider = route(providerName);
+  const provider = await resolveProvider(providerName);
   if (!provider) {
     // 降级估算
     let totalChars = 0;
@@ -208,8 +235,29 @@ async function countTokens(messages, modelId) {
  * 获取当前已配置的所有 Provider 实例
  * @returns {Map<string, object>}
  */
+/**
+ * 取得当前归属下可用的 Provider 实例；尚未创建时按该归属下已生效的 API Key 懒加载创建。
+ * @returns {Promise<object|null>}
+ */
+async function resolveProvider(providerName) {
+  const existing = route(providerName);
+  if (existing) return existing;
+  const Constructor = providerConstructors[providerName];
+  if (!Constructor) return null;
+  try {
+    const keyRecord = await ApiKeyModel.findActiveByProvider(providerName);
+    if (!keyRecord) return null;
+    const instance = new Constructor({ apiKey: cryptoService.decryptApiKey(keyRecord.encrypted_key) });
+    instancesFor(instanceKey()).set(providerName, instance);
+    return instance;
+  } catch (err) {
+    logger.warn(`[AI Adapter] Provider "${providerName}" 初始化失败: ${err.message}`);
+    return null;
+  }
+}
+
 function getProviderInstances() {
-  return providerInstances;
+  return instancesFor(instanceKey());
 }
 
 /**
@@ -223,7 +271,7 @@ function refreshProvider(providerName, apiKey) {
     throw new Error(`未知 Provider: ${providerName}`);
   }
   const instance = new Constructor({ apiKey });
-  providerInstances.set(providerName, instance);
+  instancesFor(instanceKey()).set(providerName, instance);
   logger.info(`[AI Adapter] Provider "${providerName}" 已刷新`);
 }
 
@@ -232,7 +280,7 @@ function refreshProvider(providerName, apiKey) {
  * @param {string} providerName - Provider 名称
  */
 function removeProvider(providerName) {
-  const existed = providerInstances.delete(providerName);
+  const existed = instancesFor(instanceKey()).delete(providerName);
   if (existed) {
     logger.info(`[AI Adapter] Provider "${providerName}" 已失效`);
   }

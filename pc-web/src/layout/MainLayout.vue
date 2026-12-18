@@ -9,6 +9,7 @@
              bg-surface-800 text-white md:hidden"
     >
       <button
+        v-if="!isLoginPage"
         type="button"
         class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg
                hover:bg-white/10 active:bg-white/20 transition-colors"
@@ -61,7 +62,7 @@
     -->
     <Transition name="slide">
       <aside
-        v-if="ui.sidebarVisible"
+        v-if="ui.sidebarVisible && !isLoginPage"
         id="app-sidebar"
         class="fixed inset-y-0 left-0 z-50 w-64 bg-surface-800 text-white
                flex flex-col shrink-0
@@ -186,6 +187,32 @@
             <span class="w-2 h-2 rounded-full shrink-0" :class="deviceStatusClass"></span>
             <span class="truncate">{{ deviceStatusText }}</span>
           </div>
+
+          <!-- 账号区：已登录显示用户名与退出；未登录显示登录入口 -->
+          <div
+            v-if="!isLoginPage"
+            class="mt-3 pt-3 border-t border-white/10 flex items-center gap-2"
+            data-account-area
+          >
+            <template v-if="auth.isLoggedIn">
+              <span class="w-8 h-8 shrink-0 rounded-full bg-primary-600 text-white text-sm font-semibold flex items-center justify-center">{{ auth.initial }}</span>
+              <span class="flex-1 min-w-0 truncate text-sm text-white" :title="auth.user?.username">{{ auth.user?.username }}</span>
+              <button
+                type="button"
+                class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
+                data-logout
+                @click="onLogout"
+              >退出</button>
+            </template>
+            <template v-else>
+              <span class="flex-1 min-w-0 truncate text-xs text-gray-400">未登录</span>
+              <router-link
+                to="/login"
+                class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-600 text-white hover:bg-primary-700 transition-colors"
+                data-login
+              >登录</router-link>
+            </template>
+          </div>
         </div>
       </aside>
     </Transition>
@@ -205,7 +232,7 @@
     <!-- PC 端折叠状态下的展开浮层按钮（侧边栏收起时出现，支持拖动位置，点击恢复） -->
     <Transition name="fade">
       <button
-        v-if="!ui.isMobile && ui.pcSidebarCollapsed"
+        v-if="!isLoginPage && !ui.isMobile && ui.pcSidebarCollapsed"
         type="button"
         class="fixed z-40 w-10 h-10 flex items-center justify-center rounded-lg select-none touch-none
                bg-surface-800 text-white shadow-lg hover:bg-surface-700 transition-colors"
@@ -234,11 +261,20 @@ import { useRoute } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { useMessageStore } from '../stores/message'
 import { useMonitorStore } from '../stores/monitor'
+import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
 const ui = useUiStore()
 const messageStore = useMessageStore()
 const monitorStore = useMonitorStore()
+const auth = useAuthStore()
+
+/** 登录 / 注册页为独立全屏页，不显示侧边栏与展开按钮 */
+const isLoginPage = computed(() => route.path === '/login')
+
+function onLogout() {
+  auth.logout(route.fullPath)
+}
 
 /** 设备连接状态由 App.vue 通过 provide 注入，保持原有逻辑不变 */
 const deviceConnected = inject('deviceConnected', ref(false))

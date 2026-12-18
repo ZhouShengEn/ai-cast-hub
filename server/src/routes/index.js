@@ -8,6 +8,7 @@
  * - /file   → file.js   (文件传输)
  * - /stats  → stats.js  (用量统计)
  * - /health            (健康检查)
+ * - /auth              (auth.js   注册 / 登录 / 会话)
  */
 
 const { Router } = require('express');
@@ -18,6 +19,8 @@ const chatRoutes = require('./chat');
 const modelRoutes = require('./model');
 const fileRoutes = require('./file');
 const statsRoutes = require('./stats');
+// 账号：注册 / 登录 / 当前用户 / 退出登录
+const authRoutes = require('./auth');
 // 独立运维监控模块（全新解耦，不改动原有业务）
 const monitorModule = require('../modules/server-monitor');
 // 独立 HTTP 接口调试工具模块（接口列表/请求记录存服务端，全局共享一份）
@@ -108,6 +111,7 @@ router.use('/chat', chatRoutes);
 router.use('/model', modelRoutes);
 router.use('/file', fileRoutes);
 router.use('/stats', statsRoutes);
+router.use('/auth', authRoutes);
 
 // ---- 服务器运维监控模块（独立路由，复用全局设备认证） ----
 router.use('/server-monitor', monitorModule.router);

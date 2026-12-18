@@ -4,7 +4,7 @@ import axios from 'axios'
  * Axios 实例 — 自动认证 + 响应解包
  *
  * 基础路径: /api/v1
- * 自动注入请求头: X-Device-UUID, X-Transfer-Key
+ * 自动注入请求头: X-Device-UUID, X-Transfer-Key, Authorization (登录 token)
  * 统一响应处理: code===0 解包 data, code!==0 抛出错误
  */
 const client = axios.create({
@@ -22,6 +22,11 @@ client.interceptors.request.use((config) => {
   }
   if (transferKey) {
     config.headers['X-Transfer-Key'] = transferKey
+  }
+  // 已登录时携带会话 token（受保护接口据此识别用户并隔离数据）
+  const token = localStorage.getItem('aicast:token')
+  if (token) {
+    config.headers['Authorization'] = `Bearer ${token}`
   }
   return config
 })
@@ -49,6 +54,10 @@ client.interceptors.response.use(
     const err = new Error(message)
     err.status = error.response?.status
     err.originalError = error
+    // 已登录状态下收到 401：登录已失效（会话被注销等），通知全局清理登录态并回到登录页
+    if (err.status === 401 && error.config?.headers?.Authorization) {
+      window.dispatchEvent(new CustomEvent('aicast:auth-expired'))
+    }
     throw err
   }
 )

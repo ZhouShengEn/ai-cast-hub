@@ -1,7 +1,7 @@
 <template>
   <aside
     class="relative bg-white border-r border-gray-200 flex flex-col shrink-0 h-full"
-    :style="{ width: width + 'px' }"
+    :style="{ width: mobile ? '100%' : width + 'px' }"
     :class="resizing ? 'select-none' : ''"
     data-conv-panel
     :data-conv-width="width"
@@ -140,6 +140,8 @@
 import { nextTick, onUnmounted, ref } from 'vue'
 
 const props = defineProps({
+  /** 手机等窄屏：列表占满整行（与聊天区二选一显示） */
+  mobile: { type: Boolean, default: false },
   /** 对话列表 */
   conversations: { type: Array, default: () => [] },
   /** 当前选中对话 ID */

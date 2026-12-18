@@ -36,6 +36,7 @@ import { useDeviceStore } from './stores/device'
 import { useMessageStore } from './stores/message'
 import { useMessageTransfer } from './composables/useMessageTransfer'
 import { useUiStore } from './stores/ui'
+import { useAuthStore } from './stores/auth'
 import { useAntiTheft } from './composables/useAntiTheft'
 import MainLayout from './layout/MainLayout.vue'
 
@@ -43,6 +44,7 @@ const route = useRoute()
 const deviceStore = useDeviceStore()
 const messageStore = useMessageStore()
 const uiStore = useUiStore()
+const authStore = useAuthStore()
 const { connect: wsConnect, disconnect: wsDisconnect, onMessage, offMessage } = useWebSocket()
 const { startListening: startMessageListening, disconnect: disconnectMessageChannel } = useMessageTransfer()
 
@@ -161,6 +163,9 @@ onMounted(async () => {
 
   // 注册视口监听：窗口尺寸变化时自动切换 PC / 移动端布局模式
   uiStore.bindViewportListener()
+
+  // 登录失效（接口返回 401）：清理本地登录态并整页回到登录页，释放各页面已加载的用户数据
+  window.addEventListener('aicast:auth-expired', onAuthExpired)
 })
 
 onUnmounted(() => {
@@ -171,7 +176,14 @@ onUnmounted(() => {
   disconnectMessageChannel()
   wsDisconnect()
   uiStore.unbindViewportListener()
+  window.removeEventListener('aicast:auth-expired', onAuthExpired)
 })
+
+function onAuthExpired() {
+  if (!authStore.isLoggedIn) return
+  const redirect = route.fullPath && route.fullPath !== '/login' ? `&redirect=${encodeURIComponent(route.fullPath)}` : ''
+  window.location.assign(`/login?expired=1${redirect}`)
+}
 
 // ============================================================
 // 全局 Toast 通知系统

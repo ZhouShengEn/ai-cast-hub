@@ -4,7 +4,7 @@
     <aside
       v-show="!treeHidden"
       class="shrink-0 min-w-0 flex flex-col bg-surface-50 border-r border-surface-200 overflow-hidden"
-      :style="{ width: leftWidth + 'px' }"
+      :style="{ width: isMobile ? '100%' : leftWidth + 'px' }"
       data-md-tree
     >
       <div class="shrink-0 px-3 pt-3 pb-2 space-y-2 border-b border-surface-200/70">
@@ -276,7 +276,7 @@
 
     <!-- 文件树 ↔ 编辑器 分割线 -->
     <div
-      v-show="!treeHidden"
+      v-show="!treeHidden && !isMobile"
       class="w-1.5 shrink-0 cursor-col-resize transition-colors self-stretch"
       :class="resizing === 'left' ? 'bg-primary-400' : 'bg-surface-100 hover:bg-primary-200'"
       title="拖拽调整文件树宽度"
@@ -611,6 +611,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
 import { escapeHtml, htmlToMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
 import { buildDocxBlob, docxToMarkdown } from '../../utils/docx'
@@ -641,11 +642,19 @@ const hoverFolderId = ref('')
 const renameInputRef = ref(null)
 
 // 布局
+const ui = useUiStore()
 const layoutEl = ref(null)
 const leftWidth = ref(256)
-const treeHidden = ref(false)
+// 窄屏（手机）初始收起文件树，编辑器占满整行；点左侧 ▸ 以全屏列表方式打开文件树
+const isMobile = computed(() => (ui.viewportWidth > 0 ? ui.isMobile : window.innerWidth < 768))
+const treeHidden = ref(isMobile.value)
 const outlineWidth = ref(220)
-const outlineCollapsed = ref(false)
+const outlineCollapsed = ref(isMobile.value)
+
+// 手机：打开某篇文档后自动收起文件树，把整行留给编辑器
+watch(activeId, () => {
+  if (isMobile.value) treeHidden.value = true
+})
 const resizing = ref(null)
 
 // 拖拽

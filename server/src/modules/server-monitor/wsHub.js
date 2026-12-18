@@ -70,10 +70,23 @@ function initMonitorWs() {
   logger.info('[Monitor] WebSocket 已挂载到 /ws/monitor');
 
   wss.on('connection', async (ws, req) => {
-    // 认证：复用设备身份（URL 参数 deviceUuid + transferKey）
+    // 认证：必须携带登录 token（URL 参数 token）；deviceUuid 仅用于确定角色（admin / readonly）
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const deviceUuid = url.searchParams.get('deviceUuid');
-    const transferKey = url.searchParams.get('transferKey');
+    const token = url.searchParams.get('token');
+
+    let loggedIn = false;
+    try {
+      loggedIn = !!require('../../models/User').findSession(token);
+    } catch (e) {
+      loggedIn = false;
+    }
+
+    if (!loggedIn) {
+      ws.send(JSON.stringify({ type: 'error', payload: { message: '请先登录' } }));
+      ws.close(4001, 'auth failed');
+      return;
+    }
 
     let device = null;
     try {
@@ -83,7 +96,7 @@ function initMonitorWs() {
       logger.warn(`[Monitor] 设备模型查询失败: ${e.message}`);
     }
 
-    if (!device || (transferKey && device.transfer_key !== transferKey)) {
+    if (!device) {
       ws.send(JSON.stringify({ type: 'error', payload: { message: '认证失败' } }));
       ws.close(4001, 'auth failed');
       return;

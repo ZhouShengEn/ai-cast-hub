@@ -15,7 +15,7 @@ const config = require('./config');
 const { validateConfig } = require('./config');
 const { initDatabases, closeDatabases } = require('./config/database');
 const logger = require('./utils/logger');
-const deviceAuth = require('./middleware/deviceAuth');
+const requestAuth = require('./middleware/requestAuth');
 const errorHandler = require('./middleware/errorHandler');
 const { globalLimiter, chatLimiter } = require('./middleware/rateLimiter');
 const apiRoutes = require('./routes');
@@ -52,32 +52,11 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 // 全局限流
 app.use(globalLimiter);
 
-// ---- 设备认证中间件 ----
-// 白名单路由无需认证
-const authWhitelist = [
-  '/api/v1/health',
-  '/api/v1/server/info',
-  '/api/v1/device/register',
-  '/api/v1/device/bind-by-code',
-  '/api/v1/device/pair-code',
-  // 磁力下载的流媒体 / 文件下载接口：<video>/<audio> 标签与下载链接无法携带自定义认证头，
-  // 仅放行 GET 流接口（任务 UUID 不可枚举）；任务的创建/查询/删除等仍走全局设备认证。
-  '/api/v1/magnet-tool/stream',
-  // 注意：/api/v1/device/bind 已从白名单移除，必须经由 deviceAuth 校验调用方身份，
-  // 避免任意客户端伪造 X-Device-UUID 头与任意目标设备建立绑定（P0-2）。
-];
-
-app.use((req, res, next) => {
-  // 完全匹配或前缀匹配
-  const isWhitelisted = authWhitelist.some(
-    (path) => req.path === path || (req.path.startsWith(path + '/') && path !== '/api/v1/health')
-  ) || req.path === '/api/v1/health';
-
-  if (isWhitelisted) {
-    return next();
-  }
-  deviceAuth(req, res, next);
-});
+// ---- 请求认证中间件 ----
+// 白名单接口不认证；公开的设备接口沿用设备认证；
+// AI 对话 / 消息留存 / Markdown / HTTP 调试 / 磁力下载 / 服务监控必须登录，并按用户隔离数据。
+// 规则详见 middleware/requestAuth.js。
+app.use(requestAuth);
 
 // ============================================================
 // 挂载 API 路由

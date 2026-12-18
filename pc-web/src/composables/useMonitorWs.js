@@ -27,14 +27,16 @@ export function useMonitorWs() {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
     const deviceUuid = localStorage.getItem('deviceUuid')
     const transferKey = localStorage.getItem('transferKey')
-    if (!deviceUuid || !transferKey) {
-      console.warn('[MonitorWS] 缺少设备凭证，暂不连接')
+    // 服务监控需要登录：未登录时不建立连接（登录后刷新页面即可连上）
+    const token = localStorage.getItem('aicast:token')
+    if (!deviceUuid || !transferKey || !token) {
+      console.warn('[MonitorWS] 未登录或缺少设备凭证，暂不连接')
       return
     }
     closedByUser = false
     connectionState.value = 'connecting'
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const url = `${proto}//${window.location.host}/ws/monitor?deviceUuid=${encodeURIComponent(deviceUuid)}&transferKey=${encodeURIComponent(transferKey)}`
+    const url = `${proto}//${window.location.host}/ws/monitor?deviceUuid=${encodeURIComponent(deviceUuid)}&transferKey=${encodeURIComponent(transferKey)}&token=${encodeURIComponent(token)}`
     ws = new WebSocket(url)
 
     ws.onopen = () => {
@@ -49,9 +51,11 @@ export function useMonitorWs() {
         emit(msg.type, msg.payload)
       } catch (_) {}
     }
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       connectionState.value = 'disconnected'
       stopHeartbeat()
+      // 4001 = 登录已失效，不再重连
+      if (ev && ev.code === 4001) closedByUser = true
       if (!closedByUser) scheduleReconnect()
     }
     ws.onerror = () => { /* close 会随后触发 */ }

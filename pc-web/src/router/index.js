@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
 
 /** 路由懒加载：各页面视图 */
 const HomeView = () => import('../views/HomeView.vue')
@@ -14,6 +15,8 @@ const ServerMonitorNginx = () => import('../views/server-monitor/ServerMonitorNg
 const ServerMonitorAudit = () => import('../views/server-monitor/ServerMonitorAudit.vue')
 const ServerMonitorSettings = () => import('../views/server-monitor/ServerMonitorSettings.vue')
 
+// 登录 / 注册（独立全屏页，不显示侧边栏）
+const LoginView = () => import('../views/LoginView.vue')
 // HTTP 接口调试工具（独立小工具，记录存浏览器 localStorage）
 const HttpToolView = () => import('../views/HttpToolView.vue')
 // Markdown On（飞书式文档编辑器，文件与正文持久化在服务端）
@@ -26,19 +29,20 @@ const TextTool = () => import('../views/tools/TextTool.vue')
 const MagnetTool = () => import('../views/tools/MagnetTool.vue')
 
 const routes = [
-  { path: '/',     name: 'Home',     component: HomeView,     meta: { title: '首页 - 设备绑定' } },
+  { path: '/',     name: 'Home',     component: HomeView,     meta: { title: '首页 - 设备绑定', public: true } },
   { path: '/chat', name: 'Chat',     component: ChatView,     meta: { title: 'AI 对话' } },
-  { path: '/cast', name: 'Cast',     component: CastView,     meta: { title: '投屏接收' } },
-  { path: '/message', name: 'Message', component: MessageView, meta: { title: '消息' } },
+  { path: '/cast', name: 'Cast',     component: CastView,     meta: { title: '投屏接收', public: true } },
+  { path: '/message', name: 'Message', component: MessageView, meta: { title: '消息', public: true } },
+  { path: '/login', name: 'Login', component: LoginView, meta: { title: '登录', public: true } },
   { path: '/message-archive', name: 'MessageArchive', component: () => import('../views/MessageArchiveView.vue'), meta: { title: '消息留存' } },
   { path: '/markdown-tool', name: 'MarkdownTool', component: MarkdownTool, meta: { title: 'Markdown On' } },
   { path: '/http-tool', name: 'HttpTool', component: HttpToolView, meta: { title: 'HTTP 接口调试' } },
 
   // ---- 工具（左侧「工具」一级菜单下的二级子菜单，每个子项独立路由） ----
   { path: '/tools', redirect: '/tools/json' },
-  { path: '/tools/json', name: 'ToolJson', component: JsonTool, meta: { title: 'JSON 工具' } },
-  { path: '/tools/timestamp', name: 'ToolTimestamp', component: TimestampTool, meta: { title: '时间戳转换工具' } },
-  { path: '/tools/text', name: 'ToolText', component: TextTool, meta: { title: '文本处理工具' } },
+  { path: '/tools/json', name: 'ToolJson', component: JsonTool, meta: { title: 'JSON 工具', public: true } },
+  { path: '/tools/timestamp', name: 'ToolTimestamp', component: TimestampTool, meta: { title: '时间戳转换工具', public: true } },
+  { path: '/tools/text', name: 'ToolText', component: TextTool, meta: { title: '文本处理工具', public: true } },
   { path: '/tools/magnet', name: 'ToolMagnet', component: MagnetTool, meta: { title: '磁力链接下载' } },
 
   // ---- 服务器运维监控（独立模块） ----
@@ -55,9 +59,20 @@ const router = createRouter({
   routes,
 })
 
-/** 路由守卫：设置页面标题 */
+/**
+ * 路由守卫：设置页面标题 + 登录校验
+ *
+ * 首页、投屏接收、App 消息、JSON / 时间戳 / 文本处理工具无需登录；
+ * 其余页面（AI 对话、消息留存、Markdown On、HTTP 调试、磁力下载、服务监控）必须登录。
+ */
 router.beforeEach((to) => {
   document.title = to.meta.title || 'AI Cast Hub'
+  const auth = useAuthStore()
+  if (to.path === '/login') {
+    return auth.isLoggedIn && to.query.expired !== '1' ? { path: '/' } : true
+  }
+  if (to.meta.public || auth.isLoggedIn) return true
+  return { path: '/login', query: { redirect: to.fullPath } }
 })
 
 export default router

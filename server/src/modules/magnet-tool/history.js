@@ -5,16 +5,17 @@
  * 重启后历史记录自动恢复。只保存可序列化的公开字段，不保存 torrent 运行时对象。
  */
 
-const { dataStore } = require('../../config/database')
+const { dataStore, currentOwner, runAsOwner } = require('../../config/database')
 
 const KEY = 'magnetTool.history'
 
 /** 历史记录条数上限，超出时丢弃最旧的终态记录，避免 store.json 无限膨胀 */
 const MAX_HISTORY = 100
 
-/** 内存缓存（延迟加载：确保在 initDatabases 之后读取磁盘数据） */
-let cache = null
-let flushTimer = null
+/** 内存缓存（延迟加载：确保在 initDatabases 之后读取磁盘数据）。
+ *  按数据归属分开缓存：不同用户的历史互不可见，键为归属标识（空串 = 无归属的全局键值） */
+const caches = new Map()
+const flushTimers = new Map()
 
 /** 任务状态集合 */
 const ACTIVE_STATUSES = ['metadata', 'downloading']
@@ -25,27 +26,37 @@ function load() {
   return Array.isArray(value) ? value : []
 }
 
+function cacheKey() {
+  return currentOwner() || ''
+}
+
 function getCache() {
-  if (!cache) cache = load()
-  return cache
+  const key = cacheKey()
+  if (!caches.has(key)) caches.set(key, load())
+  return caches.get(key)
 }
 
 function scheduleFlush() {
-  if (flushTimer) return
-  flushTimer = setTimeout(() => {
-    flushTimer = null
-    dataStore.set(KEY, getCache())
+  const key = cacheKey()
+  if (flushTimers.has(key)) return
+  const owner = currentOwner()
+  const timer = setTimeout(() => {
+    flushTimers.delete(key)
+    runAsOwner(owner, () => {
+      if (caches.has(key)) dataStore.set(KEY, caches.get(key))
+    })
   }, 800)
-  if (flushTimer.unref) flushTimer.unref()
+  if (timer.unref) timer.unref()
+  flushTimers.set(key, timer)
 }
 
-/** 立即落盘（关闭服务时调用） */
+/** 立即落盘（关闭服务时调用）：逐个归属写回各自的命名空间 */
 function flushNow() {
-  if (flushTimer) {
-    clearTimeout(flushTimer)
-    flushTimer = null
+  for (const timer of flushTimers.values()) clearTimeout(timer)
+  flushTimers.clear()
+  for (const [key, list] of caches) {
+    runAsOwner(key || null, () => dataStore.set(KEY, list))
   }
-  if (cache) dataStore.set(KEY, cache)
   dataStore.flush()
 }
 

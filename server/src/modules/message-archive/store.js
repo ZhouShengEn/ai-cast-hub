@@ -9,12 +9,18 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { dataStore } = require('../../config/database');
+const { ownerDataDir } = require('../../utils/ownerPaths');
 
 const KEY_CONV = 'messageArchive.conversations';
 const KEY_MSG = 'messageArchive.messages';
 const KEY_FILE = 'messageArchive.files';
 
 const DATA_DIR = path.join(__dirname, '..', '..', '..', 'data', 'message-archive');
+
+/** 当前数据归属的文件目录（登录用户各自独立；无归属时为原始目录） */
+function dataDir() {
+  return ownerDataDir(DATA_DIR)
+}
 
 /** 单文件上限 10GB（流式上传接口；base64 接口仍受全局 JSON 体积限制） */
 const FILE_LIMIT = 10 * 1024 * 1024 * 1024;
@@ -45,7 +51,7 @@ function nextId(list) {
   return next;
 }
 function ensureDir() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(dataDir())) fs.mkdirSync(dataDir(), { recursive: true });
 }
 
 function publicConv(c) {
@@ -114,7 +120,7 @@ function deleteConversation(id) {
     let changed = false;
     for (const f of files) {
       if (Number(f.conversation_id) === Number(id)) {
-        try { fs.unlinkSync(path.join(DATA_DIR, String(f.id))); } catch (_) {}
+        try { fs.unlinkSync(path.join(dataDir(), String(f.id))); } catch (_) {}
         changed = true;
       } else {
         keep.push(f);
@@ -256,7 +262,7 @@ function deleteMessage(id) {
   if (removed && removed.type === 'file' && removed.file_id) {
     const stillUsed = next.some((m) => m.type === 'file' && String(m.file_id) === String(removed.file_id));
     if (!stillUsed) {
-      try { fs.unlinkSync(path.join(DATA_DIR, String(removed.file_id))); } catch (_) {}
+      try { fs.unlinkSync(path.join(dataDir(), String(removed.file_id))); } catch (_) {}
       const files = read(KEY_FILE);
       const keep = files.filter((f) => String(f.id) !== String(removed.file_id));
       if (keep.length !== files.length) write(KEY_FILE, keep);
@@ -282,10 +288,10 @@ function saveFile({ name, mimeType, base64, conversationId = null }) {
     conversation_id: conversationId != null && conversationId !== '' ? Number(conversationId) : null,
     created_at: new Date().toISOString(),
   };
-  fs.writeFileSync(path.join(DATA_DIR, id), buffer);
+  fs.writeFileSync(path.join(dataDir(), id), buffer);
   const committed = commitFileRecord(rec);
   if (!committed) {
-    try { fs.unlinkSync(path.join(DATA_DIR, id)); } catch (_) {}
+    try { fs.unlinkSync(path.join(dataDir(), id)); } catch (_) {}
     return { error: `文件数量已达上限（${MAX_FILES} 个），请先清除旧文件` };
   }
   return { file: committed };
@@ -312,12 +318,12 @@ function openUploadStream({ name, mimeType, conversationId = null } = {}) {
       : null,
     created_at: new Date().toISOString(),
   };
-  return { record, filePath: path.join(DATA_DIR, record.id) };
+  return { record, filePath: path.join(dataDir(), record.id) };
 }
 
 /** 提交流式上传：写入文件索引，空文件视为失败并清理 */
 function commitUpload(record) {
-  const filePath = path.join(DATA_DIR, record.id);
+  const filePath = path.join(dataDir(), record.id);
   let size = 0;
   try {
     size = fs.statSync(filePath).size;
@@ -340,7 +346,7 @@ function commitUpload(record) {
 /** 清理未完成 / 失败的上传文件 */
 function discardUpload(record) {
   try {
-    fs.unlinkSync(path.join(DATA_DIR, record.id));
+    fs.unlinkSync(path.join(dataDir(), record.id));
   } catch (_) {
     /* 已不存在则忽略 */
   }
@@ -364,7 +370,7 @@ function clearFiles(ids = []) {
   for (const f of list) {
     if (!wanted.has(String(f.id)) || f.cleared_at) continue;
     try {
-      const filePath = path.join(DATA_DIR, f.id);
+      const filePath = path.join(dataDir(), f.id);
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     } catch (_) {
       /* 磁盘文件已不存在时仍标记为已清除 */
@@ -380,20 +386,43 @@ function findFile(id) {
 }
 function getFilePath(id) {
   ensureDir();
-  const candidate = path.join(DATA_DIR, path.basename(String(id)));
+  const candidate = path.join(dataDir(), path.basename(String(id)));
   return fs.existsSync(candidate) ? candidate : null;
 }
 
 /** 清理没有元数据记录的残留上传文件（进程崩溃/中断上传遗留），按 mtime 超时清理 */
+/**
+ * 把升级前直接放在基础目录中的文件迁入当前归属的目录（仅由历史数据继承流程调用）。
+ * 必须在数据归属上下文内执行。
+ */
+function adoptLegacyFiles() {
+  const target = dataDir()
+  if (target === DATA_DIR) return 0
+  if (!fs.existsSync(DATA_DIR)) return 0
+  fs.mkdirSync(target, { recursive: true })
+  let moved = 0
+  for (const name of fs.readdirSync(DATA_DIR)) {
+    const src = path.join(DATA_DIR, name)
+    let st = null
+    try { st = fs.statSync(src) } catch (_) { continue }
+    if (!st.isFile()) continue
+    try {
+      fs.renameSync(src, path.join(target, name))
+      moved += 1
+    } catch (_) {}
+  }
+  return moved
+}
+
 function cleanupOrphanFiles(maxAgeMs = 6 * 60 * 60 * 1000) {
   let removed = 0;
   try {
-    if (!fs.existsSync(DATA_DIR)) return 0;
+    if (!fs.existsSync(dataDir())) return 0;
     const known = new Set(read(KEY_FILE).map((f) => String(f.id)));
     const now = Date.now();
-    for (const name of fs.readdirSync(DATA_DIR)) {
+    for (const name of fs.readdirSync(dataDir())) {
       if (known.has(name)) continue;
-      const fp = path.join(DATA_DIR, name);
+      const fp = path.join(dataDir(), name);
       try {
         const st = fs.statSync(fp);
         if (st.isFile() && now - st.mtimeMs > maxAgeMs) {
@@ -406,7 +435,7 @@ function cleanupOrphanFiles(maxAgeMs = 6 * 60 * 60 * 1000) {
     for (const f of read(KEY_FILE)) {
       if (!f.cleared_at) continue;
       try {
-        const fp = path.join(DATA_DIR, String(f.id));
+        const fp = path.join(dataDir(), String(f.id));
         if (fs.existsSync(fp)) { fs.unlinkSync(fp); removed += 1; }
       } catch (_) {}
     }
@@ -415,6 +444,7 @@ function cleanupOrphanFiles(maxAgeMs = 6 * 60 * 60 * 1000) {
 }
 
 module.exports = {
+  adoptLegacyFiles,
   listConversations, createConversation, deleteConversation, updateConversation,
   listMessages, createMessage, updateMessage, deleteMessage,
   saveFile, listFiles, findFile, getFilePath, publicFile,

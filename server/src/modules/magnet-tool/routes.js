@@ -180,7 +180,7 @@ function contentDisposition(type, filename) {
 router.get('/stream/:id/:fileIndex', async (req, res) => {
   let stream = null
   try {
-    const task = manager.getRuntimeTask(req.params.id)
+    const task = manager.getRuntimeTask(req.params.id, true)
     if (!task) return fail(res, 404, '任务不存在或已被删除')
 
     const index = Number(req.params.fileIndex)

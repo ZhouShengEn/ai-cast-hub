@@ -25,6 +25,7 @@
   - [4.11 HTTP 接口调试](#411-http-接口调试)
   - [4.12 工具箱](#412-工具箱)
   - [4.13 服务监控](#413-服务监控)
+  - [4.14 用户登录与数据隔离](#414-用户登录与数据隔离)
 - [5. 协议规范](#5-协议规范)
   - [5.1 REST API](#51-rest-api)
   - [5.2 WebSocket 信令](#52-websocket-信令)
@@ -158,6 +159,7 @@ graph TB
 
 | 路由 | 页面 | 职责 |
 |------|------|------|
+| `/login` | `LoginView` | 登录 / 注册（独立全屏页） |
 | `/` | `HomeView` | 6 位连接码展示与刷新、已配对设备列表（在线点/离线时间/尝试连接/解绑）、三步配对引导 |
 | `/cast` | `CastView` | 投屏接收：画面渲染、画质切换、系统声音开关、快捷控制按钮（Home/Back/多任务/音量/截图/电源/停止） |
 | `/chat` | `ChatView` | AI 对话：会话列表、流式气泡、模型选择、对话参数（temperature / maxTokens）、图片与文件附件（单文件上限 50MB）、多 API Key 管理、Token 用量与费用估算 |
@@ -596,16 +598,57 @@ sequenceDiagram
 
 ---
 
+### 4.14 用户登录与数据隔离
+
+PC Web 提供简单的**注册 / 登录**功能（`/login`）。登录状态保存在浏览器 `localStorage` 中，服务端会话**不设过期时间**——关闭浏览器、重启电脑后仍保持登录，直到主动点击「退出」或会话被注销。密码使用 `scrypt` 加盐哈希存储。
+
+**哪些功能需要登录、哪些数据彼此隔离：**
+
+| 分类 | 页面 / 接口 | 说明 |
+|------|------------|------|
+| 无需登录，不隔离 | 首页、投屏接收、App 消息、JSON 工具、时间戳转换、文本处理；`/api/v1/device/*`、`/api/v1/webrtc/config`、设备 WebSocket `/ws` | 投屏、消息、防盗等与 App 交互的能力沿用原有的设备身份（`X-Device-UUID`），行为与升级前一致 |
+| 需要登录，按用户隔离 | AI 对话（会话、消息、附件、API Key、用量统计）、消息留存、Markdown On、HTTP 接口调试、磁力下载 | 每个登录用户只能看到自己创建的数据；接口未登录时返回 `401` |
+| 需要登录，系统级共享 | 服务监控（`/api/v1/server-monitor/*` 与 `/ws/monitor`） | 监控对象是服务器本身，不按用户拆分；未登录无法访问 |
+
+**实现方式**：请求携带 `Authorization: Bearer <token>`，认证中间件（`server/src/middleware/requestAuth.js`）识别用户后，通过 `AsyncLocalStorage` 给整个请求链路绑定一个「数据归属」（`u:<userId>`）。统一存储层 `dataStore` 据此把读写路由到 `store.json` 中该用户的命名空间（`__ns`），各业务模块无需逐层传递用户参数。
+
+```mermaid
+graph LR
+  A[请求] --> B{携带 token?}
+  B -- 是 --> C[查找会话 → 用户]
+  C --> D[归属 u:userId]
+  B -- 否 --> E{受保护接口?}
+  E -- 是，且非 AI 接口 --> F[401 请先登录]
+  E -- AI 对话 / 模型 / 统计 --> G[设备认证 → 归属 d:deviceUuid]
+  E -- 否 --> H[设备认证，无归属]
+  D --> I[dataStore 读写该用户的命名空间]
+  G --> J[dataStore 读写该设备的命名空间]
+  H --> K[全局键值]
+```
+
+**几点约定：**
+
+- **App 端「服务器模式」AI 对话**不登录也可用：数据按设备隔离；设备自己没有配置 API Key 时，沿用升级前遗留的全局 Key（只能调用，读不到密钥）。
+- **升级前的历史数据**（AI 对话、消息留存、Markdown、HTTP 接口、磁力历史、API Key）由**第一个注册的账号**一次性继承，之后注册的账号从空数据开始（`services/legacyClaim.js`）。
+- 消息留存与对话附件的磁盘文件按归属分目录存放：`server/data/<模块>/owners/<归属>/`。
+- 登录 / 注册接口按 IP 限流（每分钟 10 次）；登录接口不区分「用户名不存在」与「密码错误」。
+
+**窄屏（手机）适配**：左侧导航在 768px 以下自动切换为顶部栏 + 抽屉菜单；AI 对话在手机上「会话列表」与「聊天区」二选一占满整行（左上角 `▸` 切换）；Markdown On 在手机上默认收起文件树与大纲，编辑器占满整行。
+
+---
+
 ## 5. 协议规范
 
 ### 5.1 REST API
 
-统一响应 `{ code, data, message }`，`code:0` 成功。除白名单外需 `X-Device-UUID` 头。
-**认证白名单**：`/health`、`/server/info`、`/device/register`、`/device/bind`、`/device/bind-by-code`、`/device/pair-code`。
+统一响应 `{ code, data, message }`，`code:0` 成功。除白名单外需 `X-Device-UUID` 头；受保护接口（见 §4.14）还需 `Authorization: Bearer <token>`。
+**认证白名单**：`/health`、`/server/info`、`/device/register`、`/device/bind-by-code`、`/device/pair-code`、`/auth/register`、`/auth/login`、`/magnet-tool/stream`（仅播放流）。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/v1/health` | 健康检查 |
+| POST | `/api/v1/auth/register`、`/api/v1/auth/login` | 注册 / 登录，返回 `{ token, user }`（会话永不过期） |
+| GET / POST | `/api/v1/auth/me`、`/api/v1/auth/logout` | 当前用户 / 退出登录（注销当前 token） |
 | GET | `/api/v1/server/info` | 返回 `{port, localIp, serverUrl}`，供生成连接/二维码 |
 | GET | `/api/v1/webrtc/config` | 返回 `{iceServers}`（2 个 Google STUN + 可选 TURN） |
 | POST | `/api/v1/device/register` | 注册设备，下发 transferKey |
@@ -766,7 +809,7 @@ ai-cast-hub/
 │   └── src/
 │       ├── index.js             # 唯一入口：中间件、WS、优雅关闭
 │       ├── config/              # index.js(全局) + database.js
-│       ├── models/              # Device / Conversation / Message / FileTransfer / ApiKey / TokenUsage
+│       ├── models/              # Device / User / Conversation / Message / FileTransfer / ApiKey / TokenUsage
 │       ├── routes/              # index / device / chat / model / file / stats
 │       ├── modules/             # 扩展功能模块（各自独立路由 + 存储）
 │       │   ├── chat-attachments/   # AI 对话附件上传 / 预览
@@ -781,7 +824,7 @@ ai-cast-hub/
 │       │   ├── sandbox/         # dockerManager / codeExecutor（未启用）
 │       │   ├── cryptoService.js # AES-256-GCM
 │       │   └── storage/         # tempCleanup
-│       ├── middleware/          # deviceAuth / errorHandler / rateLimiter
+│       ├── middleware/          # requestAuth（登录 + 设备认证 + 数据归属）/ deviceAuth / errorHandler / rateLimiter
 │       ├── ws/                  # index / handler / roomManager
 │       └── utils/               # logger / validators / uid
 │
@@ -979,7 +1022,7 @@ flutter build apk --debug --split-per-abi --target-platform android-arm64
 | 项 | 现状 | 影响 |
 |----|------|------|
 | **服务端持久化** | 设备与绑定关系落盘 `device-store.json`；扩展模块数据落盘 `server/data/<模块>/`；AI 会话 / 消息 / 文件传输记账仍是内存 Map，MySQL 连接池已建但业务层未接入 | **进程重启后 AI 对话历史与文件传输记账丢失**（设备配对关系保留） |
-| **认证强度** | `X-Transfer-Key` 可选；register/bind/pair-code 均在白名单 | 仅适用局域网可信环境，公网需前置鉴权 |
+| **认证强度** | 设备接口的 `X-Transfer-Key` 仍为可选，register / pair-code 在白名单（投屏、消息链路保持原有方式）；AI、留存、文档、调试、磁力、监控等数据接口已要求登录并按用户隔离 | 设备接口仅适用可信环境，公网部署建议在前置网关加访问控制 |
 | **P2P 打洞成功率** | 两端均已改为从 `/webrtc/config` 取 ICE 配置（STUN + TURN），不再硬编码 STUN；但企业网络若同时封 UDP 与 TCP:3478，仍需开启 `turns:`（见 turn-deployment.md §9.4） | P2P 打不通时自动回落 TURN 中继：能用，但延迟/带宽不如直连，投屏清晰度可能降档 |
 | **浏览器 mDNS 候选** | Chrome 未获媒体授权时会把局域网 IP 匿名化成 `xxxx.local`，Android 端 libwebrtc 不解析 mDNS 候选 | 同一局域网内无法利用 host 候选直连，只能靠 srflx 回环或 TURN |
 | **系统音频** | AudioPlaybackCapture 只能采「允许被捕获的应用播放声」 | 通知音/键盘音/系统 UI 音/DRM 内容采集不到（Android 硬限制） |

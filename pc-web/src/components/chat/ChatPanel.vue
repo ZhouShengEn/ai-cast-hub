@@ -4,6 +4,7 @@
     <Transition name="slide">
       <ConversationList
         v-if="showSidebar"
+        :mobile="isMobile"
         :conversations="store.sortedConversations"
         :active-id="store.activeConversationId"
         @create="handleCreate"
@@ -14,8 +15,8 @@
       />
     </Transition>
 
-    <!-- 中间：消息区 -->
-    <div class="flex-1 flex flex-col min-w-0">
+    <!-- 中间：消息区（手机上与左侧列表二选一显示，各自占满整行） -->
+    <div v-show="!isMobile || !showSidebar" class="flex-1 flex flex-col min-w-0">
       <!-- 顶部工具栏：小屏自动换行，避免模型配置挤压重叠 -->
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 sm:px-4 py-2 border-b border-gray-100 bg-white shrink-0">
         <div class="flex items-center gap-2 min-w-0">
@@ -125,6 +126,7 @@
 import { ref, computed, nextTick, inject, onMounted } from 'vue'
 import { useChatStore } from '../../stores/chat'
 import { useDeviceStore } from '../../stores/device'
+import { useUiStore } from '../../stores/ui'
 import modelApi from '../../api/model'
 import statsApi from '../../api/stats'
 import ConversationList from './ConversationList.vue'
@@ -140,7 +142,10 @@ const showToast = inject('showToast', () => {})
 const store = useChatStore()
 const deviceStore = useDeviceStore()
 
-const showSidebar = ref(true)
+// 窄屏（手机）初始不展开会话列表，直接进入聊天区；点左上角 ▸ 再看列表
+const ui = useUiStore()
+const isMobile = computed(() => (ui.viewportWidth > 0 ? ui.isMobile : window.innerWidth < 768))
+const showSidebar = ref(!isMobile.value)
 const showTokenUsage = ref(false)
 const models = ref([])
 const providers = ref([])
@@ -370,6 +375,8 @@ async function handleSelect(convId) {
   try {
     await store.selectConversation(convId)
     scrollToBottom()
+    // 手机：选中会话后收起列表，把整行留给聊天区
+    if (isMobile.value) showSidebar.value = false
   } catch (err) {
     showToast('加载消息失败: ' + err.message, 'error')
   }

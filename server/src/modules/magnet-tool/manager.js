@@ -16,6 +16,7 @@ const crypto = require('crypto')
 
 const logger = require('../../utils/logger')
 const history = require('./history')
+const { dataStore, currentOwner, runAsOwner } = require('../../config/database')
 const metadataCache = require('./metadata')
 const { parseMagnet, getFileKind } = require('./magnet')
 
@@ -222,7 +223,8 @@ function serialize(task) {
 }
 
 function persist(task) {
-  history.upsertHistory(serialize(task))
+  // 定时器 / 回调不在原请求上下文内，按任务自身的归属写回，避免串到其他用户
+  return runAsOwner(task.owner ?? null, () => history.upsertHistory(serialize(task)))
 }
 
 // ============================================================
@@ -371,6 +373,15 @@ function ensureTicker() {
 function hydrate() {
   if (hydrated) return
   hydrated = true
+  // 逐个归属载入各自的历史；null 表示升级前遗留的全局数据
+  for (const owner of [null, ...dataStore.owners()]) {
+    runAsOwner(owner, () => hydrateOwner(owner))
+  }
+  // 清理历史中已不存在任务的遗留下载目录，回收磁盘
+  pruneOrphanDownloadDirs()
+}
+
+function hydrateOwner(owner) {
   let mutated = false
   const seenHashes = new Set()
   for (const record of history.listHistory()) {
@@ -386,6 +397,7 @@ function hydrate() {
     }
     const task = {
       ...record,
+      owner,
       error: record.error || '',
       files: Array.isArray(record.files) ? record.files.map((f) => ({ ...f })) : [],
       savePath: savePathFor(record.id),
@@ -415,8 +427,6 @@ function hydrate() {
       if (task) history.upsertHistory(serialize(task))
     })
   }
-  // 清理历史中已不存在任务的遗留下载目录，回收磁盘
-  pruneOrphanDownloadDirs()
 }
 
 // ============================================================
@@ -648,7 +658,9 @@ async function addTorrent(task, parsed) {
 /** 全部任务（按创建时间倒序，含实时进度） */
 function listTasks() {
   hydrate()
+  const owner = currentOwner()
   return [...tasks.values()]
+    .filter((task) => task.owner === owner)
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     .map((task) => serialize(task))
 }
@@ -656,13 +668,19 @@ function listTasks() {
 function getTask(id) {
   hydrate()
   const task = tasks.get(id)
+  if (!task || task.owner !== currentOwner()) return null
   return task ? serialize(task) : null
 }
 
 /** 内部使用：取运行时任务（含 torrent / savePath / 内部状态） */
-function getRuntimeTask(id) {
+/** anyOwner=true 用于免登录的流播放接口（仅凭不可枚举的任务 id 访问） */
+function getRuntimeTask(id, anyOwner = false) {
   hydrate()
   if (!isSafeId(id)) return null
+  if (!anyOwner) {
+    const task = tasks.get(id)
+    if (!task || task.owner !== currentOwner()) return null
+  }
   return tasks.get(id) || null
 }
 
@@ -690,7 +708,8 @@ async function createTask(rawMagnet) {
   if (parsed.error) throw httpError(400, parsed.error)
 
   const now = Date.now()
-  const existing = [...tasks.values()].find((task) => task.infoHash === parsed.infoHash)
+  const owner = currentOwner()
+  const existing = [...tasks.values()].find((task) => task.owner === owner && task.infoHash === parsed.infoHash)
 
   // 同一磁力链接（infoHash）只保留一条任务 / 历史记录：复用原记录并把时间更新为最近一次
   if (existing) {
@@ -760,6 +779,7 @@ async function createTask(rawMagnet) {
     id,
     magnet: parsed.magnet,
     infoHash: parsed.infoHash,
+    owner,
     name: parsed.name || '',
     status: 'metadata',
     error: '',
@@ -793,7 +813,7 @@ async function createTask(rawMagnet) {
 async function pauseTask(id) {
   hydrate()
   const task = tasks.get(id)
-  if (!task) throw httpError(404, '任务不存在或已被删除')
+  if (!task || task.owner !== currentOwner()) throw httpError(404, '任务不存在或已被删除')
   if (!ACTIVE_STATUSES.includes(task.status)) {
     throw httpError(400, task.status === 'done' ? '任务已完成，无需暂停' : '当前任务不在下载中，无需暂停')
   }
@@ -814,7 +834,7 @@ async function pauseTask(id) {
 async function resumeTask(id) {
   hydrate()
   const task = tasks.get(id)
-  if (!task) throw httpError(404, '任务不存在或已被删除')
+  if (!task || task.owner !== currentOwner()) throw httpError(404, '任务不存在或已被删除')
   if (ACTIVE_STATUSES.includes(task.status)) return serialize(task)
   if (task.status === 'done') throw httpError(400, '任务已完成，无需继续下载')
 
@@ -835,13 +855,13 @@ async function resumeTask(id) {
 async function deleteTask(id) {
   hydrate()
   const task = tasks.get(id)
-  if (!task) throw httpError(404, '任务不存在或已被删除')
+  if (!task || task.owner !== currentOwner()) throw httpError(404, '任务不存在或已被删除')
   clearTimers(task)
   task.addToken = null
   const torrent = task.torrent
   task.torrent = null
   tasks.delete(id)
-  history.removeHistory(id)
+  runAsOwner(task.owner ?? null, () => history.removeHistory(id))
   await removeTorrent(torrent, true)
   // 双保险：清理该任务专属下载目录（只允许位于 DOWNLOAD_ROOT 内）
   try {
