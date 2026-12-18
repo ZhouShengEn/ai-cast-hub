@@ -67,6 +67,7 @@ function publicMessage(m, fileMap = null) {
     content: m.content || '',
     fileId: m.file_id || null,
     fileName: file?.file_name || null,
+    fileMimeType: file?.mime_type || null,
     fileSize: typeof file?.size === 'number' ? file.size : null,
     fileCleared: m.type === 'file' ? (!file || !!file.cleared_at) : false,
     createdAt: m.created_at,
