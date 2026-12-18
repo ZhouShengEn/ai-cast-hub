@@ -691,7 +691,12 @@ async function startDownload(rawMagnet) {
   formError.value = ''
   try {
     const res = await magnetApi.createMagnetTask(magnet)
-    if (res?.reused) {
+    if (res?.shared) {
+      const status = res?.task?.status
+      if (status === 'done') toast?.('服务器上已有该文件，已直接加入你的历史记录（无需重复下载）', 'info')
+      else if (status === 'metadata' || status === 'downloading') toast?.('该文件正在下载中，已加入你的历史记录，与其它下载共用进度', 'info')
+      else toast?.('已加入你的历史记录，接着下载服务器上未完成的部分', 'info')
+    } else if (res?.reused) {
       const status = res?.task?.status
       if (status === 'done') toast?.('该磁力链接已下载完成，已更新历史记录时间', 'info')
       else if (status === 'metadata' || status === 'downloading') toast?.('该磁力链接已在下载中，已更新历史记录时间', 'info')

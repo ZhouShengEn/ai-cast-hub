@@ -9,7 +9,6 @@
              bg-surface-800 text-white md:hidden"
     >
       <button
-        v-if="!isLoginPage"
         type="button"
         class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg
                hover:bg-white/10 active:bg-white/20 transition-colors"
@@ -62,7 +61,7 @@
     -->
     <Transition name="slide">
       <aside
-        v-if="ui.sidebarVisible && !isLoginPage"
+        v-if="ui.sidebarVisible"
         id="app-sidebar"
         class="fixed inset-y-0 left-0 z-50 w-64 bg-surface-800 text-white
                flex flex-col shrink-0
@@ -190,7 +189,6 @@
 
           <!-- 账号区：已登录显示用户名与退出；未登录显示登录入口 -->
           <div
-            v-if="!isLoginPage"
             class="mt-3 pt-3 border-t border-white/10 flex items-center gap-2"
             data-account-area
           >
@@ -232,7 +230,7 @@
     <!-- PC 端折叠状态下的展开浮层按钮（侧边栏收起时出现，支持拖动位置，点击恢复） -->
     <Transition name="fade">
       <button
-        v-if="!isLoginPage && !ui.isMobile && ui.pcSidebarCollapsed"
+        v-if="!ui.isMobile && ui.pcSidebarCollapsed"
         type="button"
         class="fixed z-40 w-10 h-10 flex items-center justify-center rounded-lg select-none touch-none
                bg-surface-800 text-white shadow-lg hover:bg-surface-700 transition-colors"
@@ -268,9 +266,6 @@ const ui = useUiStore()
 const messageStore = useMessageStore()
 const monitorStore = useMonitorStore()
 const auth = useAuthStore()
-
-/** 登录 / 注册页为独立全屏页，不显示侧边栏与展开按钮 */
-const isLoginPage = computed(() => route.path === '/login')
 
 function onLogout() {
   auth.logout(route.fullPath)

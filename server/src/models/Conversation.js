@@ -4,7 +4,17 @@
  * 对话列表与参数配置跟随服务端重启保留，复用 config/database 的 dataStore。
  */
 
-const { dataStore } = require('../config/database');
+const db = require('../config/database');
+const { dataStore } = db;
+
+/**
+ * 数据是否属于指定设备。
+ * 登录用户的数据已按用户整体隔离（含从升级前继承的旧对话），此时不再按设备区分。
+ */
+function belongsToDevice(convo, deviceId) {
+  if (typeof db.isUserScope === 'function' && db.isUserScope()) return true;
+  return convo.device_id === deviceId;
+}
 
 const KEY = 'chat.conversations';
 
@@ -63,7 +73,7 @@ async function create(deviceId, modelProvider, modelName, title = '新对话', c
 /** 确保每个设备存在且仅存在一条常驻主对话 */
 async function ensurePrimary(deviceId, model = 'openai:gpt-6.3') {
   const existing = readAll()
-    .find((c) => c.device_id === deviceId && c.is_primary === true);
+    .find((c) => belongsToDevice(c, deviceId) && c.is_primary === true);
   if (existing) return existing;
   const colonIdx = model.indexOf(':');
   const provider = colonIdx === -1 ? 'openai' : model.substring(0, colonIdx);
@@ -84,13 +94,13 @@ async function findById(id) {
 
 async function findByDevice(deviceId, limit = 20, offset = 0) {
   return readAll()
-    .filter((c) => c.device_id === deviceId)
+    .filter((c) => belongsToDevice(c, deviceId))
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
     .slice(offset, offset + limit);
 }
 
 async function countByDevice(deviceId) {
-  return readAll().filter((c) => c.device_id === deviceId).length;
+  return readAll().filter((c) => belongsToDevice(c, deviceId)).length;
 }
 
 async function deleteById(id) {

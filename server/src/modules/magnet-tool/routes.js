@@ -69,7 +69,12 @@ router.post('/tasks', async (req, res) => {
     }
     const result = await manager.createTask(magnet)
     let message = '已开始解析并下载'
-    if (result.reused) {
+    if (result.shared) {
+      const status = result.task && result.task.status
+      if (status === 'done') message = '服务器上已有该文件，已直接加入你的历史记录（无需重复下载）'
+      else if (status === 'metadata' || status === 'downloading') message = '该文件正在下载中，已加入你的历史记录，与其它下载共用进度'
+      else message = '已加入你的历史记录，接着下载服务器上未完成的部分'
+    } else if (result.reused) {
       const status = result.task && result.task.status
       if (status === 'done') message = '该磁力链接已下载完成，已更新历史记录时间'
       else if (status === 'metadata' || status === 'downloading') message = '该磁力链接已在下载中，已更新历史记录时间'

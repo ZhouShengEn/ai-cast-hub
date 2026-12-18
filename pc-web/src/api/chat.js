@@ -1,4 +1,5 @@
 import client from './client'
+import { authHeaders, noteAuthFailure } from '../utils/authHeaders'
 
 /**
  * 对话 API — 对话列表、消息、SSE 流式发送
@@ -50,14 +51,16 @@ export default {
       })
       xhr.open('POST', `/api/v1/chat/attachments/upload?${params.toString()}`)
       xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-      xhr.setRequestHeader('X-Device-UUID', localStorage.getItem('deviceUuid') || '')
-      xhr.setRequestHeader('X-Transfer-Key', localStorage.getItem('transferKey') || '')
+      // 已登录时附带登录凭证：附件与对话归属到当前用户
+      const headers = authHeaders()
+      for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v)
       xhr.upload.onprogress = (event) => {
         if (!event.lengthComputable) return
         const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)))
         onProgress?.(percent, event.loaded, event.total)
       }
       xhr.onload = () => {
+        noteAuthFailure(xhr)
         try {
           const body = JSON.parse(xhr.responseText || '{}')
           if (xhr.status >= 200 && xhr.status < 300 && body.code === 0) resolve(body.data)
@@ -75,11 +78,9 @@ export default {
   /** 带认证头获取附件 Blob（用于图片预览与下载） */
   async downloadAttachment(id) {
     const response = await fetch(`/api/v1/chat/attachments/${encodeURIComponent(id)}`, {
-      headers: {
-        'X-Device-UUID': localStorage.getItem('deviceUuid') || '',
-        'X-Transfer-Key': localStorage.getItem('transferKey') || '',
-      },
+      headers: authHeaders(),
     })
+    noteAuthFailure(response)
     if (!response.ok) throw new Error(`附件加载失败（HTTP ${response.status}）`)
     return response.blob()
   },
@@ -97,17 +98,12 @@ export default {
    * @returns {Promise<{ abort: Function, stream: ReadableStream }>}
    */
   async sendMessage(convId, content, model, params = {}) {
-    const deviceUuid = localStorage.getItem('deviceUuid') || ''
-    const transferKey = localStorage.getItem('transferKey') || ''
-
     const controller = new AbortController()
 
     const response = await fetch('/api/v1/chat/send', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        'X-Device-UUID': deviceUuid,
-        'X-Transfer-Key': transferKey,
+        ...authHeaders({ 'Content-Type': 'application/json' }),
       },
       body: JSON.stringify({
         // 后端 schema 约定字符串 ID，数值 ID 在此统一转换
@@ -121,6 +117,7 @@ export default {
       signal: controller.signal,
     })
 
+    noteAuthFailure(response)
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new Error(text || `HTTP ${response.status}`)

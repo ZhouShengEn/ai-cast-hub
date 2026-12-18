@@ -122,11 +122,20 @@ function runAsOwner(owner, fn) {
   return ownerContext.run({ owner: id }, fn);
 }
 
-/** 归属标识 → 可用作目录名/Map 键的安全字符串 */
+/** 当前请求是否处于「登录用户」归属下（此时数据已按用户隔离，无需再按设备过滤） */
+function isUserScope() {
+  const owner = currentOwner();
+  return !!owner && String(owner).startsWith('u:');
+}
+
+/**
+ * 归属标识 → 可用作目录名/Map 键的安全字符串
+ * （`u:<id>` / `d:<uuid>` 中的冒号在 Windows 文件名里非法，统一替换为 `-`）
+ */
 function encodeOwner(owner) {
   const s = String(owner || '');
   if (!OWNER_SAFE_RE.test(s)) throw new Error('非法的数据归属标识');
-  return s;
+  return s.replace(/:/g, '-');
 }
 
 /** 取得（必要时创建）某归属的命名空间对象 */
@@ -236,6 +245,7 @@ module.exports = {
   closeDatabases,
   dataStore,
   currentOwner,
+  isUserScope,
   runAsOwner,
   encodeOwner,
 };

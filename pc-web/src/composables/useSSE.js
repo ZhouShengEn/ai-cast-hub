@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { authHeaders, noteAuthFailure } from '../utils/authHeaders'
 
 /**
  * SSE 流式响应 Composable
@@ -29,14 +30,10 @@ export function useSSE() {
       const response = await fetch(url, {
         ...options,
         signal: abortController.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Device-UUID': localStorage.getItem('deviceUuid') || '',
-          'X-Transfer-Key': localStorage.getItem('transferKey') || '',
-          ...(options.headers || {}),
-        },
+        headers: authHeaders({ 'Content-Type': 'application/json', ...(options.headers || {}) }),
       })
 
+      noteAuthFailure(response)
       if (!response.ok) {
         const text = await response.text().catch(() => '')
         throw new Error(text || `HTTP ${response.status}`)

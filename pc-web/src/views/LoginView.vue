@@ -1,5 +1,6 @@
 <template>
-  <div class="min-h-full flex items-center justify-center p-4 bg-surface-50">
+  <!-- 登录 / 注册：显示在侧边栏右侧的主区域内 -->
+  <div class="min-h-full flex items-center justify-center p-4 md:p-8">
     <div class="w-full max-w-sm">
       <!-- 品牌区 -->
       <div class="text-center mb-6">
@@ -76,8 +77,7 @@
       </div>
 
       <p class="text-center text-xs text-gray-400 mt-4">
-        登录状态会保存在当前浏览器中，直到你主动退出。
-        <router-link to="/" class="text-primary-600 hover:underline ml-1">先去看看投屏与消息</router-link>
+        登录状态会保存在当前浏览器中，直到你主动退出。首页、投屏、消息与部分小工具无需登录即可使用。
       </p>
     </div>
   </div>

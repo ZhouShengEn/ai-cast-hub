@@ -1,4 +1,5 @@
 import client from './client'
+import { authHeaders, noteAuthFailure } from '../utils/authHeaders'
 
 /** 消息留存 API：会话、消息、文件上传与文件列表 */
 export default {
@@ -43,14 +44,16 @@ export default {
       xhr.open('POST', `/api/v1/message-archive/files/upload?${params.toString()}`)
       // 固定为二进制流，避免被全局 JSON 解析中间件当作 JSON 处理
       xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-      xhr.setRequestHeader('X-Device-UUID', localStorage.getItem('deviceUuid') || '')
-      xhr.setRequestHeader('X-Transfer-Key', localStorage.getItem('transferKey') || '')
+      // 已登录时附带登录凭证：消息留存的数据归属到当前用户
+      const headers = authHeaders()
+      for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v)
       xhr.upload.onprogress = (event) => {
         if (!event.lengthComputable) return
         const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)))
         onProgress?.(percent, event.loaded, event.total)
       }
       xhr.onload = () => {
+        noteAuthFailure(xhr)
         try {
           const body = JSON.parse(xhr.responseText || '{}')
           if (xhr.status >= 200 && xhr.status < 300 && body.code === 0) resolve(body.data)
@@ -67,11 +70,10 @@ export default {
 
   /** 带认证头下载，返回 Blob（<a download> 无法携带自定义头） */
   async downloadFile(id) {
-    const deviceUuid = localStorage.getItem('deviceUuid') || ''
-    const transferKey = localStorage.getItem('transferKey') || ''
     const response = await fetch(`/api/v1/message-archive/files/${encodeURIComponent(id)}/download`, {
-      headers: { 'X-Device-UUID': deviceUuid, 'X-Transfer-Key': transferKey },
+      headers: authHeaders(),
     })
+    noteAuthFailure(response)
     if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`)
     return response.blob()
   },

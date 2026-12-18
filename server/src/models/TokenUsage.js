@@ -5,7 +5,8 @@
  * 支持按模型聚合、按会话聚合，以及设备级 / 全局汇总。
  */
 
-const { dataStore } = require('../config/database');
+const db = require('../config/database');
+const { dataStore } = db;
 
 const KEY = 'ai.tokenUsage';
 
@@ -78,7 +79,8 @@ async function record(deviceId, modelName, provider, inputTokens, outputTokens, 
 
 function _filter(deviceId, startDate, endDate) {
   return readAll().filter((r) => {
-    if (deviceId && r.device_id !== deviceId) return false;
+    // 登录用户的用量已按用户隔离，不再按设备过滤
+    if (deviceId && !(typeof db.isUserScope === 'function' && db.isUserScope()) && r.device_id !== deviceId) return false;
     if (startDate && r.created_at < startDate) return false;
     if (endDate && r.created_at > endDate) return false;
     return true;
