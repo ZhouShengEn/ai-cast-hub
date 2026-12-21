@@ -6,6 +6,7 @@ import {
   BOARD_TEMPLATES,
   boardSvg,
   compositeSvgInner,
+  computeEdgeBridges,
   createBoardShape,
   defaultChart,
   defaultGantt,
@@ -18,6 +19,7 @@ import {
   layoutBoard,
   normalizeBoard,
   normalizeBoardSettings,
+  normalizeTable,
   resolveNodeStyle,
   serializeBoard,
   shapeEditorPath,
@@ -300,8 +302,8 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(round.nodes.find((n) => n.id === 's').pools).toHaveLength(2)
     expect(round.nodes.find((n) => n.id === 'a')).toMatchObject({ rotation: 32.5, locked: true, textAlign: 'right', textDir: 'vertical', bold: true, italic: true, underline: true })
     expect(round.edges[0].lineStyle).toBe('hand-dashed')
-    // 缺省设置：白色、有网格、关闭跨线与水印
-    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: true, crossLine: false, watermark: { enabled: false, text: 'AI Cast Hub' } })
+    // 缺省设置：白色、默认不开启网格、关闭跨线与水印
+    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: false, crossLine: false, watermark: { enabled: false, text: 'AI Cast Hub' } })
     // 复合图形默认数据
     expect(defaultTable().cells).toHaveLength(3)
     expect(defaultChart('chart_pie').items.length).toBe(4)
@@ -337,8 +339,30 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     }, { markerId: 'st' })
     expect(svgSettings).toContain('fill="#f0f9ff"')
     expect(svgSettings).not.toContain('-grid)')
-    expect(svgSettings).toContain('stroke-dasharray="4 4"') // 跨线
     expect(svgSettings).toContain('机密水印')
+    // 跨线：两条连线交叉时生成桥形跳线（仅在开启「跨线」且存在交叉时出现）
+    const crossBoard = {
+      nodes: [
+        { id: 'a', label: 'A', kind: 'rect', x: 0, y: 100, w: 80, h: 50 },
+        { id: 'b', label: 'B', kind: 'rect', x: 360, y: 100, w: 80, h: 50 },
+        { id: 'c', label: 'C', kind: 'rect', x: 180, y: 0, w: 80, h: 50 },
+        { id: 'd', label: 'D', kind: 'rect', x: 180, y: 300, w: 80, h: 50 },
+      ],
+      edges: [
+        { from: 'a', to: 'b', routing: 'straight', color: '#10b981' },
+        { from: 'c', to: 'd', routing: 'straight', color: '#2563eb' },
+      ],
+      settings: { grid: false, crossLine: true },
+    }
+    const crossLayout = layoutBoard(crossBoard)
+    const bridges = computeEdgeBridges({ nodes: crossLayout.nodes, edges: crossLayout.edges, settings: crossBoard.settings })
+    expect(bridges.length).toBeGreaterThanOrEqual(1)
+    expect(bridges[0].arc.d).toContain(' C')
+    expect(bridges[0].arc.color).toBe('#10b981')
+    const svgCross = boardSvg(crossBoard, { markerId: 'cr' })
+    expect(svgCross).toContain(bridges[0].arc.d)
+    const svgNoCross = boardSvg({ ...crossBoard, settings: { grid: false, crossLine: false } }, { markerId: 'nc' })
+    expect(svgNoCross).not.toContain(bridges[0].arc.d)
     // 旋转与锁定标记
     const svgRot = boardSvg({ ...base, nodes: [{ ...base.nodes[0], rotation: 45, locked: true }, base.nodes[1]] }, { markerId: 'r' })
     expect(svgRot).toContain('rotate(45 ')
@@ -380,5 +404,24 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(img).toContain('<image href="data:image/png;base64,AAAA"')
     const emptyImg = compositeSvgInner({ id: 'i2', label: '', kind: 'image', w: 200, h: 120 })
     expect(emptyImg).toContain('双击或粘贴插入图片')
+    // 表格列宽/行高比例与泳道宽度比例参与渲染并可在归一化后保留
+    const wideTable = { id: 'tw', label: '', kind: 'table', w: 300, h: 120, table: { rows: 2, cols: 2, cells: [['A', 'B'], ['C', 'D']], colWidths: [0.75, 0.25], rowHeights: [0.3, 0.7] } }
+    const normTable = normalizeTable(wideTable.table)
+    expect(normTable.colWidths).toEqual([0.75, 0.25])
+    expect(normTable.rowHeights).toEqual([0.3, 0.7])
+    const wideInner = compositeSvgInner(wideTable)
+    expect(wideInner).toContain('x="112.5"') // 75% 列宽（文字中心）
+    // 泳道为纵向分栏，支持泳道宽度 size 与表头名称
+    const laneNode = { id: 's2', label: '', kind: 'swimlane_pool', w: 600, h: 200, pools: [{ name: 'L1', color: '#4f46e5', size: 2 }, { name: 'L2', color: '#0ea5e9', size: 1 }] }
+    const laneInner = compositeSvgInner(laneNode)
+    expect(laneInner).toContain('L1')
+    expect(laneInner).toContain('L2')
+    expect(laneInner).toContain('x1="400"') // 2:1 宽度分隔线
+    // 左侧图形库已移除图片/表格项，但插入菜单仍可创建它们
+    const paletteIds = BOARD_SHAPE_GROUPS.flatMap((g) => g.items.map((it) => it.id))
+    expect(paletteIds).not.toContain('image')
+    expect(paletteIds).not.toContain('table')
+    expect(createBoardShape('image', 0, 0).w).toBe(240)
+    expect(createBoardShape('table', 0, 0).w).toBe(320)
   })
 })

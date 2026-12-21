@@ -53,7 +53,7 @@ export const BOARD_TEXT_DIRS = [
 ]
 export const DEFAULT_BOARD_SETTINGS = {
   bgColor: '#ffffff',
-  grid: true,
+  grid: false,
   crossLine: false,
   watermark: { enabled: false, text: 'AI Cast Hub' },
 }
@@ -74,7 +74,7 @@ export function normalizeBoardSettings(raw) {
   const wm = src.watermark && typeof src.watermark === 'object' ? src.watermark : {}
   return {
     bgColor: safeColor(src.bgColor) || DEFAULT_BOARD_SETTINGS.bgColor,
-    grid: src.grid !== false,
+    grid: src.grid === true,
     crossLine: src.crossLine === true,
     watermark: {
       enabled: wm.enabled === true,
@@ -186,10 +186,8 @@ export const BOARD_SHAPE_GROUPS = [
     ],
   },
   {
-    group: '图表 / 插入',
+    group: '图表',
     items: [
-      { id: 'image', label: '图片', desc: '插入图片，支持粘贴、缩放、旋转与连线', w: 240, h: 160 },
-      { id: 'table', label: '表格', desc: '可增删行列、编辑单元格的表格', w: 320, h: 180 },
       { id: 'chart_bar', label: '柱状图', desc: '可编辑分类与数值的柱状图', w: 340, h: 230 },
       { id: 'chart_line', label: '折线图', desc: '可编辑分类与数值的折线图', w: 340, h: 230 },
       { id: 'chart_pie', label: '饼图', desc: '可编辑分类与占比的饼图', w: 320, h: 220 },
@@ -235,6 +233,8 @@ const SHAPE_META = {}
 for (const group of BOARD_SHAPE_GROUPS) {
   for (const item of group.items) SHAPE_META[item.id] = item
 }
+SHAPE_META.image = { id: 'image', label: '图片', desc: '插入图片，支持粘贴、缩放、旋转与连线', w: 240, h: 160 }
+SHAPE_META.table = { id: 'table', label: '表格', desc: '可增删行列、编辑单元格的表格', w: 320, h: 180 }
 SHAPE_META.root = { id: 'root', label: '主题', desc: '思维导图中心主题', w: 140, h: 52 }
 SHAPE_META.node = { id: 'round', label: '分支', desc: '圆角矩形分支', w: 130, h: 56 }
 SHAPE_META.step = { id: 'rect', label: '流程', desc: '标准处理步骤', w: 130, h: 60 }
@@ -436,11 +436,22 @@ export function createBoard(type = 'mind', title = '中心主题') {
 
 /* ---------- 复合图形（表格/图表/甘特图/泳道/图片）数据 ---------- */
 
+function normalizeRatios(rawList, count) {
+  let list = Array.isArray(rawList)
+    ? rawList.slice(0, count).map((v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0))
+    : []
+  while (list.length < count) list.push(0)
+  for (let i = 0; i < count; i++) if (!list[i]) list[i] = 1
+  const sum = list.reduce((a, b) => a + b, 0) || 1
+  return list.map((v) => Math.round((v / sum) * 10000) / 10000)
+}
 export function defaultTable(rows = 3, cols = 3) {
   return {
     rows,
     cols,
     cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 ? `列 ${c + 1}` : ''))),
+    colWidths: normalizeRatios([], cols),
+    rowHeights: normalizeRatios([], rows),
   }
 }
 export function normalizeTable(raw) {
@@ -451,7 +462,13 @@ export function normalizeTable(raw) {
     const v = Array.isArray(src.cells) && Array.isArray(src.cells[r]) ? src.cells[r][c] : ''
     return String(v ?? '').slice(0, 200)
   }))
-  return { rows, cols, cells }
+  return {
+    rows,
+    cols,
+    cells,
+    colWidths: normalizeRatios(src.colWidths, cols),
+    rowHeights: normalizeRatios(src.rowHeights, rows),
+  }
 }
 export function defaultChart(kind = 'chart_bar') {
   const titleMap = {
@@ -519,7 +536,7 @@ export function normalizeGantt(raw) {
   return { title: String(src.title ?? def.title).slice(0, 60), tasks }
 }
 export function defaultPools(count = 3) {
-  return Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, name: `泳池 ${i + 1}`, color: CHART_COLORS[i % CHART_COLORS.length] }))
+  return Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, name: `泳池 ${i + 1}`, color: CHART_COLORS[i % CHART_COLORS.length], size: 1 }))
 }
 export function normalizePools(raw) {
   if (!Array.isArray(raw) || !raw.length) return defaultPools()
@@ -527,6 +544,7 @@ export function normalizePools(raw) {
     id: String(p?.id || `p${i + 1}`).slice(0, 40),
     name: String(p?.name ?? `泳池 ${i + 1}`).slice(0, 40),
     color: safeColor(p?.color) || CHART_COLORS[i % CHART_COLORS.length],
+    size: Number.isFinite(Number(p?.size)) && Number(p.size) > 0 ? Math.min(10, Math.max(0.1, Math.round(Number(p.size) * 100) / 100)) : 1,
   }))
   const seen = new Set()
   for (const p of list) {
@@ -968,22 +986,26 @@ const COMPOSITE_FONT = 'Microsoft YaHei, PingFang SC, Arial, sans-serif'
 
 function tableCompositeSvg(node, style, w, h) {
   const table = normalizeTable(node.table)
-  const { rows, cols, cells } = table
-  const colW = w / cols
-  const rowH = h / rows
+  const { rows, cols, cells, colWidths, rowHeights } = table
+  const colX = [0]
+  for (let c = 0; c < cols; c++) colX.push(colX[c] + w * colWidths[c])
+  const rowY = [0]
+  for (let r = 0; r < rows; r++) rowY.push(rowY[r] + h * rowHeights[r])
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const parts = [
     `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}" stroke="${esc(style.stroke)}" stroke-width="1.5"></rect>`,
-    `<rect x="0" y="0" width="${w}" height="${rowH}" rx="4" fill="#f1f5f9"></rect>`,
+    `<rect x="0" y="0" width="${w}" height="${rowY[1]}" rx="4" fill="#f1f5f9"></rect>`,
   ]
-  for (let r = 1; r < rows; r++) parts.push(`<line x1="0" y1="${r * rowH}" x2="${w}" y2="${r * rowH}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
-  for (let c = 1; c < cols; c++) parts.push(`<line x1="${c * colW}" y1="0" x2="${c * colW}" y2="${h}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
-  const fs = Math.max(8, Math.min(12, rowH * 0.48, style.fontSize || 12))
+  for (let r = 1; r < rows; r++) parts.push(`<line x1="0" y1="${rowY[r]}" x2="${w}" y2="${rowY[r]}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
+  for (let c = 1; c < cols; c++) parts.push(`<line x1="${colX[c]}" y1="0" x2="${colX[c]}" y2="${h}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
   for (let r = 0; r < rows; r++) {
+    const rowH = rowY[r + 1] - rowY[r]
     for (let c = 0; c < cols; c++) {
+      const colW = colX[c + 1] - colX[c]
+      const fs = Math.max(8, Math.min(12, rowH * 0.48, style.fontSize || 12))
       const text = fitText(cells[r]?.[c] ?? '', colW - 8, fs)
       if (!text) continue
-      parts.push(`<text x="${c * colW + colW / 2}" y="${r * rowH + rowH / 2 + fs * 0.36}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="${r === 0 ? 600 : 400}" fill="#1e293b" style="pointer-events:none">${esc(text)}</text>`)
+      parts.push(`<text x="${colX[c] + colW / 2}" y="${rowY[r] + rowH / 2 + fs * 0.36}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="${r === 0 ? 600 : 400}" fill="#1e293b" style="pointer-events:none">${esc(text)}</text>`)
     }
   }
   return parts.join('')
@@ -1202,21 +1224,35 @@ function ganttCompositeSvg(node, style, w, h) {
   return parts.join('')
 }
 
-function swimlaneCompositeSvg(node, style, w, h) {
+export function swimlaneLayout(node) {
   const pools = normalizePools(node.pools)
-  const n = Math.max(1, pools.length)
-  const headerW = Math.min(110, Math.max(48, w * 0.15))
-  const bandH = h / n
+  const hh = Number(node.h) || 200
+  const headerH = Math.min(42, Math.max(24, hh * 0.12))
+  const total = pools.reduce((s, p) => s + (Number(p.size) || 1), 0) || 1
+  const lanes = []
+  let acc = 0
+  pools.forEach((pool, i) => {
+    const frac = (Number(pool.size) || 1) / total
+    lanes.push({ index: i, pool, start: acc, end: acc + frac, frac })
+    acc += frac
+  })
+  return { pools, headerH, lanes, total }
+}
+function swimlaneCompositeSvg(node, style, w, h) {
+  const { pools, headerH, lanes } = swimlaneLayout(node)
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
-  const parts = [`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`]
-  pools.forEach((pool, i) => {
-    const y = i * bandH
-    parts.push(`<rect x="1" y="${y + 1}" width="${headerW - 1}" height="${Math.max(0, bandH - 2)}" fill="${esc(pool.color || '#4f46e5')}" opacity="0.16"></rect>`)
-    parts.push(`<line x1="${headerW}" y1="${y}" x2="${headerW}" y2="${y + bandH}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-    if (i > 0) parts.push(`<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-    const fs = Math.max(9, Math.min(12, bandH * 0.28))
-    parts.push(`<text x="${headerW / 2}" y="${y + bandH / 2 + fs * 0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(pool.name, headerW - 8, fs))}</text>`)
+  const parts = [
+    `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="2" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
+    `<rect x="1" y="1" width="${w - 2}" height="${Math.max(0, headerH - 1)}" fill="#f8fafc"></rect>`,
+    `<line x1="0" y1="${headerH}" x2="${w}" y2="${headerH}" stroke="${esc(stroke)}" stroke-width="1"></line>`,
+  ]
+  const fs = 12
+  lanes.forEach((lane) => {
+    const x1 = lane.start * w
+    const lw = lane.frac * w
+    if (lane.index > 0) parts.push(`<line x1="${x1}" y1="0" x2="${x1}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    parts.push(`<text x="${x1 + lw / 2}" y="${headerH / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, fs))}</text>`)
   })
   return parts.join('')
 }
@@ -1272,6 +1308,132 @@ export function compositeSvgInner(node, style) {
   return ''
 }
 
+/* ---------- 连线交叉跨线（桥形跳线） ---------- */
+
+function geoPolyline(geo) {
+  const nums = (String(geo.d || '').match(/-?\d+(?:\.\d+)?/g) || []).map(Number)
+  if (geo.d && geo.d.includes('C') && nums.length >= 8) {
+    const p0 = { x: nums[0], y: nums[1] }
+    const c1 = { x: nums[2], y: nums[3] }
+    const c2 = { x: nums[4], y: nums[5] }
+    const p3 = { x: nums[6], y: nums[7] }
+    const pts = []
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24
+      const mt = 1 - t
+      pts.push({
+        x: mt * mt * mt * p0.x + 3 * mt * mt * t * c1.x + 3 * mt * t * t * c2.x + t * t * t * p3.x,
+        y: mt * mt * mt * p0.y + 3 * mt * mt * t * c1.y + 3 * mt * t * t * c2.y + t * t * t * p3.y,
+      })
+    }
+    return pts
+  }
+  const pts = []
+  for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i], y: nums[i + 1] })
+  return pts
+}
+function segIntersect(a, b, c, d) {
+  const r = { x: b.x - a.x, y: b.y - a.y }
+  const s = { x: d.x - c.x, y: d.y - c.y }
+  const denom = r.x * s.y - r.y * s.x
+  if (Math.abs(denom) < 1e-6) return null
+  const qp = { x: c.x - a.x, y: c.y - a.y }
+  const t = (qp.x * s.y - qp.y * s.x) / denom
+  const u = (qp.x * r.y - qp.y * r.x) / denom
+  if (t < 0.02 || t > 0.98 || u < 0.02 || u > 0.98) return null
+  return { t, u, x: a.x + r.x * t, y: a.y + r.y * t, r, s }
+}
+/**
+ * 计算连线交叉点处的跨线桥形元素（编辑器与导出共用）。
+ * settings.crossLine 为 true 时：横向连线在交叉处向上拱起跨过竖向连线。
+ */
+export function computeEdgeBridges(boardData) {
+  const src = boardData && Array.isArray(boardData.nodes) ? boardData : layoutBoard(boardData)
+  const nodes = src.nodes || []
+  const edges = src.edges || []
+  if (!nodes.length || edges.length < 2) return []
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const items = []
+  edges.forEach((edge, idx) => {
+    const from = byId.get(edge.from)
+    const to = byId.get(edge.to)
+    if (!from || !to) return
+    const geo = edgeGeometry(from, to, edge.routing || 'curve')
+    const points = geoPolyline(geo)
+    if (points.length < 2) return
+    items.push({ idx, edge, points, color: safeColor(edge.color) || '#94a3b8' })
+  })
+  const bg = normalizeBoardSettings(src.settings).bgColor || '#ffffff'
+  const bridges = []
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const A = items[i]
+      const B = items[j]
+      // 共享端点的连线不在节点附近画跨线
+      if (A.edge.from === B.edge.from || A.edge.from === B.edge.to || A.edge.to === B.edge.from || A.edge.to === B.edge.to) continue
+      for (let ai = 0; ai + 1 < A.points.length; ai++) {
+        for (let bi = 0; bi + 1 < B.points.length; bi++) {
+          const hit = segIntersect(A.points[ai], A.points[ai + 1], B.points[bi], B.points[bi + 1])
+          if (!hit) continue
+          // 交叉点过于靠近节点或折线端点时跳过
+          if (hit.t < 0.06 || hit.t > 0.94 || hit.u < 0.06 || hit.u > 0.94) continue
+          if (ai === 0 && hit.t < 0.12) continue
+          if (ai === A.points.length - 2 && hit.t > 0.88) continue
+          if (bi === 0 && hit.u < 0.12) continue
+          if (bi === B.points.length - 2 && hit.u > 0.88) continue
+          const segA = { x: A.points[ai + 1].x - A.points[ai].x, y: A.points[ai + 1].y - A.points[ai].y }
+          const segB = { x: B.points[bi + 1].x - B.points[bi].x, y: B.points[bi + 1].y - B.points[bi].y }
+          const lenA = Math.hypot(segA.x, segA.y) || 1
+          const lenB = Math.hypot(segB.x, segB.y) || 1
+          const horizA = Math.abs(segA.x) / lenA
+          const horizB = Math.abs(segB.x) / lenB
+          const overIsA = horizA >= horizB
+          const overSeg = overIsA ? segA : segB
+          const underSeg = overIsA ? segB : segA
+          const overColor = overIsA ? A.color : B.color
+          const underColor = overIsA ? B.color : A.color
+          const to = { x: overSeg.x / (overIsA ? lenA : lenB), y: overSeg.y / (overIsA ? lenA : lenB) }
+          const tu = { x: underSeg.x / (overIsA ? lenB : lenA), y: underSeg.y / (overIsA ? lenB : lenA) }
+          // 法线统一朝上/左，形成向上拱起的跨线
+          let n = { x: -to.y, y: to.x }
+          if (Math.abs(to.x) >= Math.abs(to.y)) {
+            if (n.y > 0) n = { x: -n.x, y: -n.y }
+          } else if (n.x > 0) {
+            n = { x: -n.x, y: -n.y }
+          }
+          const P = { x: hit.x, y: hit.y }
+          const r = 7
+          const span = 7
+          const p0 = { x: P.x - to.x * span, y: P.y - to.y * span }
+          const p2 = { x: P.x + to.x * span, y: P.y + to.y * span }
+          const c1 = { x: p0.x + n.x * r * 1.25, y: p0.y + n.y * r * 1.25 }
+          const c2 = { x: p2.x + n.x * r * 1.25, y: p2.y + n.y * r * 1.25 }
+          const maskR = span + 2
+          bridges.push({
+            x: P.x,
+            y: P.y,
+            mask: {
+              x1: P.x - to.x * maskR, y1: P.y - to.y * maskR,
+              x2: P.x + to.x * maskR, y2: P.y + to.y * maskR,
+              color: bg,
+            },
+            under: {
+              x1: P.x - tu.x * (span + 1), y1: P.y - tu.y * (span + 1),
+              x2: P.x + tu.x * (span + 1), y2: P.y + tu.y * (span + 1),
+              color: underColor,
+            },
+            arc: {
+              d: `M${p0.x.toFixed(2)} ${p0.y.toFixed(2)} C${c1.x.toFixed(2)} ${c1.y.toFixed(2)}, ${c2.x.toFixed(2)} ${c2.y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+              color: overColor,
+            },
+          })
+        }
+      }
+    }
+  }
+  return bridges.slice(0, 200)
+}
+
 /**
  * 生成画板 SVG 字符串（节点与连线全部内联属性，可直接导出为图片）。
  * @param {object} board 画板数据
@@ -1314,10 +1476,6 @@ export function boardSvg(board, opts = {}) {
     `<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="${esc(settings.bgColor)}"></rect>`,
   )
   if (settings.grid) out.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="url(#${markerBase}-grid)"></rect>`)
-  if (settings.crossLine) {
-    for (let x = 200; x < layout.width; x += 200) out.push(`<line x1="${x}" y1="0" x2="${x}" y2="${layout.height}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"></line>`)
-    for (let y = 200; y < layout.height; y += 200) out.push(`<line x1="0" y1="${y}" x2="${layout.width}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"></line>`)
-  }
   if (settings.watermark.enabled && settings.watermark.text && layout.width > 80 && layout.height > 40) {
     out.push(`<text x="${layout.width / 2}" y="${layout.height / 2}" text-anchor="middle" font-size="${Math.max(18, Math.round(Math.min(layout.width, layout.height) / 8))}" font-family="Microsoft YaHei, sans-serif" font-weight="700" fill="#0f172a" opacity="0.07" transform="rotate(-22 ${layout.width / 2} ${layout.height / 2})" style="pointer-events:none">${esc(settings.watermark.text)}</text>`)
   }
@@ -1346,6 +1504,15 @@ export function boardSvg(board, opts = {}) {
         `<text x="${lx}" y="${ly + 4.5}" text-anchor="middle" font-size="11" fill="#64748b">${esc(edge.label)}</text></g>`,
       )
     }
+  }
+
+  if (settings.crossLine) {
+    const bridges = computeEdgeBridges({ nodes, edges, settings })
+    bridges.forEach((b) => {
+      out.push(`<line x1="${b.mask.x1.toFixed(2)}" y1="${b.mask.y1.toFixed(2)}" x2="${b.mask.x2.toFixed(2)}" y2="${b.mask.y2.toFixed(2)}" stroke="${esc(b.mask.color)}" stroke-width="7" stroke-linecap="round"></line>`)
+      out.push(`<line x1="${b.under.x1.toFixed(2)}" y1="${b.under.y1.toFixed(2)}" x2="${b.under.x2.toFixed(2)}" y2="${b.under.y2.toFixed(2)}" stroke="${esc(b.under.color)}" stroke-width="1.8" stroke-linecap="round"></line>`)
+      out.push(`<path d="${b.arc.d}" fill="none" stroke="${esc(b.arc.color)}" stroke-width="1.8" stroke-linecap="round"></path>`)
+    })
   }
 
   for (const n of nodes) {
