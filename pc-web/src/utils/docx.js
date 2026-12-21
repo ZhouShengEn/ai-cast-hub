@@ -162,6 +162,44 @@ async function readZipEntry(arrayBuffer, targetName) {
   return null
 }
 
+/**
+ * 读取整个 ZIP 压缩包（支持 store 与 deflate-raw），用于导入 Markdown 目录树压缩包。
+ * @param {ArrayBuffer|Uint8Array} input
+ * @returns {Promise<Array<{name: string, data: Uint8Array}>>}
+ */
+export async function readZipEntries(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const min = Math.max(0, bytes.length - 65557)
+  let eocd = -1
+  for (let i = bytes.length - 22; i >= min; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break }
+  }
+  if (eocd < 0) throw new Error('不是有效的 ZIP 压缩包')
+  const total = view.getUint16(eocd + 10, true)
+  let ptr = view.getUint32(eocd + 16, true)
+  const entries = []
+  for (let i = 0; i < total; i++) {
+    if (ptr + 46 > bytes.length || view.getUint32(ptr, true) !== 0x02014b50) break
+    const method = view.getUint16(ptr + 10, true)
+    const compSize = view.getUint32(ptr + 20, true)
+    const nameLen = view.getUint16(ptr + 28, true)
+    const extraLen = view.getUint16(ptr + 30, true)
+    const commentLen = view.getUint16(ptr + 32, true)
+    const localOffset = view.getUint32(ptr + 42, true)
+    const name = new TextDecoder().decode(bytes.slice(ptr + 46, ptr + 46 + nameLen))
+    ptr += 46 + nameLen + extraLen + commentLen
+    if (name.endsWith('/')) continue
+    const lNameLen = view.getUint16(localOffset + 26, true)
+    const lExtraLen = view.getUint16(localOffset + 28, true)
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen
+    const raw = bytes.slice(dataStart, dataStart + compSize)
+    if (method === 0) entries.push({ name, data: raw })
+    else if (method === 8) entries.push({ name, data: await inflateRawBytes(raw) })
+  }
+  return entries
+}
+
 // ---------------- XML 解析辅助 ----------------
 function tagLocal(el) {
   return String(el?.tagName || el?.nodeName || '').split(':').pop().toLowerCase()
@@ -457,10 +495,70 @@ function splitTableRow(line) {
   return line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
 }
 
+// ---------------- 画板图片（Word 中以图片形式导出） ----------------
+const BOARD_FENCE_LANGS = new Set(['aicast-board', 'aicast_board', 'board'])
+const EMU_PER_PIXEL = 9525
+const DOCX_MAX_IMAGE_WIDTH = 5700000
+const DOCX_MAX_IMAGE_HEIGHT = 7200000
+
+function pngDimensions(bytes) {
+  if (!bytes || bytes.length < 24) return null
+  if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const width = view.getUint32(16, false)
+  const height = view.getUint32(20, false)
+  return width > 0 && height > 0 ? { width, height } : null
+}
+
+function boardImagePlan(markdown, boardImages) {
+  const plan = []
+  if (!Array.isArray(boardImages) || !boardImages.length) return plan
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
+  let boardIdx = 0
+  for (let i = 0; i < lines.length; i++) {
+    const fence = lines[i].trim().match(/^```([\w+-]*)\s*$/)
+    if (!fence) continue
+    const lang = String(fence[1] || '').toLowerCase()
+    i++
+    while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) i++
+    if (!BOARD_FENCE_LANGS.has(lang)) continue
+    const img = boardImages[boardIdx]
+    boardIdx += 1
+    if (!img) continue
+    const bytes = img.bytes instanceof Uint8Array ? img.bytes : new Uint8Array(img.bytes || [])
+    const dim = pngDimensions(bytes)
+    const width = Number(img.width) || dim?.width || 640
+    const height = Number(img.height) || dim?.height || 400
+    const n = plan.length + 1
+    plan[boardIdx - 1] = {
+      rId: `rIdBoard${n}`,
+      name: `board${n}.png`,
+      mediaName: `word/media/board${n}.png`,
+      bytes,
+      width,
+      height,
+    }
+  }
+  return plan
+}
+
+function imageParagraphXml(item, docPrId) {
+  const cx0 = Math.round(item.width * EMU_PER_PIXEL)
+  const cy0 = Math.round(item.height * EMU_PER_PIXEL)
+  let scale = 1
+  if (cx0 > DOCX_MAX_IMAGE_WIDTH) scale = DOCX_MAX_IMAGE_WIDTH / cx0
+  if (cy0 * scale > DOCX_MAX_IMAGE_HEIGHT) scale = DOCX_MAX_IMAGE_HEIGHT / cy0
+  const cx = Math.max(1, Math.round(cx0 * scale))
+  const cy = Math.max(1, Math.round(cy0 * scale))
+  return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="140"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${docPrId}" name="画板 ${docPrId}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${xmlEscape(item.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${item.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+}
+
 /** 将 Markdown 转为 word/document.xml 段落 XML */
-export function markdownToDocxBodyXml(title, markdown) {
+export function markdownToDocxBodyXml(title, markdown, options = {}) {
   const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
   const parts = []
+  const plan = Array.isArray(options.boardPlan) ? options.boardPlan : []
+  let boardIdx = 0
   if (title) {
     parts.push(paragraphXml(runsXml(title), { style: 'Title', spacingAfter: 240 }))
   }
@@ -472,6 +570,7 @@ export function markdownToDocxBodyXml(title, markdown) {
 
     const fence = trimmed.match(/^```([\w+-]*)\s*$/)
     if (fence) {
+      const fenceLang = String(fence[1] || '').toLowerCase()
       i++
       const codeLines = []
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
@@ -479,6 +578,14 @@ export function markdownToDocxBodyXml(title, markdown) {
         i++
       }
       if (i < lines.length) i++
+      if (BOARD_FENCE_LANGS.has(fenceLang)) {
+        const item = plan[boardIdx]
+        boardIdx += 1
+        if (item && item.bytes?.length) {
+          parts.push(imageParagraphXml(item, boardIdx))
+        }
+        continue
+      }
       for (const codeLine of codeLines) {
         const runs = `<w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:eastAsia="Consolas"/><w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/></w:rPr><w:t xml:space="preserve">${xmlEscape(codeLine)}</w:t></w:r>`
         parts.push(paragraphXml(runs, { style: 'CodeBlock', shade: 'F8FAFC', spacingAfter: 0 }))
@@ -576,15 +683,18 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </w:styles>`
 
 /** 导出 docx 二进制内容（Uint8Array） */
-export function buildDocxBytes({ title = '', markdown = '' } = {}) {
+export function buildDocxBytes({ title = '', markdown = '', boardImages = [] } = {}) {
+  const boardPlan = boardImagePlan(markdown, boardImages)
+  const images = boardPlan.filter((item) => item && item.bytes?.length)
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="${XML_NS_W}" xmlns:r="${XML_NS_R}">
-  <w:body>${markdownToDocxBodyXml(title, markdown)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
+  <w:body>${markdownToDocxBodyXml(title, markdown, { boardPlan })}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
 </w:document>`
+  const imageDefaults = images.length ? '\n  <Default Extension="png" ContentType="image/png"/>' : ''
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>${imageDefaults}
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`
@@ -592,17 +702,20 @@ export function buildDocxBytes({ title = '', markdown = '' } = {}) {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`
+  const imageRels = images.map((item) => `<Relationship Id="${item.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${item.name}"/>`).join('\n  ')
   const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${imageRels ? `\n  ${imageRels}` : ''}
 </Relationships>`
-  return buildZip([
+  const files = [
     { name: '[Content_Types].xml', data: contentTypes },
     { name: '_rels/.rels', data: rootRels },
     { name: 'word/document.xml', data: documentXml },
     { name: 'word/_rels/document.xml.rels', data: docRels },
     { name: 'word/styles.xml', data: STYLES_XML },
-  ])
+    ...images.map((item) => ({ name: item.mediaName, data: item.bytes })),
+  ]
+  return buildZip(files)
 }
 
 /** 导出 docx Blob（浏览器下载用） */

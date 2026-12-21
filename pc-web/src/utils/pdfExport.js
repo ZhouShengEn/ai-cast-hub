@@ -552,7 +552,11 @@ export async function markdownToPdfBytes(markdown, options = {}) {
       return
     }
     try {
-      const img = doc.openImage(payload.bytes)
+      // pdfkit standalone 只接受 Buffer / ArrayBuffer / dataURL 字符串，Uint8Array 会被误当作文件路径
+      const raw = payload.bytes instanceof ArrayBuffer
+        ? payload.bytes
+        : payload.bytes.buffer.slice(payload.bytes.byteOffset || 0, (payload.bytes.byteOffset || 0) + payload.bytes.byteLength)
+      const img = doc.openImage(raw)
       const scale = Math.min(maxW / img.width, maxH / img.height, 2)
       const w = img.width * scale
       const h = img.height * scale

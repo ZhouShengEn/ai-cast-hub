@@ -452,7 +452,28 @@ export function defaultTable(rows = 3, cols = 3) {
     cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 ? `列 ${c + 1}` : ''))),
     colWidths: normalizeRatios([], cols),
     rowHeights: normalizeRatios([], rows),
+    header: false,
+    merges: [],
   }
+}
+function normalizeMerges(raw, rows, cols) {
+  const out = []
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const r = Math.trunc(Number(item?.r))
+    const c = Math.trunc(Number(item?.c))
+    if (!Number.isFinite(r) || !Number.isFinite(c) || r < 0 || c < 0 || r >= rows || c >= cols) continue
+    const rsRaw = Math.trunc(Number(item?.rs))
+    const csRaw = Math.trunc(Number(item?.cs))
+    const rs = Math.min(Math.max(1, Number.isFinite(rsRaw) ? rsRaw : 1), rows - r)
+    const cs = Math.min(Math.max(1, Number.isFinite(csRaw) ? csRaw : 1), cols - c)
+    if (rs === 1 && cs === 1) continue
+    let overlap = false
+    for (const o of out) {
+      if (r < o.r + o.rs && r + rs > o.r && c < o.c + o.cs && c + cs > o.c) { overlap = true; break }
+    }
+    if (!overlap) out.push({ r, c, rs, cs })
+  }
+  return out
 }
 export function normalizeTable(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
@@ -468,6 +489,8 @@ export function normalizeTable(raw) {
     cells,
     colWidths: normalizeRatios(src.colWidths, cols),
     rowHeights: normalizeRatios(src.rowHeights, rows),
+    header: src.header === true,
+    merges: normalizeMerges(src.merges, rows, cols),
   }
 }
 export function defaultChart(kind = 'chart_bar') {
@@ -610,6 +633,17 @@ export function normalizeBoard(input) {
     if (Number.isFinite(Number(raw.lineHeight))) node.lineHeight = Math.min(3, Math.max(0.8, Math.round(Number(raw.lineHeight) * 100) / 100))
     if (Number.isFinite(Number(raw.letterSpacing))) node.letterSpacing = Math.min(20, Math.max(-4, Math.round(Number(raw.letterSpacing) * 10) / 10))
     if (BOARD_LINE_STYLES.some((l) => l.id === raw.lineStyle)) node.lineStyle = raw.lineStyle
+    if (typeof raw.swimlaneTitle === 'string') node.swimlaneTitle = raw.swimlaneTitle.slice(0, 40)
+    if (raw.titleLine && typeof raw.titleLine === 'object') {
+      const lx1 = Number(raw.titleLine.x1)
+      const lx2 = Number(raw.titleLine.x2)
+      const ly = Number(raw.titleLine.y)
+      const tl = {}
+      if (Number.isFinite(lx1)) tl.x1 = Math.min(1, Math.max(0, Math.round(lx1 * 1000) / 1000))
+      if (Number.isFinite(lx2)) tl.x2 = Math.min(1, Math.max(0, Math.round(lx2 * 1000) / 1000))
+      if (Number.isFinite(ly)) tl.y = Math.max(12, Math.min(100000, Math.round(ly * 100) / 100))
+      if (Object.keys(tl).length) node.titleLine = tl
+    }
     const shape = shapeKindOf(node)
     if (shape === 'image') {
       const src = safeImageSrc(raw.image || raw.src)
@@ -986,26 +1020,51 @@ const COMPOSITE_FONT = 'Microsoft YaHei, PingFang SC, Arial, sans-serif'
 
 function tableCompositeSvg(node, style, w, h) {
   const table = normalizeTable(node.table)
-  const { rows, cols, cells, colWidths, rowHeights } = table
+  const { rows, cols, cells, colWidths, rowHeights, merges, header } = table
   const colX = [0]
   for (let c = 0; c < cols; c++) colX.push(colX[c] + w * colWidths[c])
   const rowY = [0]
   for (let r = 0; r < rows; r++) rowY.push(rowY[r] + h * rowHeights[r])
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
+  const stroke = style.stroke || '#cbd5e1'
   const parts = [
-    `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}" stroke="${esc(style.stroke)}" stroke-width="1.5"></rect>`,
-    `<rect x="0" y="0" width="${w}" height="${rowY[1]}" rx="4" fill="#f1f5f9"></rect>`,
+    `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
   ]
-  for (let r = 1; r < rows; r++) parts.push(`<line x1="0" y1="${rowY[r]}" x2="${w}" y2="${rowY[r]}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
-  for (let c = 1; c < cols; c++) parts.push(`<line x1="${colX[c]}" y1="0" x2="${colX[c]}" y2="${h}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
+  if (header && rows > 0) parts.push(`<rect x="0.75" y="0.75" width="${Math.max(0, w - 1.5)}" height="${Math.max(0, rowY[1] - 0.75)}" fill="#f1f5f9"></rect>`)
+  // 网格线：被合并单元格覆盖的内部线段跳过
+  const verticalCovered = (boundaryC, rowIndex) => merges.some((m) => rowIndex >= m.r && rowIndex < m.r + m.rs && boundaryC > m.c && boundaryC < m.c + m.cs)
+  const horizontalCovered = (boundaryR, colIndex) => merges.some((m) => boundaryR > m.r && boundaryR < m.r + m.rs && colIndex >= m.c && colIndex < m.c + m.cs)
   for (let r = 0; r < rows; r++) {
-    const rowH = rowY[r + 1] - rowY[r]
+    for (let c = 1; c < cols; c++) {
+      if (verticalCovered(c, r)) continue
+      parts.push(`<line x1="${colX[c].toFixed(2)}" y1="${rowY[r].toFixed(2)}" x2="${colX[c].toFixed(2)}" y2="${rowY[r + 1].toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1" opacity="0.75"></line>`)
+    }
+  }
+  for (let r = 1; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const colW = colX[c + 1] - colX[c]
-      const fs = Math.max(8, Math.min(12, rowH * 0.48, style.fontSize || 12))
-      const text = fitText(cells[r]?.[c] ?? '', colW - 8, fs)
+      if (horizontalCovered(r, c)) continue
+      parts.push(`<line x1="${colX[c].toFixed(2)}" y1="${rowY[r].toFixed(2)}" x2="${colX[c + 1].toFixed(2)}" y2="${rowY[r].toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1" opacity="0.75"></line>`)
+    }
+  }
+  const covered = new Set()
+  for (const m of merges) for (let r = m.r; r < m.r + m.rs; r++) for (let c = m.c; c < m.c + m.cs; c++) if (r !== m.r || c !== m.c) covered.add(`${r}-${c}`)
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (covered.has(`${r}-${c}`)) continue
+      const m = merges.find((x) => x.r === r && x.c === c)
+      const rs = m ? m.rs : 1
+      const cs = m ? m.cs : 1
+      const x0 = colX[c]
+      const x1 = colX[Math.min(cols, c + cs)]
+      const y0 = rowY[r]
+      const y1 = rowY[Math.min(rows, r + rs)]
+      const cellW = x1 - x0
+      const cellH = y1 - y0
+      const fs = Math.max(8, Math.min(12, cellH * 0.48, style.fontSize || 12))
+      const text = fitText(cells[r]?.[c] ?? '', cellW - 8, fs)
       if (!text) continue
-      parts.push(`<text x="${colX[c] + colW / 2}" y="${rowY[r] + rowH / 2 + fs * 0.36}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="${r === 0 ? 600 : 400}" fill="#1e293b" style="pointer-events:none">${esc(text)}</text>`)
+      const isHeader = header && r === 0
+      parts.push(`<text x="${(x0 + cellW / 2).toFixed(2)}" y="${(y0 + cellH / 2 + fs * 0.36).toFixed(2)}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="${isHeader ? 600 : 400}" fill="#1e293b" style="pointer-events:none">${esc(text)}</text>`)
     }
   }
   return parts.join('')
@@ -1226,8 +1285,10 @@ function ganttCompositeSvg(node, style, w, h) {
 
 export function swimlaneLayout(node) {
   const pools = normalizePools(node.pools)
-  const hh = Number(node.h) || 200
-  const headerH = Math.min(42, Math.max(24, hh * 0.12))
+  const h = Number(node.h) || 200
+  const w = Number(node.w) || 400
+  const kind = shapeKindOf(node)
+  const horizontal = kind === 'swimlane_h'
   const total = pools.reduce((s, p) => s + (Number(p.size) || 1), 0) || 1
   const lanes = []
   let acc = 0
@@ -1236,27 +1297,78 @@ export function swimlaneLayout(node) {
     lanes.push({ index: i, pool, start: acc, end: acc + frac, frac })
     acc += frac
   })
-  return { pools, headerH, lanes, total }
+  const title = String(node.swimlaneTitle || '').slice(0, 40)
+  const rawLine = node.titleLine && typeof node.titleLine === 'object' ? node.titleLine : {}
+  const defaultY = Math.min(42, Math.max(28, Math.round(h * 0.12)))
+  let titleBandH = Number(rawLine.y)
+  if (!Number.isFinite(titleBandH) || titleBandH <= 0) titleBandH = defaultY
+  titleBandH = Math.min(Math.max(18, Math.round(titleBandH)), Math.max(18, Math.round(h * 0.45)))
+  let x1 = Number(rawLine.x1)
+  let x2 = Number(rawLine.x2)
+  if (!Number.isFinite(x1)) x1 = 0.04
+  if (!Number.isFinite(x2)) x2 = 0.96
+  x1 = Math.min(0.99, Math.max(0, x1))
+  x2 = Math.min(1, Math.max(0, x2))
+  if (x2 - x1 < 0.08) x2 = Math.min(1, x1 + 0.08)
+  const laneHeaderH = horizontal ? 0 : Math.min(28, Math.max(20, Math.round(h * 0.075)))
+  const labelW = Math.min(110, Math.max(56, Math.round(w * 0.16)))
+  return {
+    pools,
+    horizontal,
+    total,
+    lanes,
+    title,
+    titleBandH,
+    laneHeaderH,
+    line: { x1, x2, y: titleBandH },
+    bodyTop: titleBandH + laneHeaderH,
+    labelW,
+  }
 }
 function swimlaneCompositeSvg(node, style, w, h) {
-  const { pools, headerH, lanes } = swimlaneLayout(node)
+  const { horizontal, lanes, titleBandH, laneHeaderH, line, title, labelW, bodyTop } = swimlaneLayout(node)
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
   const parts = [
     `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="2" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
-    `<rect x="1" y="1" width="${w - 2}" height="${Math.max(0, headerH - 1)}" fill="#f8fafc"></rect>`,
-    `<line x1="0" y1="${headerH}" x2="${w}" y2="${headerH}" stroke="${esc(stroke)}" stroke-width="1"></line>`,
   ]
-  const fs = 12
-  lanes.forEach((lane) => {
-    const x1 = lane.start * w
-    const lw = lane.frac * w
-    if (lane.index > 0) parts.push(`<line x1="${x1}" y1="0" x2="${x1}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-    parts.push(`<text x="${x1 + lw / 2}" y="${headerH / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, fs))}</text>`)
-  })
+  // 顶部泳道池标题区（一个泳道标题下包含多条泳道）
+  if (titleBandH > 0) {
+    parts.push(`<rect x="1" y="1" width="${w - 2}" height="${Math.max(0, titleBandH - 1)}" fill="#f8fafc"></rect>`)
+    if (title) {
+      parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + 4}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(title, w - 16, 12))}</text>`)
+    }
+    parts.push(`<line x1="0" y1="${titleBandH}" x2="${w}" y2="${titleBandH}" stroke="${esc(stroke)}" stroke-width="1" opacity="0.65"></line>`)
+    // 泳道标题下方横线（可拖拽移动与调整长短）
+    if (line.x2 * w - line.x1 * w > 1) {
+      parts.push(`<line x1="${(line.x1 * w).toFixed(2)}" y1="${line.y}" x2="${(line.x2 * w).toFixed(2)}" y2="${line.y}" stroke="#475569" stroke-width="1.4" stroke-linecap="round"></line>`)
+    }
+  }
+  if (!horizontal) {
+    // 纵向泳道：标题区下方为泳道名称行，再下方为多条泳道（列）
+    if (laneHeaderH > 0) {
+      parts.push(`<line x1="0" y1="${bodyTop}" x2="${w}" y2="${bodyTop}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    }
+    lanes.forEach((lane) => {
+      const x1 = lane.start * w
+      const lw = lane.frac * w
+      if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${titleBandH}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 12))}</text>`)
+    })
+  } else {
+    // 横向泳道：标题区下方为自上而下的多条泳道（行），左侧为泳道名称列
+    parts.push(`<line x1="${labelW}" y1="${titleBandH}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    const bodyH = Math.max(1, h - bodyTop)
+    lanes.forEach((lane) => {
+      const rowTop = bodyTop + lane.start * bodyH
+      const rowH = lane.frac * bodyH
+      if (lane.index > 0) parts.push(`<line x1="0" y1="${rowTop.toFixed(2)}" x2="${w}" y2="${rowTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+      parts.push(`<rect x="1" y="${(rowTop + 0.5).toFixed(2)}" width="${Math.max(0, labelW - 1)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="${esc(lane.pool.color || '#4f46e5')}" opacity="0.08"></rect>`)
+      parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(rowTop + rowH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, labelW - 8, 12))}</text>`)
+    })
+  }
   return parts.join('')
 }
-
 function imageCompositeSvg(node, style, w, h) {
   const src = safeImageSrc(node.image || node.src)
   const parts = [`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3" fill="#f8fafc" stroke="${esc(style.stroke || '#cbd5e1')}" stroke-width="1.2" stroke-dasharray="${src ? '' : '5 4'}"></rect>`]

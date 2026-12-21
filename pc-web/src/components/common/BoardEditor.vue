@@ -529,17 +529,24 @@
                     <template v-if="n.kind === 'table'">
                       <div class="board-table-shell" :style="{ borderColor: nodeResolvedStyle(n).stroke, background: nodeResolvedStyle(n).fill === 'transparent' ? '#ffffff' : nodeResolvedStyle(n).fill }">
                         <div class="board-table-grid" :style="tableGridStyle(n)" data-board-table-grid>
-                          <template v-for="(row, r) in tableCells(n)" :key="r">
+                          <template v-for="cell in tableRenderCells(n)" :key="cell.r + '-' + cell.c">
                             <div
-                              v-for="(cell, c) in row"
-                              :key="r + '-' + c"
                               class="board-table-cell"
-                              :class="{ 'is-header': r === 0, 'is-editing': cellEdit.active && cellEdit.nodeId === n.id && cellEdit.r === r && cellEdit.c === c }"
-                              :style="{ borderColor: nodeResolvedStyle(n).stroke, color: nodeResolvedStyle(n).textColor || '#1e293b' }"
-                              :data-table-cell="r + '-' + c"
+                              :class="{
+                                'is-header': cell.header,
+                                'is-editing': cellEdit.active && cellEdit.nodeId === n.id && cellEdit.r === cell.r && cellEdit.c === cell.c,
+                                'is-cell-selected': isTableCellSelected(n, cell),
+                              }"
+                              :style="{
+                                borderColor: nodeResolvedStyle(n).stroke,
+                                color: nodeResolvedStyle(n).textColor || '#1e293b',
+                                gridRow: `${cell.r + 1} / span ${cell.rs}`,
+                                gridColumn: `${cell.c + 1} / span ${cell.cs}`,
+                              }"
+                              :data-table-cell="cell.r + '-' + cell.c"
                             >
                               <input
-                                v-if="cellEdit.active && cellEdit.nodeId === n.id && cellEdit.r === r && cellEdit.c === c"
+                                v-if="cellEdit.active && cellEdit.nodeId === n.id && cellEdit.r === cell.r && cellEdit.c === cell.c"
                                 ref="cellEditInputEl"
                                 v-model="cellDraft"
                                 type="text"
@@ -553,7 +560,7 @@
                                 @keydown.esc.prevent="cancelCellEdit"
                                 @blur="commitCellEdit(n)"
                               />
-                              <span v-else class="truncate">{{ cell }}</span>
+                              <span v-else class="truncate">{{ cell.text }}</span>
                             </div>
                           </template>
                         </div>
@@ -622,15 +629,39 @@
                     </div>
                   </template>
 
-                  <!-- 泳道分隔线：可鼠标拖动调整相邻泳道宽度 -->
+                  <!-- 泳道标题下方横线与泳道分隔线：可鼠标拖动移动 / 调整长短 / 调整泳道宽高 -->
                   <template v-if="isSwimlaneNode(n) && !n.locked && (isNodeSelected(n.id) || hoverNodeId === n.id)">
+                    <div
+                      class="swimlane-title-line"
+                      :style="swimlaneTitleLineStyle(n)"
+                      title="拖动调整标题区高度"
+                      data-swimlane-title-line
+                      @pointerdown.stop="startTitleLineDrag(n, 'move', $event)"
+                    ></div>
+                    <button
+                      type="button"
+                      class="swimlane-title-handle"
+                      :style="swimlaneTitleHandleStyle(n, 'start')"
+                      title="拖动调整标题横线长度"
+                      data-swimlane-title-handle="start"
+                      @pointerdown.stop="startTitleLineDrag(n, 'start', $event)"
+                    ></button>
+                    <button
+                      type="button"
+                      class="swimlane-title-handle"
+                      :style="swimlaneTitleHandleStyle(n, 'end')"
+                      title="拖动调整标题横线长度"
+                      data-swimlane-title-handle="end"
+                      @pointerdown.stop="startTitleLineDrag(n, 'end', $event)"
+                    ></button>
                     <span
                       v-for="lane in swimlaneLaneDividers(n)"
                       :key="'lane' + lane.index"
                       class="lane-resizer"
-                      :style="{ left: (lane.end * 100) + '%' }"
+                      :class="{ 'lane-row-resizer': lane.horizontal }"
+                      :style="lane.style"
                       :data-swimlane-lane-resizer="lane.index"
-                      title="拖动调整泳道宽度"
+                      :title="lane.horizontal ? '拖动调整泳道高度' : '拖动调整泳道宽度'"
                       @pointerdown.stop="startLaneResize(n, lane.index, $event)"
                     ></span>
                   </template>
@@ -675,18 +706,6 @@
                     >＋</button>
                   </template>
 
-                  <!-- 连线锚点 -->
-                  <template v-if="!n.locked && (hoverNodeId === n.id || (selectedIds.size === 1 && isNodeSelected(n.id))) && editingNodeId !== n.id">
-                    <span
-                      v-for="side in ANCHOR_SIDES"
-                      :key="side"
-                      class="connect-anchor"
-                      :class="`ca-${side}`"
-                      :data-board-anchor="side"
-                      :title="`从${side === 'left' ? '左' : side === 'right' ? '右' : side === 'top' ? '上' : '下'}侧拖出连线`"
-                      @pointerdown.stop="startConnectFromAnchor(n, side, $event)"
-                    ></span>
-                  </template>
                 </div>
               </div>
 
@@ -804,7 +823,11 @@
 
                   <!-- 泳道 -->
                   <template v-else-if="isSwimlaneKind(compositeEdit.kind)">
-                    <div class="space-y-1" data-board-swimlane-editor>
+                    <div class="space-y-1.5" data-board-swimlane-editor>
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] text-gray-500 w-8 shrink-0">标题</span>
+                        <input type="text" class="board-field-input flex-1" maxlength="40" placeholder="泳道标题（下方可包含多条泳道）" :value="compositeNode.swimlaneTitle || ''" data-pool-title @input="updateSwimlaneTitle(compositeNode, $event.target.value)" @change="pushHistory" />
+                      </div>
                       <div v-for="(p, i) in (compositeNode.pools || [])" :key="p.id || i" class="flex items-center gap-1.5">
                         <input type="color" class="board-mini-color" :value="p.color" :data-pool-color="i" @input="updatePool(compositeNode, i, 'color', $event.target.value)" @change="pushHistory" />
                         <input type="text" class="board-field-input flex-1" maxlength="40" :value="p.name" :data-pool-name="i" @input="updatePool(compositeNode, i, 'name', $event.target.value)" @change="pushHistory" />
@@ -868,7 +891,9 @@
                 <span class="board-stb-count" data-swimlane-lane-count>{{ (selectedSwimlane.pools || []).length }}</span>
                 <button type="button" class="board-stb-btn" title="增加泳道" data-swimlane-inc @click="swimlaneInc">▴</button>
                 <span class="board-stb-sep"></span>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="均分泳道宽度" data-swimlane-equalize @click="swimlaneEqualize">均分</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="均分泳道" data-swimlane-equalize @click="swimlaneEqualize">均分</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="切换纵向 / 横向泳道" data-swimlane-orientation @click="toggleSwimlaneOrientation">{{ selectedSwimlane.kind === 'swimlane_h' ? '纵向' : '横向' }}</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑泳道标题" data-swimlane-edit-title @click="startSwimlaneTitleEdit(selectedSwimlane)">T</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑泳道文字" data-swimlane-edit-name @click="startLaneEdit(selectedSwimlane, 0)">A</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="泳道更多设置" data-swimlane-open-editor @click="openCompositeEditor(selectedSwimlane)">⚙</button>
               </div>
@@ -883,6 +908,7 @@
                 class="board-lane-editor"
                 :style="laneEditStyle"
                 data-board-lane-editor
+                :data-swimlane-title-editor="laneEdit.field === 'title' ? 'true' : undefined"
                 @pointerdown.stop
                 @dblclick.stop
                 @keydown.stop
@@ -912,6 +938,10 @@
                 <label class="board-tb-color" title="表格颜色">
                   <input type="color" :value="colorInputValue(nodeResolvedStyle(selectedTable).fill, '#ffffff')" data-table-color @input="onTableColorInput(selectedTable, $event)" @change="pushHistory" />
                 </label>
+                <span class="board-stb-sep"></span>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="合并选中的单元格（Shift+单击选择区域）" :disabled="!canTableMerge" data-table-merge @click="tableMergeCells">合并</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="拆分合并单元格" :disabled="!canTableSplit" data-table-split @click="tableSplitCell">拆分</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" :class="selectedTable.table?.header ? '!bg-primary-50 !text-primary-700' : ''" title="首行设置为表头" data-table-header @click="tableToggleHeader">表头</button>
               </div>
             </div>
 
@@ -1051,7 +1081,7 @@
                             <span class="truncate">{{ primaryStyle?.textAlign === 'left' ? '左对齐' : primaryStyle?.textAlign === 'right' ? '右对齐' : '居中' }} · 行高 {{ primaryStyle?.lineHeight ?? 1.3 }} · 间距 {{ primaryStyle?.letterSpacing ?? 0 }}</span>
                             <span class="text-gray-300 ml-1 text-[9px]">▾</span>
                           </button>
-                          <div v-if="openDropdown === 'panelTypography'" class="board-dropdown-menu right-0 left-auto w-64 p-3 space-y-2.5" data-board-typography-menu @click.stop>
+                          <div v-if="openDropdown === 'panelTypography'" class="board-panel-inline-menu mt-1.5 space-y-2.5" data-board-typography-menu @click.stop>
                             <div>
                               <div class="board-field-label">对齐方式</div>
                               <div class="grid grid-cols-3 gap-1">
@@ -1453,7 +1483,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'apply'])
 
 // 六个缩放手柄：四角 + 左右边中点，均用于调整图形长宽
-const RESIZE_DIRS = ['nw', 'ne', 'se', 'sw', 'e', 'w']
+const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const ANCHOR_SIDES = ['top', 'right', 'bottom', 'left']
 const LAYER_ACTIONS = [
   { id: 'front', label: '置于顶层', icon: '⤒' },
@@ -1543,10 +1573,12 @@ const sidePicker = reactive({ active: false, nodeId: '', side: 'right', x: 0, y:
 const contextMenu = reactive({ visible: false, x: 0, y: 0, nodeId: '', worldX: 0, worldY: 0 })
 const compositeEdit = reactive({ active: false, nodeId: '', kind: '' })
 const plusDrag = reactive({ active: false, nodeId: '', side: '', startX: 0, startY: 0, moved: false })
-const laneEdit = reactive({ active: false, nodeId: '', index: -1, x: 0, y: 0, width: 0, height: 0 })
+const laneEdit = reactive({ active: false, nodeId: '', index: -1, field: 'lane', x: 0, y: 0, width: 0, height: 0 })
 const laneDraft = ref('')
-const laneResize = reactive({ active: false, nodeId: '', index: -1, startX: 0, orig: [], moved: false })
+const laneResize = reactive({ active: false, nodeId: '', index: -1, horizontal: false, startX: 0, orig: [], moved: false })
+const titleLineDrag = reactive({ active: false, nodeId: '', mode: 'move', startX: 0, startY: 0, orig: { x1: 0.04, x2: 0.96, y: 34 }, moved: false })
 const cellEdit = reactive({ active: false, nodeId: '', r: -1, c: -1 })
+const tableCellSel = reactive({ active: false, nodeId: '', anchorR: -1, anchorC: -1, focusR: -1, focusC: -1 })
 const cellDraft = ref('')
 const tableResize = reactive({ active: false, nodeId: '', axis: 'col', boundary: 1, startX: 0, startY: 0, orig: [], moved: false })
 const templatePreview = reactive({ visible: false, id: '', name: '', svg: '', x: 0, y: 0 })
@@ -1675,7 +1707,7 @@ const swimlaneToolbarStyle = computed(() => {
   if (!n) return {}
   const r = nodeScreenRect(n)
   if (!r) return {}
-  const width = 250
+  const width = 330
   const relLeft = Math.min(Math.max(8, r.left - r.vpLeft), Math.max(8, r.vpWidth - width - 8))
   const relTop = Math.max(8, r.top - r.vpTop - 42)
   return { left: `${Math.round(relLeft)}px`, top: `${Math.round(relTop)}px` }
@@ -1685,7 +1717,7 @@ const tableToolbarStyle = computed(() => {
   if (!n) return {}
   const r = nodeScreenRect(n)
   if (!r) return {}
-  const width = 210
+  const width = 390
   const relLeft = Math.min(Math.max(8, r.left - r.vpLeft), Math.max(8, r.vpWidth - width - 8))
   const relTop = Math.max(8, r.top - r.vpTop - 42)
   return { left: `${Math.round(relLeft)}px`, top: `${Math.round(relTop)}px` }
@@ -2036,7 +2068,7 @@ function mapNode(n) {
     w: Math.round(Number(raw.w) || 100),
     h: Math.round(Number(raw.h) || 60),
   }
-  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools']) {
+  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleLine']) {
     if (raw[k] !== undefined) node[k] = raw[k]
   }
   return node
@@ -2087,9 +2119,13 @@ function clearTransient() {
   plusDrag.moved = false
   laneEdit.active = false
   laneEdit.index = -1
+  laneEdit.field = 'lane'
   laneResize.active = false
+  titleLineDrag.active = false
   cellEdit.active = false
   tableResize.active = false
+  tableCellSel.active = false
+  tableCellSel.nodeId = ''
   templatePreview.visible = false
   templateDrag.active = false
   templateDrag.moved = false
@@ -2406,11 +2442,18 @@ function onWheel(event) {
   if (!props.open) return
   if (event.target?.closest?.('[data-board-composite-editor]')) return
   event.preventDefault()
-  if (event.ctrlKey || event.metaKey) zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1.1 : 1 / 1.1)
-  else {
-    view.x -= event.deltaX
-    view.y -= event.deltaY
+  if (event.ctrlKey || event.metaKey) {
+    zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1.1 : 1 / 1.1)
+    return
   }
+  // Shift + 滚轮：横向滑动画布
+  if (event.shiftKey) {
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : (event.deltaX || event.deltaY)
+    view.x -= delta
+    return
+  }
+  view.x -= event.deltaX
+  view.y -= event.deltaY
 }
 
 /* ---------- 指针坐标辅助 ---------- */
@@ -2606,6 +2649,7 @@ function onViewportPointerDown(event) {
   marquee.baseIds = event.shiftKey ? [...selectedIds.value] : []
   if (!event.shiftKey) selectedIds.value = new Set()
   selectedEdgeIdx.value = -1
+  if (tableCellSel.active) tableCellSel.active = false
 }
 function onNodePointerDown(event, n) {
   if (event.target?.closest?.('textarea, input, .resize-handle, .connect-anchor, .rotate-handle, .add-side-btn, .node-label-editor')) return
@@ -2627,6 +2671,29 @@ function onNodePointerDown(event, n) {
     else if (!selectedIds.value.has(n.id)) selectedIds.value = new Set([n.id])
     selectedEdgeIdx.value = -1
     return
+  }
+
+  if (n.kind === 'table') {
+    const cellEl = event.target?.closest?.('[data-table-cell]')
+    if (cellEl) {
+      const cellAttr = cellEl.getAttribute('data-table-cell') || ''
+      const [cr, cc] = cellAttr.split('-').map(Number)
+      if (cellAttr && Number.isFinite(cr) && Number.isFinite(cc)) {
+        if (event.shiftKey && tableCellSel.active && tableCellSel.nodeId === n.id) {
+          tableCellSel.focusR = cr
+          tableCellSel.focusC = cc
+        } else {
+          tableCellSel.active = true
+          tableCellSel.nodeId = n.id
+          tableCellSel.anchorR = cr
+          tableCellSel.anchorC = cc
+          tableCellSel.focusR = cr
+          tableCellSel.focusC = cc
+        }
+      }
+    }
+  } else if (tableCellSel.active) {
+    tableCellSel.active = false
   }
 
   const ctrl = event.ctrlKey || event.metaKey
@@ -2677,11 +2744,59 @@ function swimlaneScreenLayout(n) {
   const r = nodeScreenRect(n)
   if (!r) return null
   const lay = swimlaneLayout(n)
-  return { left: r.left, top: r.top, width: r.width, height: r.height, headerH: lay.headerH * view.zoom, lanes: lay.lanes }
+  return {
+    left: r.left,
+    top: r.top,
+    width: r.width,
+    height: r.height,
+    zoom: view.zoom,
+    titleBandScreen: lay.titleBandH * view.zoom,
+    laneHeaderScreen: lay.laneHeaderH * view.zoom,
+    labelWScreen: lay.labelW * view.zoom,
+    bodyTopScreen: lay.bodyTop * view.zoom,
+    lay,
+  }
+}
+function swimlaneTitleLineStyle(n) {
+  const lay = swimlaneLayout(n)
+  return {
+    top: `${lay.titleBandH}px`,
+    left: `${lay.line.x1 * 100}%`,
+    width: `${Math.max(4, (lay.line.x2 - lay.line.x1) * 100)}%`,
+  }
+}
+function swimlaneTitleHandleStyle(n, side) {
+  const lay = swimlaneLayout(n)
+  return {
+    top: `${lay.titleBandH}px`,
+    left: `${(side === 'start' ? lay.line.x1 : lay.line.x2) * 100}%`,
+  }
+}
+function startTitleLineDrag(n, mode, event) {
+  if (n.locked) return
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  event.stopPropagation()
+  event.preventDefault()
+  const lay = swimlaneLayout(n)
+  selectedIds.value = new Set([n.id])
+  selectedEdgeIdx.value = -1
+  titleLineDrag.active = true
+  titleLineDrag.nodeId = n.id
+  titleLineDrag.mode = mode
+  titleLineDrag.startX = event.clientX
+  titleLineDrag.startY = event.clientY
+  titleLineDrag.orig = { x1: lay.line.x1, x2: lay.line.x2, y: lay.titleBandH }
+  titleLineDrag.moved = false
 }
 function swimlaneLaneDividers(n) {
   const lay = swimlaneLayout(n)
-  return lay.lanes.slice(0, -1).map((l) => ({ index: l.index, end: l.end }))
+  const bodyH = Math.max(1, (Number(n.h) || 200) - lay.bodyTop)
+  return lay.lanes.slice(0, -1).map((l) => {
+    if (lay.horizontal) {
+      return { index: l.index, end: l.end, horizontal: true, style: { top: `${lay.bodyTop + l.end * bodyH}px`, left: '0px', right: '0px' } }
+    }
+    return { index: l.index, end: l.end, horizontal: false, style: { left: `${l.end * 100}%`, top: `${lay.titleBandH}px` } }
+  })
 }
 function swimlaneInc() {
   const n = selectedSwimlane.value
@@ -2700,6 +2815,12 @@ function swimlaneEqualize() {
   for (const p of (n.pools || [])) p.size = 1
   pushHistory()
 }
+function toggleSwimlaneOrientation() {
+  const n = selectedSwimlane.value
+  if (!n) return
+  n.kind = n.kind === 'swimlane_h' ? 'swimlane_pool' : 'swimlane_h'
+  pushHistory()
+}
 function startLaneResize(n, index, event) {
   if (n.locked) return
   if (event.button !== 0 && event.pointerType === 'mouse') return
@@ -2711,7 +2832,9 @@ function startLaneResize(n, index, event) {
   laneResize.active = true
   laneResize.nodeId = n.id
   laneResize.index = index
+  laneResize.horizontal = lay.horizontal
   laneResize.startX = event.clientX
+  laneResize.startY = event.clientY
   laneResize.orig = lay.pools.map((p) => Number(p.size) || 1)
   laneResize.moved = false
 }
@@ -2727,11 +2850,44 @@ function startLaneEdit(n, index) {
   laneEdit.active = true
   laneEdit.nodeId = n.id
   laneEdit.index = index
-  laneEdit.x = r.left - vp.left + lane.start * r.width
-  laneEdit.y = r.top - vp.top
-  laneEdit.width = lane.frac * r.width
-  laneEdit.height = Math.max(24, lay.headerH * view.zoom)
+  laneEdit.field = 'lane'
+  if (lay.horizontal) {
+    const bodyH = Math.max(1, n.h - lay.bodyTop)
+    const rowTopWorld = lay.bodyTop + lane.start * bodyH
+    laneEdit.x = r.left - vp.left
+    laneEdit.y = r.top - vp.top + rowTopWorld * view.zoom
+    laneEdit.width = lay.labelW * view.zoom
+    laneEdit.height = Math.max(22, lane.frac * bodyH * view.zoom)
+  } else {
+    laneEdit.x = r.left - vp.left + lane.start * r.width
+    laneEdit.y = r.top - vp.top + lay.titleBandH * view.zoom
+    laneEdit.width = Math.max(40, lane.frac * r.width)
+    laneEdit.height = Math.max(22, lay.laneHeaderH * view.zoom)
+  }
   laneDraft.value = lane.pool.name || ''
+  nextTick(() => {
+    const el = laneEditInputEl.value
+    el?.focus?.()
+    el?.select?.()
+  })
+}
+function startSwimlaneTitleEdit(n) {
+  if (!n || n.locked) return
+  const lay = swimlaneLayout(n)
+  const r = nodeScreenRect(n)
+  const vp = viewportEl.value?.getBoundingClientRect()
+  if (!r || !vp) return
+  selectedIds.value = new Set([n.id])
+  selectedEdgeIdx.value = -1
+  laneEdit.active = true
+  laneEdit.nodeId = n.id
+  laneEdit.index = -1
+  laneEdit.field = 'title'
+  laneEdit.x = r.left - vp.left
+  laneEdit.y = r.top - vp.top
+  laneEdit.width = r.width
+  laneEdit.height = Math.max(24, lay.titleBandH * view.zoom)
+  laneDraft.value = n.swimlaneTitle || ''
   nextTick(() => {
     const el = laneEditInputEl.value
     el?.focus?.()
@@ -2741,11 +2897,20 @@ function startLaneEdit(n, index) {
 function commitLaneEdit() {
   if (!laneEdit.active) return
   const n = local.nodes.find((x) => x.id === laneEdit.nodeId)
+  const field = laneEdit.field === 'title' ? 'title' : 'lane'
   const idx = laneEdit.index
   const val = String(laneDraft.value || '').trim().slice(0, 40)
   laneEdit.active = false
   laneEdit.index = -1
+  laneEdit.field = 'lane'
   if (!n) return
+  if (field === 'title') {
+    if ((n.swimlaneTitle || '') !== val) {
+      n.swimlaneTitle = val
+      pushHistory()
+    }
+    return
+  }
   if (!Array.isArray(n.pools) || !n.pools.length) n.pools = defaultPools()
   const pool = n.pools[idx]
   if (pool && val && pool.name !== val) {
@@ -2756,10 +2921,105 @@ function commitLaneEdit() {
 function cancelLaneEdit() {
   laneEdit.active = false
   laneEdit.index = -1
+  laneEdit.field = 'lane'
   laneDraft.value = ''
+}
+function updateSwimlaneTitle(n, val) {
+  n.swimlaneTitle = String(val || '').slice(0, 40)
 }
 function tableCells(n) {
   return normalizeTable(n.table).cells
+}
+function tableRenderCells(n) {
+  const t = normalizeTable(n.table)
+  const covered = new Set()
+  for (const m of t.merges || []) {
+    for (let r = m.r; r < m.r + m.rs; r++) {
+      for (let c = m.c; c < m.c + m.cs; c++) {
+        if (r !== m.r || c !== m.c) covered.add(`${r}-${c}`)
+      }
+    }
+  }
+  const cells = []
+  for (let r = 0; r < t.rows; r++) {
+    for (let c = 0; c < t.cols; c++) {
+      if (covered.has(`${r}-${c}`)) continue
+      const m = (t.merges || []).find((x) => x.r === r && x.c === c)
+      cells.push({
+        r,
+        c,
+        rs: m ? m.rs : 1,
+        cs: m ? m.cs : 1,
+        text: t.cells[r]?.[c] ?? '',
+        header: t.header === true && r === 0,
+      })
+    }
+  }
+  return cells
+}
+function isTableCellSelected(n, cell) {
+  if (!tableCellSel.active || tableCellSel.nodeId !== n.id) return false
+  const r1 = Math.min(tableCellSel.anchorR, tableCellSel.focusR)
+  const r2 = Math.max(tableCellSel.anchorR, tableCellSel.focusR)
+  const c1 = Math.min(tableCellSel.anchorC, tableCellSel.focusC)
+  const c2 = Math.max(tableCellSel.anchorC, tableCellSel.focusC)
+  return cell.r <= r2 && cell.r + cell.rs - 1 >= r1 && cell.c <= c2 && cell.c + cell.cs - 1 >= c1
+}
+function tableSelectionRect() {
+  if (!tableCellSel.active) return null
+  const node = local.nodes.find((x) => x.id === tableCellSel.nodeId)
+  if (!node || node.kind !== 'table' || node.locked) return null
+  const t = normalizeTable(node.table)
+  return {
+    node,
+    t,
+    r1: Math.min(tableCellSel.anchorR, tableCellSel.focusR),
+    r2: Math.max(tableCellSel.anchorR, tableCellSel.focusR),
+    c1: Math.min(tableCellSel.anchorC, tableCellSel.focusC),
+    c2: Math.max(tableCellSel.anchorC, tableCellSel.focusC),
+  }
+}
+const canTableMerge = computed(() => {
+  const sel = tableSelectionRect()
+  return !!sel && (sel.r1 !== sel.r2 || sel.c1 !== sel.c2)
+})
+const canTableSplit = computed(() => {
+  const sel = tableSelectionRect()
+  if (!sel || !sel.t.merges?.length) return false
+  const r = tableCellSel.focusR
+  const c = tableCellSel.focusC
+  return sel.t.merges.some((m) => r >= m.r && r < m.r + m.rs && c >= m.c && c < m.c + m.cs)
+})
+function tableMergeCells() {
+  const sel = tableSelectionRect()
+  if (!sel) return
+  const { node, t, r1, r2, c1, c2 } = sel
+  if (r1 === r2 && c1 === c2) return
+  const kept = (t.merges || []).filter((m) => !(m.r <= r2 && m.r + m.rs - 1 >= r1 && m.c <= c2 && m.c + m.cs - 1 >= c1))
+  node.table = normalizeTable({ ...t, merges: [...kept, { r: r1, c: c1, rs: r2 - r1 + 1, cs: c2 - c1 + 1 }] })
+  tableCellSel.anchorR = r1
+  tableCellSel.focusR = r1
+  tableCellSel.anchorC = c1
+  tableCellSel.focusC = c1
+  pushHistory()
+}
+function tableSplitCell() {
+  const sel = tableSelectionRect()
+  if (!sel) return
+  const { node, t } = sel
+  const r = tableCellSel.focusR
+  const c = tableCellSel.focusC
+  const merges = (t.merges || []).filter((m) => !(r >= m.r && r < m.r + m.rs && c >= m.c && c < m.c + m.cs))
+  if (merges.length === (t.merges || []).length) return
+  node.table = normalizeTable({ ...t, merges })
+  pushHistory()
+}
+function tableToggleHeader() {
+  const n = selectedTable.value
+  if (!n) return
+  const t = normalizeTable(n.table)
+  n.table = normalizeTable({ ...t, header: !t.header })
+  pushHistory()
 }
 function tableGridStyle(n) {
   const t = normalizeTable(n.table)
@@ -2832,7 +3092,7 @@ function commitCellEdit(n) {
   const t = normalizeTable(n.table)
   if (t.cells[r] && t.cells[r][c] !== val) {
     t.cells[r][c] = val
-    n.table = t
+    n.table = normalizeTable(t)
     pushHistory()
   }
 }
@@ -2864,8 +3124,26 @@ function onNodeDblclick(event, n) {
       const lx = event.clientX - sl.left
       const ly = event.clientY - sl.top
       if (lx >= 0 && lx <= sl.width && ly >= 0 && ly <= sl.height) {
-        if (ly <= sl.headerH) {
-          const lane = sl.lanes.find((l) => lx >= l.start * sl.width - 2 && lx <= l.end * sl.width + 2)
+        const lay = sl.lay
+        if (ly <= sl.titleBandScreen) {
+          startSwimlaneTitleEdit(n)
+          return
+        }
+        if (lay.horizontal) {
+          if (lx <= sl.labelWScreen) {
+            const bodyY = ly - sl.bodyTopScreen
+            const rel = bodyY / Math.max(1, sl.height - sl.bodyTopScreen)
+            const lane = lay.lanes.find((l) => rel >= l.start && rel <= l.end)
+            if (lane) {
+              startLaneEdit(n, lane.index)
+              return
+            }
+          }
+          openCompositeEditor(n)
+          return
+        }
+        if (ly <= sl.bodyTopScreen) {
+          const lane = lay.lanes.find((l) => lx >= l.start * sl.width - 2 && lx <= l.end * sl.width + 2)
           if (lane) {
             startLaneEdit(n, lane.index)
             return
@@ -3005,6 +3283,26 @@ function onWindowPointerMove(event) {
     templateDrag.y = event.clientY
     return
   }
+  if (titleLineDrag.active) {
+    const n = local.nodes.find((x) => x.id === titleLineDrag.nodeId)
+    if (!n) { titleLineDrag.active = false; return }
+    const orig = titleLineDrag.orig
+    if (titleLineDrag.mode === 'move') {
+      let y = orig.y + (event.clientY - titleLineDrag.startY) / view.zoom
+      const maxY = Math.max(18, (Number(n.h) || 200) * 0.45)
+      y = Math.max(18, Math.min(maxY, y))
+      n.titleLine = { x1: orig.x1, x2: orig.x2, y: Math.round(y) }
+    } else {
+      const dx = ((event.clientX - titleLineDrag.startX) / view.zoom) / Math.max(1, n.w)
+      let x1 = orig.x1
+      let x2 = orig.x2
+      if (titleLineDrag.mode === 'start') x1 = Math.max(0, Math.min(x2 - 0.08, orig.x1 + dx))
+      else x2 = Math.min(1, Math.max(x1 + 0.08, orig.x2 + dx))
+      n.titleLine = { x1: Math.round(x1 * 1000) / 1000, x2: Math.round(x2 * 1000) / 1000, y: orig.y }
+    }
+    titleLineDrag.moved = true
+    return
+  }
   if (laneResize.active) {
     const n = local.nodes.find((x) => x.id === laneResize.nodeId)
     if (!n || !Array.isArray(n.pools)) { laneResize.active = false; return }
@@ -3013,7 +3311,10 @@ function onWindowPointerMove(event) {
     const left = laneResize.orig[i]
     const right = laneResize.orig[i + 1]
     if (left === undefined || right === undefined) return
-    const deltaFrac = ((event.clientX - laneResize.startX) / view.zoom) / Math.max(1, n.w)
+    const lay = swimlaneLayout(n)
+    const spanPx = laneResize.horizontal ? Math.max(1, (Number(n.h) || 200) - lay.bodyTop) : Math.max(1, n.w)
+    const deltaClient = laneResize.horizontal ? (event.clientY - laneResize.startY) : (event.clientX - laneResize.startX)
+    const deltaFrac = (deltaClient / view.zoom) / spanPx
     const minW = total * 0.06
     const deltaW = Math.max(minW - left, Math.min(right - minW, deltaFrac * total))
     const next = [...laneResize.orig]
@@ -3192,6 +3493,13 @@ function onWindowPointerUp(event) {
         insertTemplateAt(id, toWorld(x, y))
       }
     }
+    return
+  }
+  if (titleLineDrag.active) {
+    const moved = titleLineDrag.moved
+    titleLineDrag.active = false
+    titleLineDrag.nodeId = ''
+    if (moved) pushHistory()
     return
   }
   if (laneResize.active) {
@@ -5162,6 +5470,156 @@ onUnmounted(() => {
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22);
   overflow: hidden;
   opacity: 0.94;
+}
+
+/* ---------- 泳道标题横线 / 横向泳道分隔线 / 表格单元格选中 / 面板内联排版 ---------- */
+.swimlane-title-line {
+  position: absolute;
+  height: 10px;
+  margin-top: -5px;
+  z-index: 10;
+  cursor: ns-resize;
+  pointer-events: all;
+}
+.swimlane-title-line::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.swimlane-title-line:hover::after {
+  background: rgba(59, 130, 246, 0.55);
+}
+.swimlane-title-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #2563eb;
+  background: #ffffff;
+  z-index: 11;
+  pointer-events: all;
+  cursor: ew-resize;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+}
+.lane-row-resizer {
+  position: absolute;
+  height: 12px;
+  margin-top: -6px;
+  z-index: 9;
+  cursor: row-resize;
+  pointer-events: all;
+}
+.lane-row-resizer::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.lane-row-resizer:hover::after {
+  background: #3b82f6;
+}
+.board-panel-inline-menu {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 10px;
+}
+.board-table-cell.is-header {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.board-table-cell.is-cell-selected {
+  background: rgba(59, 130, 246, 0.12);
+  box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.65);
+  z-index: 2;
+}
+
+/* ---------- 泳道标题横线 / 横向泳道分隔线 / 表格单元格选中 / 面板内联排版 ---------- */
+.swimlane-title-line {
+  position: absolute;
+  height: 10px;
+  margin-top: -5px;
+  z-index: 10;
+  cursor: ns-resize;
+  pointer-events: all;
+}
+.swimlane-title-line::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.swimlane-title-line:hover::after {
+  background: rgba(59, 130, 246, 0.55);
+}
+.swimlane-title-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #2563eb;
+  background: #ffffff;
+  z-index: 11;
+  pointer-events: all;
+  cursor: ew-resize;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+}
+.lane-row-resizer {
+  position: absolute;
+  height: 12px;
+  margin-top: -6px;
+  z-index: 9;
+  cursor: row-resize;
+  pointer-events: all;
+}
+.lane-row-resizer::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.lane-row-resizer:hover::after {
+  background: #3b82f6;
+}
+.board-panel-inline-menu {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 10px;
+}
+.board-table-cell.is-header {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.board-table-cell.is-cell-selected {
+  background: rgba(59, 130, 246, 0.12);
+  box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.65);
+  z-index: 2;
 }
 .board-fade-enter-active,
 .board-fade-leave-active {

@@ -4,7 +4,7 @@ import {
   addBoardNode, boardDescendants, boardParent, boardToMarkdown, boardSvg, createBoard,
   layoutBoard, parseBoard, removeBoardNode, reparentBoardNode, serializeBoard, setBoardType,
 } from '../../utils/board'
-import { htmlToMarkdown, renderMarkdown } from '../../utils/markdownTool'
+import { htmlToMarkdown, normalizeImportedMarkdown, renderMarkdown } from '../../utils/markdownTool'
 
 describe('画板数据与结构操作', () => {
   it('新建脑图 / 流程图：根节点与三个子节点', () => {
@@ -106,5 +106,34 @@ describe('画板布局与渲染', () => {
     expect(serializeBoard({ nodes: [] })).toBe('')
     // 普通代码块不受影响
     expect(renderMarkdown('```js\nconst a = 1\n```')).toContain('class="md-pre"')
+  })
+
+  it('Markdown 导入：识别导出的画板代码格式并还原为画板（兼容旧版 board 语言 / HTML 实体 / HTML 画板块）', () => {
+    const board = createBoard('flow', '导入画板')
+    const json = serializeBoard(board)
+    const canonical = normalizeImportedMarkdown(`# 标题\n\n\`\`\`aicast-board\n${json}\n\`\`\`\n\n正文`)
+    expect(canonical).toContain('```aicast-board')
+    expect(renderMarkdown(canonical)).toContain('class="md-board"')
+    // 旧版使用 board 语言标签
+    const legacy = normalizeImportedMarkdown(`前文\n\n\`\`\`board\n${json}\n\`\`\`\n\n后文`)
+    expect(legacy).toContain('```aicast-board')
+    expect(legacy).toContain('前文')
+    expect(legacy).toContain('后文')
+    expect(renderMarkdown(legacy)).toContain('class="md-board"')
+    // 画板 JSON 被 HTML 实体转义
+    const escaped = json.replace(/"/g, '&quot;')
+    const decoded = normalizeImportedMarkdown(`\`\`\`aicast-board\n${escaped}\n\`\`\``)
+    expect(decoded).toContain('"nodes"')
+    expect(renderMarkdown(decoded)).toContain('class="md-board"')
+    // 旧版导出的 HTML 画板块
+    const htmlBoard = `<div class="md-board" contenteditable="false" data-board="${json.replace(/"/g, '&quot;')}"><svg></svg></div>`
+    const fromHtml = normalizeImportedMarkdown(`段落一\n\n${htmlBoard}\n\n段落二`)
+    expect(fromHtml).toContain('```aicast-board')
+    expect(fromHtml).not.toContain('class="md-board"')
+    expect(fromHtml).toContain('段落一')
+    expect(fromHtml).toContain('段落二')
+    // 普通 json 代码块不会被误判为画板
+    const plain = '```json\n{"a":1}\n```'
+    expect(normalizeImportedMarkdown(plain)).toBe(plain)
   })
 })

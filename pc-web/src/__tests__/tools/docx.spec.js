@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest'
-import { buildDocxBytes, buildDocxBlob, docxToMarkdown, DOCX_MIME } from '../../utils/docx'
+import { buildDocxBytes, buildDocxBlob, buildZip, docxToMarkdown, readZipEntries, DOCX_MIME } from '../../utils/docx'
 
 describe('Word(.docx) 零依赖导出 / 导入', () => {
   it('导出为合法 ZIP（PK 头、docx MIME、包含核心 XML 条目）', async () => {
@@ -79,5 +79,35 @@ describe('Word(.docx) 零依赖导出 / 导入', () => {
 
   it('非 ZIP / 损坏数据抛错', async () => {
     await expect(docxToMarkdown(new Uint8Array([1, 2, 3, 4]).buffer)).rejects.toThrow()
+  })
+
+  it('导出 Word 时将画板代码块作为 PNG 图片内嵌', async () => {
+    // 最小 1x1 PNG（仅用于验证 OOXML 结构，不参与解码）
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2UZkAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))
+    const markdown = `# 文档\n\n\`\`\`aicast-board\n{"nodes":[{"id":"a","label":"A"}]}\n\`\`\`\n\n结尾段落`
+    const bytes = buildDocxBytes({ title: '含画板', markdown, boardImages: [{ bytes: png, width: 1, height: 1 }] })
+    const entries = await readZipEntries(bytes)
+    const names = entries.map((e) => e.name)
+    expect(names).toContain('word/document.xml')
+    expect(names).toContain('word/media/board1.png')
+    expect(names).toContain('word/_rels/document.xml.rels')
+    const xml = new TextDecoder().decode(entries.find((e) => e.name === 'word/document.xml').data)
+    expect(xml).toContain('<w:drawing>')
+    expect(xml).toContain('r:embed="rIdBoard1"')
+    expect(xml).toContain('结尾段落')
+    expect(xml).not.toContain('&quot;nodes&quot;')
+    const rels = new TextDecoder().decode(entries.find((e) => e.name === 'word/_rels/document.xml.rels').data)
+    expect(rels).toContain('media/board1.png')
+    // 未提供画板图片时不会输出画板 JSON 文本
+    const fallbackBytes = buildDocxBytes({ title: '无图', markdown })
+    const fallbackXml = new TextDecoder().decode((await readZipEntries(fallbackBytes)).find((e) => e.name === 'word/document.xml').data)
+    expect(fallbackXml).not.toContain('&quot;nodes&quot;')
+    expect(fallbackXml).toContain('结尾段落')
+    // readZipEntries 支持读取自建 ZIP
+    const zip = buildZip([{ name: '目录/文件.md', data: new TextEncoder().encode('# 内容') }])
+    const read = await readZipEntries(zip)
+    expect(read).toHaveLength(1)
+    expect(read[0].name).toBe('目录/文件.md')
+    expect(new TextDecoder().decode(read[0].data)).toBe('# 内容')
   })
 })

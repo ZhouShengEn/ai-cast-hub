@@ -7,23 +7,71 @@
       :style="{ width: isMobile ? '100%' : leftWidth + 'px' }"
       data-md-tree
     >
-      <div class="shrink-0 px-3 pt-3 pb-2 space-y-2 border-b border-surface-200/70">
-        <div class="flex items-center justify-between gap-1">
-          <h1 class="text-[15px] font-semibold text-surface-900 truncate">Markdown On</h1>
+      <div class="shrink-0 px-3 pt-3 pb-2.5 border-b border-surface-200/70 bg-surface-50/70" data-md-tree-head>
+        <div class="flex items-center justify-between gap-2">
+          <h1 class="text-[15px] font-semibold text-surface-900 truncate tracking-tight">Markdown On</h1>
+          <button
+            type="button"
+            class="md-tree-btn-icon"
+            title="收起列表"
+            aria-label="收起列表"
+            data-md-tree-hide
+            @click="treeHidden = true"
+          >◂</button>
+        </div>
+        <div class="relative mt-2.5">
+          <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" />
+          </svg>
+          <input
+            v-model="query"
+            class="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-surface-200 bg-white text-xs outline-none focus:border-primary-500 placeholder:text-gray-300 transition-colors"
+            placeholder="搜索标题或正文内容…"
+            aria-label="搜索文件"
+            data-md-search
+          />
+        </div>
+        <!-- 目录列表操作栏：新建（主操作） / 收起展开 / 导入导出（次操作），视觉层级清晰 -->
+        <div class="mt-2 flex items-center justify-between gap-2" data-md-tree-toolbar>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <button type="button" class="md-tree-action-btn" title="在根目录新建文档" data-md-tree-newfile @click.stop="createNewFile(null)">＋ 文档</button>
+            <button type="button" class="md-tree-action-btn" title="在根目录新建子目录" data-md-tree-newsub @click.stop="createRootFolder">＋ 目录</button>
+          </div>
           <div class="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              class="md-tree-head-btn"
+              class="md-tree-head-btn md-tree-head-btn--ghost"
               :title="allFoldersCollapsed ? '展出全部目录' : '收起全部目录'"
               :data-md-folders-collapsed="allFoldersCollapsed ? 'true' : 'false'"
               data-md-tree-toggle-all
               @click="toggleAllFolders"
             >{{ allFoldersCollapsed ? '全部展出' : '全部收起' }}</button>
-            <div class="relative shrink-0" data-md-dir-export="all">
+            <div class="relative" data-md-tree-import>
+              <button
+                ref="treeImportToggleRef"
+                type="button"
+                class="md-tree-head-btn"
+                :class="treeImportMenuOpen ? '!bg-primary-50 !text-primary-600 !border-primary-300' : ''"
+                title="导入 Markdown 目录树 / 文件"
+                data-md-tree-import-toggle
+                @click.stop="treeImportMenuOpen = !treeImportMenuOpen"
+              >导入</button>
+              <FloatingMenu
+                :open="treeImportMenuOpen"
+                :anchor="treeImportToggleRef"
+                align="right"
+                data-md-tree-import-menu
+                @close="treeImportMenuOpen = false"
+              >
+                <button type="button" class="md-dropdown-item" data-md-tree-import-option="files" @click="chooseTreeImport('files')">导入 Markdown 目录包 / 文件（.zip / .md）</button>
+                <button type="button" class="md-dropdown-item" data-md-tree-import-option="folder" @click="chooseTreeImport('folder')">导入整个文件夹</button>
+              </FloatingMenu>
+            </div>
+            <div class="relative" data-md-dir-export="all">
               <button
                 type="button"
                 class="md-tree-head-btn"
-                :class="dirExportOpen === 'head' ? '!bg-primary-50 !text-primary-600' : ''"
+                :class="dirExportOpen === 'head' ? '!bg-primary-50 !text-primary-600 !border-primary-300' : ''"
                 title="导出全部目录（按文件夹结构打包）"
                 data-md-tree-export
                 @click.stop="toggleDirExport('head', $event)"
@@ -40,23 +88,13 @@
                 <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport('all', 'word')">Word(.docx)</button>
               </FloatingMenu>
             </div>
-            <button
-              type="button"
-              class="md-tree-btn-icon"
-              title="收起列表"
-              aria-label="收起列表"
-              data-md-tree-hide
-              @click="treeHidden = true"
-            >◂</button>
           </div>
         </div>
-        <input
-          v-model="query"
-          class="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 bg-white text-xs outline-none focus:border-primary-500 placeholder:text-gray-300"
-          placeholder="搜索标题或正文内容…"
-          aria-label="搜索文件"
-          data-md-search
-        />
+        <input ref="treeImportInputRef" type="file" accept=".zip,.md,.markdown" multiple class="hidden" data-md-tree-import-input @change="handleTreeImportFiles" />
+        <input ref="treeImportDirInputRef" type="file" accept=".md,.markdown" multiple webkitdirectory class="hidden" data-md-tree-import-dir-input @change="handleTreeImportFiles" />
+        <div v-if="treeImportBusy" class="mt-2 flex items-center gap-1.5 text-[11px] text-primary-600" data-md-tree-import-busy>
+          <span class="md-spinner"></span>正在导入 Markdown 目录与文档…
+        </div>
       </div>
 
       <!-- 目录导出进度 -->
@@ -511,6 +549,7 @@
               @keydown="handleEditorKeydown"
               @paste="handlePaste"
               @click="onEditorClick"
+              @dblclick="onEditorDblClick"
               @contextmenu.prevent="onEditorContextMenu"
             ></div>
           </div>
@@ -630,6 +669,22 @@
       >{{ rowFeedback }}</span>
     </div>
 
+    <!-- 画板块操作菜单：首次点击画板显示，包含进入画板 / 复制 / 剪切 / 删除 -->
+    <div
+      v-if="currentFile && boardMenu.visible && boardMenu.board"
+      class="md-row-bar md-board-menu"
+      :style="{ top: boardMenu.top + 'px', left: boardMenu.left + 'px' }"
+      data-md-board-menu
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <button type="button" class="md-row-btn !px-2 text-[11px]" title="进入画板编辑" data-md-board-action="enter" @click="boardMenuAction('enter')">✎ 进入画板</button>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn !px-2 text-[11px]" title="复制画板（支持跨文档粘贴）" data-md-board-action="copy" @click="boardMenuAction('copy')">⧉ 复制</button>
+      <button type="button" class="md-row-btn !px-2 text-[11px]" title="剪切画板" data-md-board-action="cut" @click="boardMenuAction('cut')">✂ 剪切</button>
+      <button type="button" class="md-row-btn !px-2 text-[11px]" title="删除画板" data-md-board-action="delete" @click="boardMenuAction('delete')">🗑 删除</button>
+    </div>
+
     <!-- 图片右键菜单：放大 / 下载 / 裁剪 -->
     <div
       v-if="currentFile && imageMenu.visible"
@@ -717,7 +772,7 @@
       :board="boardEditor.board"
       :is-edit="!!boardEditor.target"
       data-md-board-editor
-      @close="boardEditor.open = false"
+      @close="onBoardEditorClose"
       @apply="applyBoard"
     />
   </div>
@@ -728,10 +783,10 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, 
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
-import { escapeHtml, htmlToMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
-import { buildDocxBlob, docxToMarkdown } from '../../utils/docx'
+import { escapeHtml, htmlToMarkdown, normalizeImportedMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
+import { buildDocxBytes, DOCX_MIME, docxToMarkdown, readZipEntries } from '../../utils/docx'
 import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
-import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeSvg, safeName } from '../../utils/exportDirectory'
+import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeBoardsInMarkdown, rasterizeSvg, safeName } from '../../utils/exportDirectory'
 import { parseBoard, serializeBoard, boardSvg } from '../../utils/board'
 import BoardEditor from '../../components/common/BoardEditor.vue'
 import FloatingMenu from '../../components/common/FloatingMenu.vue'
@@ -794,6 +849,13 @@ const blockValue = ref('p')
 const rowBar = reactive({ visible: false, top: 0, left: 0 })
 /** 画板编辑弹窗：board 为编辑中的初始数据，target 为文档内被编辑的画板块（新建时为空） */
 const boardEditor = reactive({ open: false, board: null, target: null, anchorAfter: null })
+/** 文档内画板块选中态与操作菜单（首次点击画板仅选中，不直接进入画板） */
+const selectedBoard = shallowRef(null)
+const boardMenu = reactive({ visible: false, top: 0, left: 0, board: null })
+const BOARD_CLIPBOARD_PREFIX = 'AICAST_BOARD_CLIPBOARD:'
+let boardClipboard = null
+let boardClipboardArmed = false
+let savedEditorRange = null
 const rowBlock = ref(null)
 const rowBlockTag = ref('')
 const rowMode = ref('line')
@@ -823,6 +885,12 @@ const dirExportJob = ref(null)
 const dirExportJobText = ref('')
 const importKind = ref('md')
 const importInputRef = ref(null)
+// 目录树导入（.zip 目录包 / 多个 Markdown 文件 / 整个文件夹）
+const treeImportMenuOpen = ref(false)
+const treeImportToggleRef = ref(null)
+const treeImportInputRef = ref(null)
+const treeImportDirInputRef = ref(null)
+const treeImportBusy = ref(false)
 
 // 撤销 / 重做历史栈（快照式，确保样式指令也可撤销恢复）
 let historyStack = []
@@ -961,6 +1029,7 @@ function loadFile(file) {
   exportMenuOpen.value = false
   hideRowBar()
   hideImageMenu()
+  clearSelectedBoard()
   nextTick(() => renderEditor())
 }
 
@@ -1317,6 +1386,7 @@ function applyHistorySnapshot(html, action) {
     ed.innerHTML = html && String(html).trim() ? html : '<p><br></p>'
     ensureBlockIds(ed)
     clearSelectedImage()
+    clearSelectedBoard()
     draftContent.value = htmlToMarkdown(ed.innerHTML)
     syncEditorEmptyState(ed)
     refreshOutline()
@@ -1994,11 +2064,127 @@ function syncFromEditorImmediate() {
 const ROW_TAGS_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,hr,table,.md-board'
 
 // ---------- 画板（脑图 / 流程图） ----------
+function hideBoardMenu() {
+  boardMenu.visible = false
+  boardMenu.board = null
+}
+
+function clearSelectedBoard() {
+  const el = selectedBoard.value
+  if (el?.classList) el.classList.remove('is-selected')
+  selectedBoard.value = null
+  hideBoardMenu()
+}
+
+function selectBoard(boardEl, event) {
+  const ed = editorRef.value
+  if (!ed || !boardEl || !ed.contains(boardEl)) return
+  if (selectedImage.value) clearSelectedImage()
+  if (selectedBoard.value && selectedBoard.value !== boardEl) selectedBoard.value.classList.remove('is-selected')
+  selectedBoard.value = boardEl
+  boardEl.classList.add('is-selected')
+  hideRowBar()
+  hideImageMenu()
+  const rect = boardEl.getBoundingClientRect()
+  const barW = 300
+  const barH = 34
+  boardMenu.visible = true
+  boardMenu.board = boardEl
+  boardMenu.left = Math.max(8, Math.min(event?.clientX ? Math.min(rect.left, event.clientX) : rect.left, window.innerWidth - barW - 8))
+  boardMenu.top = Math.max(8, Math.min(rect.top - barH - 8, window.innerHeight - barH - 8))
+}
+
 function openBoardEditor(boardEl, anchorAfter = null) {
+  const ed = editorRef.value
+  savedEditorRange = null
+  try {
+    const sel = window.getSelection()
+    if (sel && sel.rangeCount && ed) {
+      const r = sel.getRangeAt(0)
+      if (ed.contains(r.startContainer) && ed.contains(r.endContainer)) savedEditorRange = r.cloneRange()
+    }
+  } catch (_) { /* 忽略选区异常 */ }
+  hideBoardMenu()
+  if (selectedBoard.value) selectedBoard.value.classList.remove('is-selected')
+  selectedBoard.value = null
+  if (boardEl) boardEl.classList.remove('is-selected')
   boardEditor.target = boardEl || null
   boardEditor.board = boardEl ? parseBoard(boardEl.getAttribute('data-board') || '') : null
   boardEditor.anchorAfter = anchorAfter || null
   boardEditor.open = true
+}
+
+/** 画板关闭 / 应用后恢复文档焦点与光标，避免回到文档无可编辑光标 */
+function focusEditorWithCaret(preferEl = null) {
+  const ed = editorRef.value
+  if (!ed) return
+  ed.focus()
+  let target = preferEl && ed.contains(preferEl) ? preferEl : null
+  if (!target && savedEditorRange) {
+    try {
+      const sel = window.getSelection()
+      if (sel) {
+        sel.removeAllRanges()
+        sel.addRange(savedEditorRange)
+      }
+      const cur = window.getSelection()
+      if (cur && cur.anchorNode && ed.contains(cur.anchorNode)) {
+        savedEditorRange = null
+        ed.dataset.lastBoardFocus = '1'
+        return
+      }
+    } catch (_) { /* 忽略选区恢复异常 */ }
+  }
+  savedEditorRange = null
+  if (!target) {
+    const last = ed.lastElementChild
+    if (!last) {
+      const p = document.createElement('p')
+      p.innerHTML = '<br>'
+      ed.appendChild(p)
+      target = p
+    } else if (last.classList.contains('md-board')) {
+      const p = document.createElement('p')
+      p.innerHTML = '<br>'
+      ed.appendChild(p)
+      target = p
+    } else if (/^(P|DIV|H[1-6]|LI|BLOCKQUOTE|PRE|TABLE)$/.test(last.tagName)) {
+      target = last
+    }
+  }
+  if (target) {
+    placeCaretAtEnd(target)
+  } else {
+    try {
+      const sel = window.getSelection()
+      const range = document.createRange()
+      range.selectNodeContents(ed)
+      range.collapse(false)
+      sel?.removeAllRanges()
+      sel?.addRange(range)
+    } catch (_) { /* 忽略 */ }
+  }
+  ed.dataset.lastBoardFocus = '1'
+}
+
+function restoreEditorFocusAfterBoard(preferEl = null) {
+  nextTick(() => {
+    focusEditorWithCaret(preferEl)
+    setTimeout(() => {
+      if (boardEditor.open) return
+      const ed = editorRef.value
+      if (!ed) return
+      const ae = document.activeElement
+      if (ae === document.body || !ed.contains(ae)) focusEditorWithCaret(preferEl)
+    }, 230)
+  })
+}
+
+function onBoardEditorClose() {
+  boardEditor.open = false
+  boardEditor.target = null
+  boardEditor.anchorAfter = null
+  restoreEditorFocusAfterBoard()
 }
 
 /** 把画板渲染为文档内的只读块（内容随 data-board 保存，编辑时再打开画板编辑器） */
@@ -2014,8 +2200,14 @@ function buildBoardElement(board) {
 function applyBoard(board) {
   const ed = editorRef.value
   boardEditor.open = false
-  if (!ed || !board?.nodes?.length) return
+  if (!ed || !board?.nodes?.length) {
+    boardEditor.target = null
+    boardEditor.anchorAfter = null
+    restoreEditorFocusAfterBoard()
+    return
+  }
   const target = boardEditor.target
+  let focusEl = null
   if (target && ed.contains(target)) {
     target.replaceWith(buildBoardElement(board))
     flashNotice('画板已更新')
@@ -2031,11 +2223,142 @@ function applyBoard(board) {
       ed.appendChild(el)
       ed.appendChild(spacer)
     }
-    flashNotice('已插入画板，点击画板可再次编辑')
+    focusEl = spacer
+    flashNotice('已插入画板，点击画板可选中，双击或菜单进入编辑')
   }
   boardEditor.target = null
   boardEditor.anchorAfter = null
   syncFromEditorImmediate()
+  restoreEditorFocusAfterBoard(focusEl)
+}
+
+// ---------- 画板复制 / 剪切 / 删除 / 跨文档粘贴 ----------
+function readBoardJsonFromEl(boardEl) {
+  const raw = boardEl?.getAttribute?.('data-board') || ''
+  const board = parseBoard(raw)
+  return board ? serializeBoard(board) : ''
+}
+
+async function copyBoardToClipboard(boardEl) {
+  const json = readBoardJsonFromEl(boardEl)
+  if (!json) return false
+  boardClipboard = json
+  boardClipboardArmed = true
+  try { localStorage.setItem('aicast:markdown-board-clipboard', json) } catch (_) { /* 忽略存储异常 */ }
+  const ed = editorRef.value
+  if (ed) ed.dataset.lastBoardCopied = '1'
+  await copyTextToClipboard(`${BOARD_CLIPBOARD_PREFIX}${json}`)
+  return true
+}
+
+function resolveBoardClipboard(preferText = '') {
+  if (preferText && preferText.startsWith(BOARD_CLIPBOARD_PREFIX)) {
+    const board = parseBoard(preferText.slice(BOARD_CLIPBOARD_PREFIX.length))
+    if (board) return board
+  }
+  if (boardClipboard) {
+    const board = parseBoard(boardClipboard)
+    if (board) return board
+  }
+  try {
+    const stored = localStorage.getItem('aicast:markdown-board-clipboard') || ''
+    if (stored) {
+      const board = parseBoard(stored)
+      if (board) return board
+    }
+  } catch (_) { /* 忽略 */ }
+  return null
+}
+
+function insertBoardIntoEditor(board) {
+  const ed = editorRef.value
+  if (!ed || !board?.nodes?.length) return false
+  clearSelectedBoard()
+  const el = buildBoardElement(board)
+  const spacer = document.createElement('p')
+  spacer.innerHTML = '<br>'
+  let inserted = false
+  try {
+    const sel = window.getSelection()
+    if (sel && sel.rangeCount) {
+      const range = sel.getRangeAt(0)
+      const startEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer
+      if (ed.contains(range.startContainer) && ed.contains(range.endContainer) && !startEl?.closest?.('.md-board')) {
+        range.deleteContents()
+        const frag = document.createDocumentFragment()
+        frag.appendChild(el)
+        frag.appendChild(spacer)
+        range.insertNode(frag)
+        inserted = true
+      }
+    }
+  } catch (_) { inserted = false }
+  if (!inserted) {
+    ed.appendChild(el)
+    ed.appendChild(spacer)
+  }
+  try { placeCaretAtEnd(spacer) } catch (_) {}
+  syncFromEditorImmediate()
+  ed.dataset.lastBoardPasted = '1'
+  flashNotice('已粘贴画板')
+  focusEditorWithCaret(spacer)
+  return true
+}
+
+function pasteBoardFromClipboard(preferText = '') {
+  const board = resolveBoardClipboard(preferText)
+  if (!board) return false
+  return insertBoardIntoEditor(board)
+}
+
+function removeBoardEl(boardEl) {
+  const ed = editorRef.value
+  if (!ed || !boardEl || !ed.contains(boardEl)) return false
+  const nextSibling = boardEl.nextElementSibling
+  boardEl.remove()
+  if (selectedBoard.value === boardEl) {
+    selectedBoard.value = null
+  }
+  hideBoardMenu()
+  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board')) ed.innerHTML = '<p><br></p>'
+  syncFromEditorImmediate()
+  let focusTarget = nextSibling && ed.contains(nextSibling) && !nextSibling.classList.contains('md-board') ? nextSibling : null
+  if (!focusTarget) {
+    const last = ed.lastElementChild
+    if (!last || last.classList.contains('md-board')) {
+      const p = document.createElement('p')
+      p.innerHTML = '<br>'
+      ed.appendChild(p)
+      focusTarget = p
+    } else focusTarget = last
+  }
+  focusEditorWithCaret(focusTarget)
+  return true
+}
+
+async function boardMenuAction(action) {
+  const boardEl = boardMenu.board
+  hideBoardMenu()
+  if (!boardEl) return
+  if (action === 'enter') {
+    if (boardEl.isConnected) openBoardEditor(boardEl)
+    return
+  }
+  if (action === 'copy') {
+    const ok = await copyBoardToClipboard(boardEl)
+    flashNotice(ok ? '画板已复制（可在其他文档 Ctrl+V 粘贴）' : '复制画板失败', !ok)
+    return
+  }
+  if (action === 'cut') {
+    await copyBoardToClipboard(boardEl)
+    removeBoardEl(boardEl)
+    flashNotice('画板已剪切')
+    return
+  }
+  if (action === 'delete') {
+    removeBoardEl(boardEl)
+    flashNotice('画板已删除')
+  }
 }
 
 function tagToRowValue(block) {
@@ -2733,17 +3056,30 @@ function exportDocument(kind) {
     return
   }
   if (kind === 'word') {
-    const blob = buildDocxBlob({ title: base, markdown: md })
-    triggerBlobDownload(blob, `${base}.docx`)
+    exportWordDocument(base, md, ed)
+    return
+  }
+  if (kind === 'pdf') {
+    exportPdfDocument(base, md, ed)
+  }
+}
+
+/**
+ * 导出 Word(.docx)：画板代码块先栅格化为 PNG 图片再嵌入 Word，其余 Markdown 正常转换。
+ */
+async function exportWordDocument(base, md, ed) {
+  flashNotice('正在生成 Word…')
+  try {
+    const boardImages = await rasterizeBoardsInMarkdown(md, (svg) => rasterizeSvg(svg))
+    const bytes = buildDocxBytes({ title: base, markdown: md, boardImages })
+    triggerBlobDownload(new Blob([bytes], { type: DOCX_MIME }), `${base}.docx`)
     if (ed) {
       ed.dataset.lastExport = 'word'
       ed.dataset.lastExportFile = `${base}.docx`
     }
     flashNotice('已导出 Word(.docx)')
-    return
-  }
-  if (kind === 'pdf') {
-    exportPdfDocument(base, md, ed)
+  } catch (err) {
+    flashNotice('Word 导出失败：' + (err?.message || '未知错误'), true)
   }
 }
 
@@ -2885,7 +3221,9 @@ async function readImportFileText(file) {
 
 async function importMarkdownDocument(markdown, kind, name = '') {
   const ed = editorRef.value
-  const md = String(markdown ?? '').replace(/\r\n?/g, '\n').replace(/^\ufeff/, '')
+  const rawText = String(markdown ?? '').replace(/\r\n?/g, '\n').replace(/^\ufeff/, '')
+  // 识别并规范化此前导出的画板代码格式（aicast-board / board / 旧版 HTML 画板块），自动还原为画板样式
+  const md = kind === 'md' ? normalizeImportedMarkdown(rawText) : rawText
   let file = currentFile.value
   if (!file) {
     const baseTitle = String(name || '导入文档').replace(/\.[^.]+$/, '') || '导入文档'
@@ -2936,6 +3274,126 @@ async function handleImportFile(event) {
     await importMarkdownDocument(md, kind, file.name || '')
   } catch (err) {
     flashNotice('导入失败：' + (err?.message || err), true)
+  } finally {
+    if (input) {
+      try { input.value = '' } catch (_) { /* 忽略重置异常 */ }
+    }
+  }
+}
+
+// ---------- 目录列表导入：Markdown 目录压缩包 / 多个 Markdown 文件 / 整个文件夹 ----------
+function chooseTreeImport(kind) {
+  treeImportMenuOpen.value = false
+  const input = kind === 'folder' ? treeImportDirInputRef.value : treeImportInputRef.value
+  if (!input) return
+  if (kind === 'folder') input.setAttribute('webkitdirectory', '')
+  else input.removeAttribute('webkitdirectory')
+  try { input.click() } catch (_) { /* 忽略不支持的点击唤起 */ }
+}
+
+async function readFileBytes(file) {
+  if (typeof file.arrayBuffer === 'function') return new Uint8Array(await file.arrayBuffer())
+  return new Uint8Array(await new Response(file).arrayBuffer())
+}
+
+/** 从 ZIP 压缩包 / 本地 Markdown 文件列表中收集待导入的文档（保留相对路径用于还原目录树） */
+async function collectTreeImportItems(fileList) {
+  const items = []
+  for (const file of fileList) {
+    const name = String(file.name || '')
+    const lower = name.toLowerCase()
+    if (lower.endsWith('.zip')) {
+      const entries = await readZipEntries(await readFileBytes(file))
+      for (const entry of entries) {
+        let entryName = String(entry.name || '').replace(/\\/g, '/').replace(/^\.?\/+/, '')
+        if (!entryName || entryName.startsWith('__MACOSX/')) continue
+        if (entryName.split('/').some((seg) => seg === '__MACOSX' || seg === '.DS_Store' || seg.startsWith('._'))) continue
+        const leaf = entryName.split('/').pop() || ''
+        if (leaf.startsWith('.')) continue
+        const ext = (leaf.toLowerCase().match(/\.(md|markdown)$/) || [])[0]
+        if (!ext) continue
+        const content = new TextDecoder('utf-8').decode(entry.data)
+        items.push({ path: entryName, content })
+      }
+    } else if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
+      const content = await readImportFileText(file)
+      const rel = String(file.webkitRelativePath || name || '导入文档.md').replace(/\\/g, '/').replace(/^\.?\/+/, '')
+      items.push({ path: rel, content })
+    }
+  }
+  return items
+}
+
+/**
+ * 导入 Markdown 目录树 / 文件：按照压缩包或文件夹的相对路径还原目录层级与文件内容。
+ * 文档内容会经过 normalizeImportedMarkdown 处理，导出的画板代码块可自动还原为画板。
+ */
+async function importMarkdownTree(fileList) {
+  if (treeImportBusy.value) return
+  const filesToImport = Array.from(fileList || [])
+  if (!filesToImport.length) return
+  treeImportBusy.value = true
+  try {
+    await flushPendingSave()
+    const items = await collectTreeImportItems(filesToImport)
+    if (!items.length) {
+      flashNotice('未找到可导入的 Markdown 文件（支持 .zip 目录包 / .md）', true)
+      return
+    }
+    // 复用已有同名目录，避免重复导入产生多层重复文件夹
+    const folderCache = new Map()
+    for (const f of folders.value) {
+      const key = `${f.parentId ? String(f.parentId) : 'root'}/${f.name}`
+      if (!folderCache.has(key)) folderCache.set(key, String(f.id))
+    }
+    const ensureFolder = async (parentId, rawName) => {
+      let name = safeName(String(rawName || '').trim(), '未命名目录')
+      if (name === '.' || name === '..') name = '_'
+      const key = `${parentId ? String(parentId) : 'root'}/${name}`
+      if (folderCache.has(key)) return folderCache.get(key)
+      const data = await markdownApi.createFolder({ name, parentId: parentId || null })
+      const folder = data?.folder
+      if (!folder) throw new Error('服务端未返回新目录')
+      const fid = String(folder.id)
+      folderCache.set(key, fid)
+      folders.value.push({ ...folder, id: folder.id, parentId: folder.parentId || null, updatedAt: folder.updatedAt || folder.createdAt || '' })
+      createdFolderCount += 1
+      return fid
+    }
+    let createdFolderCount = 0
+    let createdFileCount = 0
+    for (const item of items) {
+      const rawParts = String(item.path || '').replace(/\\/g, '/').split('/').filter((s) => s && s !== '.')
+      const fileName = rawParts.pop() || '导入文档.md'
+      const title = safeName(fileName.replace(/\.(md|markdown)$/i, ''), '导入文档')
+      let parentId = null
+      for (const seg of rawParts) {
+        if (!seg || seg === '..') continue
+        parentId = await ensureFolder(parentId, seg)
+      }
+      const content = normalizeImportedMarkdown(item.content)
+      const data = await markdownApi.createFile({ title, content, folderId: parentId || null })
+      if (!data?.file) throw new Error('服务端未返回新文件')
+      createdFileCount += 1
+    }
+    collapsedFolders.clear()
+    await loadAll()
+    const parts = [`已导入 ${createdFileCount} 篇文档`]
+    if (createdFolderCount) parts.push(`${createdFolderCount} 个目录`)
+    flashNotice(parts.join('、'))
+    if (editorRef.value) editorRef.value.dataset.lastTreeImport = `${createdFileCount}`
+  } catch (err) {
+    flashNotice('导入失败：' + (err?.message || '未知错误'), true)
+  } finally {
+    treeImportBusy.value = false
+  }
+}
+
+async function handleTreeImportFiles(event) {
+  const input = event?.target
+  const list = Array.from(input?.files || [])
+  try {
+    await importMarkdownTree(list)
   } finally {
     if (input) {
       try { input.value = '' } catch (_) { /* 忽略重置异常 */ }
@@ -3319,13 +3777,14 @@ function onEditorClick(event) {
   const ed = editorRef.value
   const target = event.target
   if (!ed || !target) return
-  // 点击画板：打开画板编辑
+  // 首次点击画板：仅选中并显示操作菜单（进入画板 / 复制 / 剪切 / 删除），双击或菜单进入编辑
   const boardEl = target.closest?.('.md-board')
   if (boardEl && ed.contains(boardEl)) {
     event.preventDefault()
-    openBoardEditor(boardEl)
+    selectBoard(boardEl, event)
     return
   }
+  if (selectedBoard.value) clearSelectedBoard()
   const img = target.tagName === 'IMG' && ed.contains(target) ? target : target.closest?.('img')
   if (img && ed.contains(img)) {
     event.preventDefault()
@@ -3352,6 +3811,17 @@ function onEditorClick(event) {
   li.setAttribute('data-checked', String(checked))
   box.textContent = checked ? '☑' : '☐'
   syncAfterRowChange(li)
+}
+
+function onEditorDblClick(event) {
+  const ed = editorRef.value
+  const target = event.target
+  if (!ed || !target) return
+  const boardEl = target.closest?.('.md-board')
+  if (boardEl && ed.contains(boardEl)) {
+    event.preventDefault()
+    openBoardEditor(boardEl)
+  }
 }
 
 const RICH_KEEP_TAGS = /^(H1|P|DIV|UL|OL|LI|BLOCKQUOTE|PRE|CODE|STRONG|B|EM|I|DEL|S|A|IMG|TABLE|THEAD|TBODY|TR|TH|TD|BR|HR|SPAN)$/
@@ -3415,7 +3885,25 @@ function plainLooksLikeMarkdown(text) {
 function handlePaste(event) {
   const cd = event.clipboardData
   if (!cd) return
-  const raw = cd.getData('text/plain')
+  let raw = cd.getData('text/plain')
+  // 画板粘贴（支持跨文档：系统剪贴板标记 / 内部缓存 / localStorage 兜底）
+  if (raw && raw.startsWith(BOARD_CLIPBOARD_PREFIX)) {
+    if (pasteBoardFromClipboard(raw)) {
+      event.preventDefault()
+      boardClipboardArmed = false
+      return
+    }
+  }
+  const hasFiles = !!(cd.files && cd.files.length)
+  const richHtmlCheck = cd.getData('text/html')
+  if (boardClipboardArmed && !hasFiles && !String(richHtmlCheck || '').trim() && (!raw || !raw.trim())) {
+    if (pasteBoardFromClipboard('')) {
+      event.preventDefault()
+      boardClipboardArmed = false
+      return
+    }
+  }
+  if (raw && !raw.startsWith(BOARD_CLIPBOARD_PREFIX)) boardClipboardArmed = false
   if (!raw) return
   event.preventDefault()
   const richHtml = cd.getData('text/html')
@@ -3522,6 +4010,41 @@ function selectAllEditor() {
 function handleEditorKeydown(event) {
   const mod = event.ctrlKey || event.metaKey
   const key = String(event.key || '').toLowerCase()
+  const ed = editorRef.value
+  if (selectedBoard.value && ed && ed.contains(selectedBoard.value)) {
+    if (mod && key === 'c') {
+      event.preventDefault()
+      event.stopPropagation()
+      copyBoardToClipboard(selectedBoard.value)
+      flashNotice('画板已复制（可在其他文档 Ctrl+V 粘贴）')
+      return
+    }
+    if (mod && key === 'x') {
+      event.preventDefault()
+      event.stopPropagation()
+      const el = selectedBoard.value
+      copyBoardToClipboard(el)
+      removeBoardEl(el)
+      flashNotice('画板已剪切')
+      return
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      event.stopPropagation()
+      const el = selectedBoard.value
+      removeBoardEl(el)
+      flashNotice('画板已删除')
+      return
+    }
+    if (event.key === 'Enter' && !mod) {
+      event.preventDefault()
+      event.stopPropagation()
+      const el = selectedBoard.value
+      openBoardEditor(el)
+      return
+    }
+    if (mod && key === 'a') clearSelectedBoard()
+  }
   if (event.key === 'Enter' && !mod) {
     if (handleEnterKey(event)) return
   }
@@ -3752,12 +4275,44 @@ function stopResize() {
 function onGlobalKeydown(event) {
   // 画板编辑弹窗打开时由画板接管键盘（避免 Esc / Ctrl+S 穿透到文档）
   if (boardEditor.open) return
+  if (selectedBoard.value && event.defaultPrevented === false) {
+    const mod = event.ctrlKey || event.metaKey
+    const key = String(event.key || '').toLowerCase()
+    if (mod && key === 'c') {
+      event.preventDefault()
+      copyBoardToClipboard(selectedBoard.value)
+      flashNotice('画板已复制（可在其他文档 Ctrl+V 粘贴）')
+      return
+    }
+    if (mod && key === 'x') {
+      event.preventDefault()
+      const el = selectedBoard.value
+      copyBoardToClipboard(el)
+      removeBoardEl(el)
+      flashNotice('画板已剪切')
+      return
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      const el = selectedBoard.value
+      removeBoardEl(el)
+      flashNotice('画板已删除')
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      openBoardEditor(selectedBoard.value)
+      return
+    }
+  }
   if (event.key === 'Escape') {
     hideRowBar()
     hideImageMenu()
     closeImageZoom()
+    clearSelectedBoard()
     importMenuOpen.value = false
     exportMenuOpen.value = false
+    treeImportMenuOpen.value = false
     if (crop.open) closeCrop()
     return
   }
@@ -3772,7 +4327,9 @@ function onGlobalMouseDown(event) {
   const target = event.target
   if (!target?.closest?.('[data-md-row-actions]')) hideRowBar()
   if (!target?.closest?.('[data-md-image-menu]')) hideImageMenu()
+  if (!target?.closest?.('[data-md-board-menu]') && !target?.closest?.('.md-board')) clearSelectedBoard()
   if (!target?.closest?.('[data-md-import]')) importMenuOpen.value = false
+  if (!target?.closest?.('[data-md-tree-import]')) treeImportMenuOpen.value = false
   if (!target?.closest?.('[data-md-export]')) exportMenuOpen.value = false
   if (!target?.closest?.('[data-md-dir-export]')) dirExportOpen.value = ''
 }
@@ -3801,6 +4358,58 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 目录列表：工具栏、导入按钮与画板选中样式 */
+.md-tree-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  font-size: 11px;
+  font-weight: 500;
+  color: #1d4ed8;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.md-tree-action-btn:hover {
+  background: #dbeafe;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+.md-tree-head-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: #6b7280;
+  padding: 0 6px;
+}
+.md-tree-head-btn--ghost:hover {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  color: #374151;
+}
+.md-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #bfdbfe;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: md-spin 0.7s linear infinite;
+}
+@keyframes md-spin {
+  to { transform: rotate(360deg); }
+}
+.md-board-menu {
+  z-index: 84;
+}
+.md-doc-editor :deep(.md-board.is-selected) {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18), 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
 /* 左侧树头部按钮 */
 .md-tree-head-btn {
   display: inline-flex;

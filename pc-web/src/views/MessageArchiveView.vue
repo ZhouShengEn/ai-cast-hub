@@ -262,8 +262,6 @@
                     v-model="editDraft"
                     class="w-full md:w-72 max-w-full h-20 p-2.5 rounded-xl text-gray-900 text-sm outline-none focus:ring-2 focus:ring-primary-300 bg-white/95"
                     data-edit-input
-                    @keydown.ctrl.enter.prevent="submitEdit"
-                    @keydown.meta.enter.prevent="submitEdit"
                     @keydown.enter.exact.prevent="submitEdit"
                     @keydown.esc.prevent="editingId = null"
                   ></textarea>
@@ -487,7 +485,7 @@
             <textarea
               v-model="draft"
               rows="2"
-              :placeholder="isMobile ? '输入消息，可粘贴图片/文件' : '输入消息，Enter 发送，Shift + Enter 换行，可粘贴图片/文件'"
+              :placeholder="isMobile ? '输入消息，可粘贴图片/文件' : '输入消息，Enter 发送，Shift / Ctrl + Enter 换行，可粘贴图片/文件'"
               data-archive-input
               @input="autoGrow"
               @keydown="onInputKeydown"
@@ -1251,14 +1249,13 @@ function onWindowPaste(event) {
   addPendingFiles(picked)
 }
 
-/** 输入框回车：电脑 Enter 发送、Shift+Enter 换行；手机软键盘 Enter 换行，用「发送」按钮发送 */
+/** 输入框回车：电脑 Enter 发送；Shift+Enter / Ctrl+Enter（或 ⌘+Enter）均执行换行；手机软键盘 Enter 换行，用「发送」按钮发送 */
 function onInputKeydown(event) {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault()
-    sendAll()
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+    // 不阻止默认行为，让 textarea 原生插入换行
     return
   }
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return
   event.preventDefault()
   if (!isMobile.value) {
     sendAll()
@@ -1824,8 +1821,6 @@ onUnmounted(() => {
 /* ================= 聊天区 ================= */
 .archive-chat {
   background-color: #f5f7fc;
-  background-image: radial-gradient(circle at 1px 1px, rgba(99, 112, 160, 0.14) 1px, transparent 0);
-  background-size: 20px 20px;
 }
 .archive-empty {
   height: 100%;

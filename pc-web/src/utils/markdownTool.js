@@ -54,11 +54,95 @@ function splitTableRow(line) {
 
 import { BOARD_LANG, boardSvg, parseBoard, serializeBoard } from './board'
 
+const BOARD_FENCE_LANGS = new Set([BOARD_LANG, 'aicast_board', 'board'])
+function decodeHtmlEntities(text) {
+  return String(text ?? '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#34;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+}
+function parseBoardFenceInput(text) {
+  const raw = decodeHtmlEntities(String(text ?? '')).trim()
+  if (!raw) return null
+  const board = parseBoard(raw)
+  if (board) return board
+  // 兼容旧版本：JSON 被二次字符串化后的画板数据
+  try {
+    const parsed = JSON.parse(raw)
+    if (typeof parsed === 'string') return parseBoard(parsed)
+    if (parsed && Array.isArray(parsed.nodes)) return parseBoard(JSON.stringify(parsed))
+  } catch (_) {}
+  return null
+}
+function looksLikeBoardJson(text) {
+  const raw = decodeHtmlEntities(String(text ?? '')).trim()
+  if (!raw.startsWith('{') || !raw.includes('nodes')) return false
+  try {
+    const obj = JSON.parse(raw)
+    return !!obj && Array.isArray(obj.nodes) && obj.nodes.length > 0
+  } catch (_) {
+    return false
+  }
+}
 /** 画板代码块 → 不可编辑的画板块（SVG 内联，导出 PDF 时同样保留） */
-function boardToHtml(json, index) {
-  const board = parseBoard(json)
+function boardToHtml(input, index) {
+  const board = input && typeof input === 'object' && Array.isArray(input.nodes)
+    ? input
+    : parseBoardFenceInput(input)
   if (!board) return ''
   return `<div class="md-board" contenteditable="false" data-board="${escapeHtml(serializeBoard(board))}">${boardSvg(board, { markerId: `md${index}` })}</div>`
+}
+
+/**
+ * 规范化导入的 Markdown：
+ * - 识别并还原旧版导出格式（HTML 画板块 / board / aicast_board 代码块 / HTML 实体转义的画板 JSON）
+ * - 统一输出 ```aicast-board 代码块，其余正文内容保持不变
+ */
+export function normalizeImportedMarkdown(source) {
+  let md = String(source ?? '').replace(/\r\n?/g, '\n').replace(/^\ufeff/, '')
+  // 1. 旧版导出可能是 <div class="md-board" data-board="...">...</div>
+  if (/\bmd-board\b/i.test(md) && /data-board\s*=/i.test(md)) {
+    md = md.replace(/<div\b[^>]*class=["'][^"']*\bmd-board\b[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, (block) => {
+      const attr = block.match(/data-board\s*=\s*(["'])([\s\S]*?)\1/i)
+      if (!attr) return block
+      const board = parseBoardFenceInput(attr[2])
+      if (!board) return block
+      return `\n\n\`\`\`${BOARD_LANG}\n${serializeBoard(board)}\n\`\`\`\n\n`
+    })
+  }
+  // 2. 规范化画板代码块
+  const lines = md.split('\n')
+  const out = []
+  let i = 0
+  while (i < lines.length) {
+    const fence = lines[i].trim().match(/^```([\w+-]*)\s*$/)
+    if (!fence) {
+      out.push(lines[i])
+      i++
+      continue
+    }
+    const lang = String(fence[1] || '').toLowerCase()
+    const buf = []
+    let j = i + 1
+    while (j < lines.length && !/^\s*```\s*$/.test(lines[j])) {
+      buf.push(lines[j])
+      j++
+    }
+    const closed = j < lines.length
+    const content = buf.join('\n')
+    const isBoard = BOARD_FENCE_LANGS.has(lang) || looksLikeBoardJson(content)
+    const board = isBoard ? parseBoardFenceInput(content) : null
+    if (board) {
+      out.push(`\`\`\`${BOARD_LANG}`, serializeBoard(board), '\`\`\`')
+    } else {
+      for (let k = i; k <= j && k < lines.length; k++) out.push(lines[k])
+    }
+    i = closed ? j + 1 : j
+  }
+  return out.join('\n')
 }
 
 /**
@@ -91,9 +175,13 @@ export function renderMarkdown(source) {
         i++
       }
       if (i < lines.length) i++
-      if (lang === BOARD_LANG) {
-        out.push(boardToHtml(buf.join('\n'), boardIndex++))
-        continue
+      const fenceContent = buf.join('\n')
+      if (BOARD_FENCE_LANGS.has(lang.toLowerCase()) || looksLikeBoardJson(fenceContent)) {
+        const board = parseBoardFenceInput(fenceContent)
+        if (board) {
+          out.push(boardToHtml(board, boardIndex++))
+          continue
+        }
       }
       out.push(
         `<pre class="md-pre"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}><code>${escapeHtml(buf.join('\n'))}</code></pre>`

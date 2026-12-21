@@ -375,7 +375,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     const tableInner = compositeSvgInner(table)
     expect(tableInner).toContain('<rect')
     expect(tableInner).toContain('姓名')
-    expect((tableInner.match(/<line/g) || []).length).toBe(4) // 2 行分隔 + 2 列分隔
+    expect((tableInner.match(/<line/g) || []).length).toBe(12) // 每条网格线按单元格分段绘制（3×3：6 列段 + 6 行段）
 
     for (const kind of ['chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']) {
       const node = { id: kind, label: '', kind, w: 340, h: 230, chart: defaultChart(kind) }
@@ -410,18 +410,45 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(normTable.colWidths).toEqual([0.75, 0.25])
     expect(normTable.rowHeights).toEqual([0.3, 0.7])
     const wideInner = compositeSvgInner(wideTable)
-    expect(wideInner).toContain('x="112.5"') // 75% 列宽（文字中心）
+    expect(wideInner).toContain('x="112.50"') // 75% 列宽（文字中心）
     // 泳道为纵向分栏，支持泳道宽度 size 与表头名称
     const laneNode = { id: 's2', label: '', kind: 'swimlane_pool', w: 600, h: 200, pools: [{ name: 'L1', color: '#4f46e5', size: 2 }, { name: 'L2', color: '#0ea5e9', size: 1 }] }
     const laneInner = compositeSvgInner(laneNode)
     expect(laneInner).toContain('L1')
     expect(laneInner).toContain('L2')
-    expect(laneInner).toContain('x1="400"') // 2:1 宽度分隔线
+    expect(laneInner).toContain('x1="400.00"') // 2:1 宽度分隔线
     // 左侧图形库已移除图片/表格项，但插入菜单仍可创建它们
     const paletteIds = BOARD_SHAPE_GROUPS.flatMap((g) => g.items.map((it) => it.id))
     expect(paletteIds).not.toContain('image')
     expect(paletteIds).not.toContain('table')
     expect(createBoardShape('image', 0, 0).w).toBe(240)
     expect(createBoardShape('table', 0, 0).w).toBe(320)
+
+    // 表格：首行表头、合并单元格与比例归一化
+    const merged = normalizeTable({
+      rows: 2, cols: 3, header: true, cells: [['合并表头', '', ''], ['A', 'B', 'C']],
+      merges: [{ r: 0, c: 0, rs: 1, cs: 3 }, { r: 0, c: 0, rs: 1, cs: 1 }, { r: 5, c: 0, rs: 1, cs: 2 }],
+    })
+    expect(merged.header).toBe(true)
+    expect(merged.merges).toEqual([{ r: 0, c: 0, rs: 1, cs: 3 }])
+    const mergedInner = compositeSvgInner({ id: 'tm', label: '表格中间文字不应出现', kind: 'table', w: 300, h: 120, table: merged })
+    expect(mergedInner).toContain('合并表头')
+    expect(mergedInner).toContain('fill="#f1f5f9"') // 表头底色
+    expect(mergedInner).not.toContain('表格中间文字不应出现')
+
+    // 泳道：横向泳道真实渲染 + 顶部泳道标题 + 标题横线位置与长度
+    const horiz = {
+      id: 'sh', kind: 'swimlane_h', w: 600, h: 300,
+      swimlaneTitle: '泳道标题', titleLine: { x1: 0.1, x2: 0.9, y: 40 },
+      pools: [{ name: '甲组', size: 2, color: '#4f46e5' }, { name: '乙组', size: 1, color: '#0ea5e9' }],
+    }
+    const horizInner = compositeSvgInner(horiz)
+    expect(horizInner).toContain('泳道标题')
+    expect(horizInner).toContain('甲组')
+    expect(horizInner).toContain('乙组')
+    expect(horizInner).toContain('x1="60.00" y1="40" x2="540.00" y2="40"')
+    const normHoriz = normalizeBoard({ nodes: [horiz], edges: [] })
+    expect(normHoriz.nodes[0].swimlaneTitle).toBe('泳道标题')
+    expect(normHoriz.nodes[0].titleLine).toEqual({ x1: 0.1, x2: 0.9, y: 40 })
   })
 })

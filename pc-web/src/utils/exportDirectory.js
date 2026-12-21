@@ -6,6 +6,7 @@
  */
 import { buildDocxBytes, buildZip } from './docx'
 import { markdownToPdfBytes } from './pdfExport'
+import { boardSvg, parseBoard } from './board'
 
 export const EXPORT_KINDS = {
   pdf: { label: 'PDF', ext: 'pdf', mime: 'application/pdf' },
@@ -98,6 +99,69 @@ export async function fetchImageBytes(src) {
   return { bytes, kind: isPng ? 'png' : 'jpg' }
 }
 
+const DOCX_BOARD_LANGS = new Set(['aicast-board', 'aicast_board', 'board'])
+function decodeHtmlEntities(text) {
+  return String(text || '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#34;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+}
+/** 扫描 Markdown 中的画板代码块（兼容 aicast-board / aicast_board / board 及旧版导出格式） */
+export function scanBoardFences(markdown) {
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const blocks = []
+  for (let i = 0; i < lines.length; i++) {
+    const fence = lines[i].trim().match(/^```([\w+-]*)\s*$/)
+    if (!fence) continue
+    const lang = String(fence[1] || '').toLowerCase()
+    const buf = []
+    i++
+    while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+      buf.push(lines[i])
+      i++
+    }
+    if (!DOCX_BOARD_LANGS.has(lang)) continue
+    const json = decodeHtmlEntities(buf.join('\n')).trim()
+    let board = null
+    try { board = parseBoard(json) } catch (_) { board = null }
+    if (!board && !json.trim().startsWith('{')) continue
+    blocks.push({ lang, json, board })
+  }
+  return blocks
+}
+function pngDimensions(bytes) {
+  if (!bytes || bytes.length < 24) return null
+  if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const width = view.getUint32(16, false)
+  const height = view.getUint32(20, false)
+  return width > 0 && height > 0 ? { width, height } : null
+}
+/**
+ * 将 Markdown 中的画板块逐个栅格化为 PNG（供 Word/PDF 以图片形式嵌入）。
+ * 返回数组按画板代码块出现顺序一一对应，无法解析或栅格化失败时为 null。
+ */
+export async function rasterizeBoardsInMarkdown(markdown, rasterize = null) {
+  const blocks = scanBoardFences(markdown)
+  const out = []
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]
+    if (!block.board || typeof rasterize !== 'function') { out.push(null); continue }
+    try {
+      const svg = boardSvg(block.board, { markerId: `wordboard${i}`, exactSize: true, scale: 1 })
+      const bytes = await rasterize(svg)
+      if (!bytes) { out.push(null); continue }
+      const dim = pngDimensions(bytes)
+      out.push({ bytes, width: dim?.width || 720, height: dim?.height || 420 })
+    } catch (_) {
+      out.push(null)
+    }
+  }
+  return out
+}
+
 /** 画板（SVG）转成 PNG 位图，供 PDF 嵌入 */
 export async function rasterizeSvg(svgText, scale = 2) {
   const text = String(svgText || '')
@@ -160,7 +224,9 @@ export async function buildDirectoryArchive(entries, kind, options = {}) {
       const bytes = new TextEncoder().encode(entry.content || '')
       parts.push({ name, data: bytes })
     } else if (kind === 'word') {
-      parts.push({ name, data: buildDocxBytes({ title: entry.title, markdown: entry.content }) })
+      // 画板按图片形式写入 Word（先栅格化为 PNG，再嵌入 OOXML drawing）
+      const boardImages = await rasterizeBoardsInMarkdown(entry.content || '', (svg) => rasterizeSvg(svg))
+      parts.push({ name, data: buildDocxBytes({ title: entry.title, markdown: entry.content, boardImages }) })
     } else {
       const bytes = await markdownToPdfBytes(entry.content || '', {
         title: entry.title,

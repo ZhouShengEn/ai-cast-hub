@@ -104,7 +104,7 @@ const props = defineProps({
   /** 是否禁用 */
   disabled: { type: Boolean, default: false },
   /** 占位文字 */
-  placeholder: { type: String, default: '输入消息, Enter 发送, Shift+Enter 换行' },
+  placeholder: { type: String, default: '输入消息, Enter 发送, Shift / Ctrl + Enter 换行' },
 })
 
 const emit = defineEmits(['send', 'stop'])
@@ -137,17 +137,14 @@ const buttonClass = computed(() => {
   return 'bg-primary-600 text-white hover:bg-primary-700'
 })
 
-/** 处理键盘事件 */
+/** 处理键盘事件：Enter 发送；Shift+Enter / Ctrl+Enter（或 ⌘+Enter）均执行换行 */
 function handleKeydown(e) {
-  // Shift+Enter 换行（默认行为）
-  if (e.key === 'Enter' && e.shiftKey) {
-    return
-  }
-  // Enter 发送
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault()
-    sendMessage()
-  }
+  if (e.key !== 'Enter') return
+  // Shift+Enter / Ctrl+Enter / ⌘+Enter：不阻止默认行为，让 textarea 原生换行
+  if (e.shiftKey || e.ctrlKey || e.metaKey) return
+  if (e.isComposing) return
+  e.preventDefault()
+  sendMessage()
 }
 
 /** 粘贴图片/文件：支持直接粘贴截图或文件 */

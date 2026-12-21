@@ -109,4 +109,22 @@ describe('PDF 导出：生成文件', () => {
     expect(text).toContain('/Outlines')
     expect(progress.at(-1)).toEqual([progress.at(-1)[1], progress.at(-1)[1]])
   })
+
+  it('PDF 导出时将画板代码块栅格化为图片嵌入', async () => {
+    const board = { v: 1, type: 'flow', nodes: [{ id: 'a', label: '节点', kind: 'rect', x: 10, y: 10, w: 100, h: 50 }], edges: [] }
+    const md = `# 含画板\n\n\`\`\`aicast-board\n${JSON.stringify(board)}\n\`\`\`\n\n后续正文`
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'), (c) => c.charCodeAt(0))
+    let rasterized = null
+    const bytes = await markdownToPdfBytes(md, {
+      title: '画板 PDF',
+      font,
+      rasterize: async (svg) => {
+        rasterized = svg
+        return png
+      },
+    })
+    const text = Buffer.from(bytes).toString('latin1')
+    expect(rasterized).toContain('<svg')
+    expect(/\/Subtype\s*\/Image/.test(text)).toBe(true)
+  })
 })

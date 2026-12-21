@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildDirectoryArchive, collectExportEntries, safeName } from '../../utils/exportDirectory'
+import { buildDirectoryArchive, collectExportEntries, rasterizeBoardsInMarkdown, safeName, scanBoardFences } from '../../utils/exportDirectory'
 
 const folders = [
   { id: 1, name: '周报', parentId: null },
@@ -107,5 +107,23 @@ describe('目录导出：生成压缩包', () => {
 
   it('不支持的格式直接报错', async () => {
     await expect(buildDirectoryArchive([], 'xls')).rejects.toThrow('不支持的导出格式')
+  })
+
+  it('画板导出为图片：扫描画板代码块并栅格化为 PNG（Word 使用）', async () => {
+    const board = { type: 'flow', nodes: [{ id: 'a', label: '节点A', kind: 'rect', x: 10, y: 10, w: 100, h: 60 }], edges: [] }
+    const md = `# 标题\n\n\`\`\`aicast-board\n${JSON.stringify(board)}\n\`\`\`\n\n正文`
+    expect(scanBoardFences(md)).toHaveLength(1)
+    const calls = []
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2UZkAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))
+    const images = await rasterizeBoardsInMarkdown(md, async (svg) => {
+      calls.push(svg)
+      return png
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('<svg')
+    expect(images).toHaveLength(1)
+    expect(images[0].bytes.byteLength).toBe(png.byteLength)
+    expect(images[0].width).toBe(1)
+    expect(images[0].height).toBe(1)
   })
 })
