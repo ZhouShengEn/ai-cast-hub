@@ -4,10 +4,13 @@
     移动端自动切换为顶部汉堡栏 + 浮层侧边栏。
   -->
   <MainLayout>
-    <router-view v-slot="{ Component }">
-      <transition name="fade" mode="out-in">
-        <component :is="Component" />
-      </transition>
+    <!--
+      直接渲染路由组件：不再使用 <transition mode="out-in">。
+      旧包裹在「登录页 → 首屏」切换时离开过渡可能不结束，导致首次登录后
+      所有页面停留在空白占位（刷新后才恢复），这里以稳定展示优先。
+    -->
+    <router-view v-slot="{ Component, route: currentRoute }">
+      <component :is="Component" :key="currentRoute.fullPath" />
     </router-view>
   </MainLayout>
 

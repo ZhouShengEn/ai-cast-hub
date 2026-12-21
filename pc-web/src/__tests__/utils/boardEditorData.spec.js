@@ -2,15 +2,19 @@
 import { describe, expect, it } from 'vitest'
 import {
   BOARD_SHAPE_GROUPS,
+  BOARD_TEMPLATES,
   boardSvg,
   createBoardShape,
   edgeGeometry,
+  getBoardTemplate,
   getShapeMeta,
   layoutBoard,
   normalizeBoard,
   resolveNodeStyle,
   serializeBoard,
   shapeEditorPath,
+  shapeEditorPaths,
+  shapeIconPaths,
   shapeKindOf,
   parseBoard,
 } from '../../utils/board'
@@ -152,5 +156,90 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(norm.edges).toHaveLength(0)
     expect(normalizeBoard({ nodes: [] })).toBeNull()
     expect(parseBoard('{bad')).toBeNull()
+  })
+
+  it('扩展图形库：覆盖基础图形/流程图/泳池泳道/甘特图/表格/文本标注且都有描述与图标', () => {
+    const groups = BOARD_SHAPE_GROUPS.map((g) => g.group)
+    expect(groups).toEqual(expect.arrayContaining(['基础图形', '流程图', '泳池/泳道', '甘特图', '表格', '文本标注']))
+    const items = BOARD_SHAPE_GROUPS.flatMap((g) => g.items)
+    expect(items.length).toBeGreaterThanOrEqual(45)
+    for (const item of items) {
+      expect(item.desc && item.desc.length).toBeGreaterThan(2)
+      const icons = shapeIconPaths(item.id)
+      expect(icons.length).toBeGreaterThan(0)
+      expect(icons[0].d.length).toBeGreaterThan(4)
+    }
+    // 归一化路径组：CSS 盒模型返回空数组，特殊图形返回路径；支持描边层与强调层
+    expect(shapeEditorPaths('rect')).toEqual([])
+    expect(shapeEditorPaths('note')).toEqual([])
+    expect(shapeEditorPaths('predefined').some((p) => p.fill === 'none')).toBe(true)
+    expect(shapeEditorPaths('gantt').some((p) => p.fill === 'accent')).toBe(true)
+    expect(shapeEditorPaths('swimlane_pool').length).toBe(2)
+    expect(shapeEditorPaths('table_4x4').length).toBe(2)
+  })
+
+  it('所有扩展图形都能被 SVG 渲染且不报错', () => {
+    const all = BOARD_SHAPE_GROUPS.flatMap((g) => g.items)
+    const nodes = all.map((item, i) => ({
+      id: `n${i}`,
+      label: item.label,
+      kind: item.id,
+      x: (i % 8) * 200,
+      y: Math.floor(i / 8) * 160,
+      w: item.w,
+      h: item.h,
+    }))
+    const svg = boardSvg({ nodes, edges: [{ from: 'n0', to: 'n1', label: '关系' }] }, { markerId: 'all' })
+    expect(svg).toContain('<svg')
+    expect((svg.match(/class="board-node/g) || []).length).toBe(all.length)
+    // 特殊图形使用归一化路径渲染
+    const totalPaths = (svg.match(/<path/g) || []).length
+    expect(totalPaths).toBeGreaterThan(all.length)
+    for (const item of all) expect(svg).toContain(`data-node-kind="${item.id}"`)
+  })
+
+  it('连线标签偏移量可归一化、导出 SVG 时生效', () => {
+    const board = {
+      nodes: [
+        { id: 'a', label: 'A', kind: 'rect', x: 100, y: 100, w: 120, h: 60 },
+        { id: 'b', label: 'B', kind: 'rect', x: 420, y: 100, w: 120, h: 60 },
+      ],
+      edges: [{ from: 'a', to: 'b', label: '已调整', labelOffset: { x: 20, y: -30 } }],
+    }
+    const norm = normalizeBoard(board)
+    expect(norm.edges[0].labelOffset).toEqual({ x: 20, y: -30 })
+    const layout = layoutBoard(board)
+    const geo = edgeGeometry(layout.nodes[0], layout.nodes[1], 'curve')
+    const svg = boardSvg(board)
+    expect(svg).toContain(`x="${Math.round(geo.mx + 20)}"`)
+    expect(svg).toContain(`y="${Math.round(geo.my - 30) + 4.5}"`)
+    // 序列化往返保留偏移
+    const back = parseBoard(serializeBoard(norm))
+    expect(back.edges[0].labelOffset).toEqual({ x: 20, y: -30 })
+  })
+
+  it('内置经典模板：ER 图 / 泳道图 / 流程图 / 鱼骨图 / 系统架构图 / 企业架构图 / 思维导图等', () => {
+    const names = BOARD_TEMPLATES.map((t) => t.name)
+    expect(names).toEqual(expect.arrayContaining(['ER 图', '泳道图', '流程图', '鱼骨图', '系统架构图', '企业架构图', '思维导图']))
+    expect(BOARD_TEMPLATES.length).toBeGreaterThanOrEqual(7)
+    for (const tpl of BOARD_TEMPLATES) {
+      expect(tpl.desc.length).toBeGreaterThan(4)
+      const board = getBoardTemplate(tpl.id)
+      expect(board).toBeTruthy()
+      expect(board.nodes.length).toBeGreaterThanOrEqual(4)
+      expect(board.edges.length).toBeGreaterThanOrEqual(2)
+      for (const n of board.nodes) {
+        expect(Number.isFinite(n.x)).toBe(true)
+        expect(Number.isFinite(n.y)).toBe(true)
+        expect(n.w).toBeGreaterThan(0)
+        expect(n.h).toBeGreaterThan(0)
+      }
+      // 每次生成 id 唯一（避免模板套用后与旧节点冲突）
+      const again = getBoardTemplate(tpl.id)
+      expect(new Set(board.nodes.map((n) => n.id)).size).toBe(board.nodes.length)
+      expect(board.nodes[0].id).not.toBe(again.nodes[0].id)
+      const svg = boardSvg(board, { markerId: tpl.id })
+      expect((svg.match(/class="board-node/g) || []).length).toBe(board.nodes.length)
+    }
   })
 })
