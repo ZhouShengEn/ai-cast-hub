@@ -115,6 +115,16 @@ function removeHistory(id) {
   }
 }
 
+/** 丢弃指定归属的内存缓存与待落盘定时器（删除账号时调用，避免定时器把已删命名空间写回） */
+function dropOwner(owner) {
+  const key = owner || ''
+  if (flushTimers.has(key)) {
+    clearTimeout(flushTimers.get(key))
+    flushTimers.delete(key)
+  }
+  caches.delete(key)
+}
+
 function clearHistory(ids) {
   if (!Array.isArray(ids) || ids.length === 0) return
   const removeSet = new Set(ids)
@@ -135,5 +145,6 @@ module.exports = {
   upsertHistory,
   removeHistory,
   clearHistory,
+  dropOwner,
   flushNow,
 }

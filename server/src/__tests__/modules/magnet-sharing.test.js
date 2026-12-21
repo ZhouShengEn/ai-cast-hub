@@ -14,6 +14,7 @@ jest.mock('../../modules/magnet-tool/history', () => ({
   upsertHistory: jest.fn(),
   listHistory: jest.fn(() => []),
   removeHistory: jest.fn(),
+  dropOwner: jest.fn(),
   flushNow: jest.fn(),
 }));
 
@@ -297,3 +298,19 @@ describe('磁力链接解析（共用场景使用的链接）', () => {
     expect(parseMagnet(MAGNET_A).infoHash).toBe(upper.infoHash);
   });
 });
+
+
+describe('管理员删除账号时清理磁力任务与文件', () => {
+  test('清理该账号的任务并删除无其它任务引用的下载目录', async () => {
+    tasks.clear();
+    const dir = `cleanup-${Date.now().toString(36)}`;
+    seedDoneTask(dir, INFO_HASH_B, MAGNET_B, [{ name: 'secret.mp4', path: 'secret.mp4', length: 2048 }])
+    const task = tasks.get(dir)
+    expect(fs.existsSync(task.savePath)).toBe(true)
+    const result = await manager.cleanupOwnerData(ownerOfA)
+    expect(result.tasks).toBe(1)
+    expect(tasks.has(dir)).toBe(false)
+    expect(fs.existsSync(task.savePath)).toBe(false)
+    expect(require('../../modules/magnet-tool/history').dropOwner).toHaveBeenCalledWith(ownerOfA)
+  })
+})

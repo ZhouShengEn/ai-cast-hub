@@ -1282,7 +1282,59 @@ async function shutdown() {
   clientPromise = null
 }
 
+/**
+ * 彻底清理某账号的磁力任务与下载文件（管理员删除账号时调用）：
+ * - 复用 removeTask：下载中的种子会移交给其它用户跟随者，共用目录有其它任务引用时保留；
+ * - 丢弃该归属的历史缓存与待落盘定时器，避免已删除的命名空间被定时器重新写回；
+ * - 清理仅属于该账号且不再被任何任务引用的下载目录。
+ * @param {string} owner - 归属标识 `u:<userId>`
+ * @returns {Promise<{tasks:number, dirs:number}>}
+ */
+async function cleanupOwnerData(owner) {
+  if (!owner) return { tasks: 0, dirs: 0 }
+  hydrate()
+  const root = path.resolve(DOWNLOAD_ROOT)
+  const ownerHistory = runAsOwner(owner, () => history.listHistory().slice())
+  const candidateDirs = new Set()
+  for (const record of ownerHistory) {
+    if (!record) continue
+    const dirName = isSafeId(record.dir) ? record.dir : record.id
+    if (!dirName) continue
+    const full = path.resolve(DOWNLOAD_ROOT, dirName)
+    if (full.startsWith(root + path.sep)) candidateDirs.add(full)
+  }
+
+  const ownTasks = [...tasks.values()].filter((task) => task.owner === owner)
+  let removedTasks = 0
+  for (const task of ownTasks) {
+    try {
+      await removeTask(task)
+      removedTasks += 1
+    } catch (err) {
+      logger.warn(`[Magnet] 清理账号任务失败 ${task.id}: ${err.message}`)
+    }
+  }
+  try { history.dropOwner(owner) } catch (_) {}
+
+  // 仍被其它账号任务引用的共用目录必须保留
+  const keepDirs = new Set([...tasks.values()].map((task) => path.resolve(task.savePath)))
+  let removedDirs = 0
+  for (const dir of candidateDirs) {
+    if (keepDirs.has(dir)) continue
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true })
+        removedDirs += 1
+      }
+    } catch (err) {
+      logger.warn(`[Magnet] 清理账号下载目录失败 ${dir}: ${err.message}`)
+    }
+  }
+  return { tasks: removedTasks, dirs: removedDirs }
+}
+
 module.exports = {
+  cleanupOwnerData,
   METADATA_TIMEOUT_MS,
   STALL_TIMEOUT_MS,
   listTasks,

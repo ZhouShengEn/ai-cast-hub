@@ -6,16 +6,39 @@
  * 没有数据归属时（升级前遗留的数据）直接使用基础目录。
  */
 
+const fs = require('fs');
 const path = require('path');
 const db = require('../config/database');
 
 const OWNERS_DIR_NAME = 'owners';
 
-/** 当前数据归属对应的文件目录 */
-function ownerDataDir(baseDir) {
-  const owner = typeof db.currentOwner === 'function' ? db.currentOwner() : null;
+/** 指定归属对应的文件目录（无归属返回基础目录） */
+function ownerDirFor(baseDir, owner) {
   if (!owner) return baseDir;
   return path.join(baseDir, OWNERS_DIR_NAME, db.encodeOwner(owner));
 }
 
-module.exports = { ownerDataDir, OWNERS_DIR_NAME };
+/** 当前数据归属对应的文件目录 */
+function ownerDataDir(baseDir) {
+  const owner = typeof db.currentOwner === 'function' ? db.currentOwner() : null;
+  return ownerDirFor(baseDir, owner);
+}
+
+/**
+ * 彻底删除指定归属的落盘文件目录（仅清理 owners/<owner> 子目录，绝不删除基础目录）
+ * @returns {boolean} 是否删除了目录
+ */
+function cleanupOwnerDir(baseDir, owner) {
+  if (!owner) return false;
+  const dir = ownerDirFor(baseDir, owner);
+  if (!dir || dir === baseDir) return false;
+  try {
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+module.exports = { ownerDataDir, ownerDirFor, cleanupOwnerDir, OWNERS_DIR_NAME };

@@ -98,7 +98,7 @@
         <!-- 导航菜单 -->
         <nav class="flex-1 py-4 overflow-y-auto">
           <ul class="space-y-1 px-3">
-          <li v-for="item in navItems" :key="item.path">
+          <li v-for="item in visibleNavItems" :key="item.path">
             <!-- 带二级子菜单的一级菜单（工具） -->
             <template v-if="item.children">
               <button
@@ -194,7 +194,24 @@
           >
             <template v-if="auth.isLoggedIn">
               <span class="w-8 h-8 shrink-0 rounded-full bg-primary-600 text-white text-sm font-semibold flex items-center justify-center">{{ auth.initial }}</span>
-              <span class="flex-1 min-w-0 truncate text-sm text-white" :title="auth.user?.username">{{ auth.user?.username }}</span>
+              <!-- 管理员：点击账户名称进入账户列表页；普通账户：纯文本展示，无点击态、不触发请求 -->
+              <router-link
+                v-if="auth.isAdmin"
+                to="/admin/accounts"
+                class="flex-1 min-w-0 flex items-center gap-1 rounded-lg px-1.5 py-1 -mx-1 text-sm text-white font-medium cursor-pointer hover:bg-white/10 hover:text-primary-200 transition-colors"
+                :title="`${auth.user?.username} · 账户列表`"
+                data-account-name
+                data-account-link
+              >
+                <span class="truncate">{{ auth.user?.username }}</span>
+                <span class="text-[10px] text-primary-200 shrink-0">▸</span>
+              </router-link>
+              <span
+                v-else
+                class="flex-1 min-w-0 truncate text-sm text-white cursor-default select-none"
+                :title="auth.user?.username"
+                data-account-name
+              >{{ auth.user?.username }}</span>
               <button
                 type="button"
                 class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs text-gray-300 hover:text-white hover:bg-white/10 transition-colors"
@@ -301,7 +318,7 @@ const navItems = [
       { path: '/tools/magnet', label: '磁力下载', icon: '🧲' },
     ],
   },
-  { path: '/monitor', label: '服务监控', icon: '🖥️', monitor: true },
+  { path: '/monitor', label: '服务监控', icon: '🖥️', monitor: true, adminOnly: true },
 ]
 
 /** 二级菜单展开状态：页面初始化默认全部收起，只展示一级菜单，点击一级菜单再展开 */
@@ -315,6 +332,14 @@ function navGroupId(path) {
 function isGroupOpen(path) {
   return !!expandedGroups.value[path]
 }
+
+/** 按权限过滤导航菜单：管理员专属菜单（服务监控）仅管理员可见 */
+const visibleNavItems = computed(() => navItems
+  .filter((item) => !item.adminOnly || auth.isAdmin)
+  .map((item) => item.children
+    ? { ...item, children: item.children.filter((child) => !child.adminOnly || auth.isAdmin) }
+    : item))
+
 
 function toggleGroup(path) {
   expandedGroups.value[path] = !expandedGroups.value[path]

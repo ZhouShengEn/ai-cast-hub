@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { dataStore } = require('../../config/database');
-const { ownerDataDir } = require('../../utils/ownerPaths');
+const { ownerDataDir, cleanupOwnerDir } = require('../../utils/ownerPaths');
 
 const KEY_ATT = 'chat.attachments';
 const DATA_DIR = path.join(__dirname, '..', '..', '..', 'data', 'chat-attachments');
@@ -171,8 +171,14 @@ function cleanupOrphans(maxAgeMs = 6 * 60 * 60 * 1000) {
   return { removed, files };
 }
 
+/** 清理指定账号归属下的全部附件文件（删除账号时调用） */
+function cleanupOwnerFiles(owner) {
+  return cleanupOwnerDir(DATA_DIR, owner)
+}
+
 module.exports = {
   adoptLegacyFiles,
+  cleanupOwnerFiles,
   ATTACHMENT_LIMIT,
   ATTACHMENT_LIMIT_LABEL,
   openUploadStream,

@@ -26,7 +26,8 @@ function getRole(deviceUuid) {
  * 依赖前置的 deviceAuth（已注入 req.deviceUuid / req.role）。
  */
 function requireAdmin(req, res, next) {
-  const role = getRole(req.deviceUuid);
+  // 平台管理员登录身份优先（服务监控整体已由全局 requestAuth 限制为仅管理员）
+  const role = req.isAdmin === true ? 'admin' : getRole(req.deviceUuid);
   if (role !== 'admin') {
     return res.status(403).json({
       code: 403,
@@ -42,7 +43,7 @@ function requireAdmin(req, res, next) {
  * 注入角色到 req（只读路由也建议加，便于审计记录操作人角色）。
  */
 function attachRole(req, res, next) {
-  req.monitorRole = getRole(req.deviceUuid);
+  req.monitorRole = req.isAdmin === true ? 'admin' : getRole(req.deviceUuid);
   next();
 }
 

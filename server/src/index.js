@@ -140,6 +140,14 @@ async function start() {
     await initDatabases();
     logger.info('数据库连接初始化完成');
 
+    // 初始化固定且唯一的管理员账号（凭据只从 .env 的 ADMIN_USERNAME / ADMIN_PASSWORD 读取）
+    try {
+      const admin = require('./models/User').ensureAdmin();
+      if (admin) logger.info(`[Auth] 固定管理员账户已就绪: ${admin.username}`);
+    } catch (err) {
+      logger.error(`[Auth] 初始化管理员账户失败: ${err.message}`);
+    }
+
     // 修复历史异常：每个用户/命名空间仅保留一条主对话（旧版本多设备主对话继承后会重复）
     try {
       const { demoted } = require('./models/Conversation').repairAllPrimary();

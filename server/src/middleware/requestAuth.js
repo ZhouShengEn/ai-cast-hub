@@ -37,7 +37,11 @@ const PROTECTED_PATHS = [
   '/api/v1/http-tool',
   '/api/v1/magnet-tool',
   '/api/v1/server-monitor',
+  '/api/v1/admin',
 ];
+
+/** 仅平台管理员可访问的接口前缀（服务监控 + 账户管理） */
+const ADMIN_ONLY_PATHS = ['/api/v1/server-monitor', '/api/v1/admin'];
 
 /** 受保护接口中，允许「仅设备身份」访问的部分（App 端服务器模式 AI 对话） */
 const DEVICE_ALLOWED_PATHS = ['/api/v1/chat', '/api/v1/model', '/api/v1/stats'];
@@ -57,7 +61,7 @@ function tokenFromRequest(req) {
 }
 
 /** 导出给前端约定保持一致（也用于单测） */
-const authPolicy = { PUBLIC_PATHS, PROTECTED_PATHS, DEVICE_ALLOWED_PATHS, matchesPrefix };
+const authPolicy = { PUBLIC_PATHS, PROTECTED_PATHS, DEVICE_ALLOWED_PATHS, ADMIN_ONLY_PATHS, matchesPrefix };
 
 function requestAuth(req, res, next) {
   if (PUBLIC_PATHS.some((p) => (p === '/api/v1/health' ? req.path === p : matchesPrefix(req.path, p)))) {
@@ -75,8 +79,18 @@ function requestAuth(req, res, next) {
       return res.status(500).json({ code: 500, data: null, message: '认证服务异常' });
     }
     if (!found) return unauthorized(res, '登录已失效，请重新登录');
+    const isAdmin = UserModel.isAdminUser(found.user);
     req.user = found.user;
     req.token = token;
+    req.isAdmin = isAdmin;
+    // 管理员专属接口（服务监控 / 账户管理）：普通账号即使已登录也一律拒绝
+    if (ADMIN_ONLY_PATHS.some((p) => matchesPrefix(req.path, p)) && !isAdmin) {
+      return res.status(403).json({
+        code: 403,
+        data: null,
+        message: '权限不足：仅管理员可访问',
+      });
+    }
     // 整个请求链路在用户归属下执行：所有数据读写自动隔离到该用户
     return runAsOwner(`u:${found.user.id}`, () => next());
   }

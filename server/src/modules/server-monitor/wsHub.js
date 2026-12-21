@@ -75,33 +75,28 @@ function initMonitorWs() {
     const deviceUuid = url.searchParams.get('deviceUuid');
     const token = url.searchParams.get('token');
 
-    let loggedIn = false;
+    let foundSession = null;
     try {
-      loggedIn = !!require('../../models/User').findSession(token);
+      const UserModel = require('../../models/User');
+      foundSession = UserModel.findSession(token);
+      if (!foundSession) {
+        ws.send(JSON.stringify({ type: 'error', payload: { message: '请先登录' } }));
+        ws.close(4001, 'auth failed');
+        return;
+      }
+      if (!UserModel.isAdminUser(foundSession.user)) {
+        ws.send(JSON.stringify({ type: 'error', payload: { message: '权限不足：仅管理员可访问' } }));
+        ws.close(4003, 'forbidden');
+        return;
+      }
     } catch (e) {
-      loggedIn = false;
-    }
-
-    if (!loggedIn) {
-      ws.send(JSON.stringify({ type: 'error', payload: { message: '请先登录' } }));
-      ws.close(4001, 'auth failed');
-      return;
-    }
-
-    let device = null;
-    try {
-      const DeviceModel = require('../../models/Device');
-      if (deviceUuid) device = await DeviceModel.findByUuid(deviceUuid);
-    } catch (e) {
-      logger.warn(`[Monitor] 设备模型查询失败: ${e.message}`);
-    }
-
-    if (!device) {
+      logger.warn(`[Monitor] WebSocket 认证失败: ${e.message}`);
       ws.send(JSON.stringify({ type: 'error', payload: { message: '认证失败' } }));
       ws.close(4001, 'auth failed');
       return;
     }
-    const role = getRole(deviceUuid);
+    // 服务监控仅管理员可连接；deviceUuid 仅保留兼容字段，不再要求设备注册
+    const role = 'admin';
 
     clients.add(ws);
     ws._deviceUuid = deviceUuid;

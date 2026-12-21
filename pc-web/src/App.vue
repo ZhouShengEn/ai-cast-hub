@@ -166,6 +166,11 @@ onMounted(async () => {
 
   // 登录失效（接口返回 401）：清理本地登录态并整页回到登录页，释放各页面已加载的用户数据
   window.addEventListener('aicast:auth-expired', onAuthExpired)
+
+  // 已登录时同步一次用户信息（旧缓存可能没有 isAdmin，导致管理员入口/菜单显示不准确）
+  if (authStore.isLoggedIn && (!authStore.user || typeof authStore.user.isAdmin !== 'boolean')) {
+    try { await authStore.refreshUser() } catch (_) {}
+  }
 })
 
 onUnmounted(() => {

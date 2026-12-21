@@ -54,10 +54,13 @@ router.post('/register', (req, res) => {
   const { username, password } = req.body || {};
   const usernameError = UserModel.validateUsername(username);
   if (usernameError) return fail(res, 400, usernameError);
+  if (UserModel.isReservedAdminUsername(username)) {
+    return fail(res, 403, '该用户名为系统管理员保留，不可注册');
+  }
   const passwordError = UserModel.validatePassword(password);
   if (passwordError) return fail(res, 400, passwordError);
 
-  const result = UserModel.create(username, password);
+  const result = UserModel.create(username, password, { ip: req.ip || req.socket?.remoteAddress || '' });
   if (result.error) return fail(res, 409, result.error);
 
   // 第一个注册的账号继承升级前已存在的全部业务数据（AI 对话、消息留存、Markdown、HTTP 调试、磁力历史、API Key）
@@ -71,7 +74,9 @@ router.post('/login', (req, res) => {
   if (tooManyAttempts(req.ip)) return fail(res, 429, '操作过于频繁，请稍后再试');
 
   const { username, password } = req.body || {};
-  const user = UserModel.authenticate(username, password);
+  // 管理员账号登录前同步一次安全配置（确保密码/角色始终与 ADMIN_USERNAME / ADMIN_PASSWORD 一致）
+  if (UserModel.isReservedAdminUsername(username)) UserModel.ensureAdmin();
+  const user = UserModel.authenticate(username, password, { ip: req.ip || req.socket?.remoteAddress || '' });
   if (!user) return fail(res, 401, '用户名或密码错误');
 
   const token = UserModel.createSession(user.id);

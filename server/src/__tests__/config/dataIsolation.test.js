@@ -124,4 +124,14 @@ describe('接口认证规则', () => {
   test('仅设备身份可访问的受保护接口只有 AI 相关部分', () => {
     expect(authPolicy.DEVICE_ALLOWED_PATHS).toEqual(['/api/v1/chat', '/api/v1/model', '/api/v1/stats']);
   });
+
+  test('服务监控与账户管理接口仅管理员可访问', () => {
+    expect(authPolicy.ADMIN_ONLY_PATHS).toEqual(['/api/v1/server-monitor', '/api/v1/admin']);
+    expect(authPolicy.PROTECTED_PATHS).toContain('/api/v1/admin');
+    for (const p of ['/api/v1/admin/accounts', '/api/v1/server-monitor/services', '/api/v1/server-monitor/health']) {
+      expect(authPolicy.ADMIN_ONLY_PATHS.some((x) => authPolicy.matchesPrefix(p, x))).toBe(true);
+    }
+    // 账户管理也不允许设备身份访问
+    expect(authPolicy.DEVICE_ALLOWED_PATHS.some((x) => authPolicy.matchesPrefix('/api/v1/admin/accounts', x))).toBe(false);
+  });
 });

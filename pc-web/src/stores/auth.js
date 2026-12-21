@@ -31,6 +31,8 @@ export const useAuthStore = defineStore('auth', {
 
   getters: {
     isLoggedIn: (state) => !!state.token,
+    /** 是否平台唯一管理员（以后端返回的 isAdmin 为准） */
+    isAdmin: (state) => state.user?.isAdmin === true,
     /** 显示名：用户名首字符（头像占位用） */
     initial: (state) => (state.user?.username || '?').slice(0, 1).toUpperCase(),
   },
@@ -41,6 +43,18 @@ export const useAuthStore = defineStore('auth', {
       this.user = user
       localStorage.setItem(TOKEN_KEY, token)
       localStorage.setItem(USER_KEY, JSON.stringify(user))
+    },
+
+    /** 刷新当前登录用户信息（获取最新 isAdmin / 角色，兼容旧缓存缺少字段的情况） */
+    async refreshUser() {
+      if (!this.token) return null
+      const data = await authApi.me()
+      const user = data?.user || data
+      if (user && user.username) {
+        this.user = user
+        try { localStorage.setItem(USER_KEY, JSON.stringify(user)) } catch (_) {}
+      }
+      return this.user
     },
 
     /** 仅清理本地登录态（不发请求） */

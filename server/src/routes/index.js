@@ -33,6 +33,8 @@ const markdownToolModule = require('../modules/markdown-tool');
 const messageArchiveModule = require('../modules/message-archive');
 // AI 对话附件模块（输入区上传文件/图片，单文件上限 50MB）
 const chatAttachmentsRoutes = require('../modules/chat-attachments/routes');
+// 平台管理员接口（账户列表/删除）
+const adminRoutes = require('./admin');
 
 const router = Router();
 
@@ -112,6 +114,7 @@ router.use('/model', modelRoutes);
 router.use('/file', fileRoutes);
 router.use('/stats', statsRoutes);
 router.use('/auth', authRoutes);
+router.use('/admin', adminRoutes);
 
 // ---- 服务器运维监控模块（独立路由，复用全局设备认证） ----
 router.use('/server-monitor', monitorModule.router);

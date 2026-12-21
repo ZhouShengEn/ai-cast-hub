@@ -238,6 +238,19 @@ const dataStore = {
 };
 
 /**
+ * 删除某个数据归属的整个命名空间（管理员删除账号时彻底清理该用户全部 dataStore 数据）。
+ * @param {string} owner - 归属标识，如 `u:<userId>`
+ * @returns {boolean} 是否命中了已有命名空间
+ */
+function removeOwnerNamespace(owner) {
+  if (!owner || !_store[NS_KEY] || typeof _store[NS_KEY] !== 'object') return false;
+  if (!Object.prototype.hasOwnProperty.call(_store[NS_KEY], owner)) return false;
+  delete _store[NS_KEY][owner];
+  scheduleFlush();
+  return true;
+}
+
+/**
  * 初始化存储（幂等）。这里只确保数据目录存在并载入磁盘数据。
  * @returns {Promise<boolean>}
  */
@@ -277,4 +290,5 @@ module.exports = {
   bindOwner,
   runAsOwner,
   encodeOwner,
+  removeOwnerNamespace,
 };

@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { dataStore } = require('../../config/database');
-const { ownerDataDir } = require('../../utils/ownerPaths');
+const { ownerDataDir, cleanupOwnerDir } = require('../../utils/ownerPaths');
 
 const KEY_CONV = 'messageArchive.conversations';
 const KEY_MSG = 'messageArchive.messages';
@@ -514,8 +514,14 @@ function cleanupOrphanFiles(maxAgeMs = 6 * 60 * 60 * 1000) {
   return removed;
 }
 
+/** 清理指定账号归属下的全部消息留存文件（删除账号时调用） */
+function cleanupOwnerFiles(owner) {
+  return cleanupOwnerDir(DATA_DIR, owner)
+}
+
 module.exports = {
   adoptLegacyFiles,
+  cleanupOwnerFiles,
   listConversations, createConversation, deleteConversation, updateConversation,
   listMessages, searchMessages, createMessage, updateMessage, deleteMessage,
   saveFile, listFiles, findFile, getFilePath, publicFile,

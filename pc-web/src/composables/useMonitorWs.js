@@ -33,6 +33,11 @@ export function useMonitorWs() {
       console.warn('[MonitorWS] 未登录或缺少设备凭证，暂不连接')
       return
     }
+    // 服务监控仅管理员可用：本地明确是普通账号时不发起 WS 连接（后端同样会拒绝非管理员）
+    try {
+      const cachedUser = JSON.parse(localStorage.getItem('aicast:user') || 'null')
+      if (cachedUser && cachedUser.isAdmin === false) return
+    } catch (_) {}
     closedByUser = false
     connectionState.value = 'connecting'
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -54,8 +59,8 @@ export function useMonitorWs() {
     ws.onclose = (ev) => {
       connectionState.value = 'disconnected'
       stopHeartbeat()
-      // 4001 = 登录已失效，不再重连
-      if (ev && ev.code === 4001) closedByUser = true
+      // 4001 = 登录已失效；4003 = 非管理员被拒绝，不再重连
+      if (ev && (ev.code === 4001 || ev.code === 4003)) closedByUser = true
       if (!closedByUser) scheduleReconnect()
     }
     ws.onerror = () => { /* close 会随后触发 */ }
