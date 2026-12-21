@@ -180,29 +180,45 @@ function listOwners() {
  */
 const dataStore = {
   get(key) {
-    const bucket = scopedBucket();
-    return bucket ? bucket[key] : _store[key];
+    // 处于某个归属（用户/设备）下时，只读写该归属自己的命名空间：
+    // 新归属尚未创建数据时应视为空，绝不能回退到全局旧数据（否则新用户会读到/复制历史全局数据）。
+    const owner = currentOwner();
+    if (!owner) return _store[key];
+    const bucket = ownerBucket(owner, false);
+    return bucket ? bucket[key] : undefined;
   },
   set(key, value) {
-    const bucket = scopedBucket(true);
-    if (bucket) bucket[key] = value;
-    else _store[key] = value;
+    const owner = currentOwner();
+    if (!owner) {
+      _store[key] = value;
+    } else {
+      const bucket = ownerBucket(owner, true);
+      bucket[key] = value;
+    }
     scheduleFlush();
     return value;
   },
   has(key) {
-    const bucket = scopedBucket();
-    const target = bucket || _store;
-    return Object.prototype.hasOwnProperty.call(target, key);
+    const owner = currentOwner();
+    if (!owner) return Object.prototype.hasOwnProperty.call(_store, key);
+    const bucket = ownerBucket(owner, false);
+    return !!bucket && Object.prototype.hasOwnProperty.call(bucket, key);
   },
   delete(key) {
-    const bucket = scopedBucket();
-    delete (bucket || _store)[key];
+    const owner = currentOwner();
+    if (!owner) {
+      delete _store[key];
+    } else {
+      const bucket = ownerBucket(owner, false);
+      if (bucket) delete bucket[key];
+    }
     scheduleFlush();
   },
   all() {
-    const bucket = scopedBucket();
-    return bucket ? { ...bucket } : { ..._store };
+    const owner = currentOwner();
+    if (!owner) return { ..._store };
+    const bucket = ownerBucket(owner, false);
+    return bucket ? { ...bucket } : {};
   },
   /**
    * 不受请求归属影响的全局读写（仅用于账号、会话等系统级数据）。

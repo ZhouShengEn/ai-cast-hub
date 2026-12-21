@@ -772,8 +772,11 @@ const outlineWidth = ref(220)
 const outlineCollapsed = ref(isMobile.value)
 
 // 手机：打开某篇文档后自动收起文件树，把整行留给编辑器
+// 新建文档需要立即在文件树内联命名，此时暂不收起文件树（保持与新建目录一致）
+let keepTreeForNewFile = false
 watch(activeId, () => {
-  if (isMobile.value) treeHidden.value = true
+  if (isMobile.value && !keepTreeForNewFile) treeHidden.value = true
+  keepTreeForNewFile = false
 })
 const resizing = ref(null)
 
@@ -1032,6 +1035,10 @@ async function createNewFile(folderId = null) {
   await flushPendingSave()
   const title = `未命名文档 ${files.value.length + 1}`
   try {
+    if (isMobile.value) {
+      keepTreeForNewFile = true
+      treeHidden.value = false
+    }
     const data = await markdownApi.createFile({ title, content: '', folderId })
     const file = data?.file
     if (!file) throw new Error('服务端未返回新文件')
@@ -1039,7 +1046,9 @@ async function createNewFile(folderId = null) {
     if (folderId) collapsedFolders.delete(String(folderId))
     query.value = ''
     loadFile(file)
-    flashNotice('已新建文档')
+    // 与新增目录保持一致：创建后立即在文件树中内联编辑名称（选中默认标题，可直接输入覆盖）
+    startRenameFile({ id: file.id, title: file.title })
+    flashNotice('已新建文档，可直接修改名称')
   } catch (err) {
     flashNotice('新建失败：' + err.message, true)
   }
@@ -3741,6 +3750,8 @@ function stopResize() {
 }
 
 function onGlobalKeydown(event) {
+  // 画板编辑弹窗打开时由画板接管键盘（避免 Esc / Ctrl+S 穿透到文档）
+  if (boardEditor.open) return
   if (event.key === 'Escape') {
     hideRowBar()
     hideImageMenu()

@@ -33,6 +33,22 @@ describe('dataStore 按归属隔离', () => {
     expect(runAsOwner('u:b', () => dataStore.get(KEY))).toBeUndefined();
   });
 
+  test('新归属尚未写入时读取不到全局旧数据，也不会被首读复制污染', () => {
+    dataStore.set(KEY, 'global-legacy');
+    const fresh = 'u:fresh-user-no-data';
+    dataStore.global.delete('__ns');
+    // 没有该归属的 namespace：get/has/all 都必须为空，不能回退读取全局
+    expect(runAsOwner(fresh, () => dataStore.get(KEY))).toBeUndefined();
+    expect(runAsOwner(fresh, () => dataStore.has(KEY))).toBe(false);
+    expect(runAsOwner(fresh, () => dataStore.all())).toEqual({});
+    // 全局数据保持不变
+    expect(dataStore.get(KEY)).toBe('global-legacy');
+    // 在该归属下写入只影响自己
+    runAsOwner(fresh, () => dataStore.set(KEY, 'own'));
+    expect(runAsOwner(fresh, () => dataStore.get(KEY))).toBe('own');
+    expect(dataStore.get(KEY)).toBe('global-legacy');
+  });
+
   test('嵌套切换归属后恢复外层归属', () => {
     const seen = runAsOwner('u:outer', () => [
       currentOwner(),

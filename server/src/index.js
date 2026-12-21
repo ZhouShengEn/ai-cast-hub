@@ -140,6 +140,14 @@ async function start() {
     await initDatabases();
     logger.info('数据库连接初始化完成');
 
+    // 修复历史异常：每个用户/命名空间仅保留一条主对话（旧版本多设备主对话继承后会重复）
+    try {
+      const { demoted } = require('./models/Conversation').repairAllPrimary();
+      if (demoted > 0) logger.info(`[Conversation] 启动修复历史重复主对话 ${demoted} 条（已降级并重命名）`);
+    } catch (err) {
+      logger.warn(`[Conversation] 启动修复主对话失败: ${err.message}`);
+    }
+
     // 初始化 AI Provider
     try {
       await initializeProviders();

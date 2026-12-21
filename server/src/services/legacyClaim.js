@@ -21,6 +21,13 @@ function claimLegacyData(userId) {
         for (const key of keys) {
           dataStore.set(key, JSON.parse(JSON.stringify(global.get(key))));
         }
+        // 历史对话可能来自多个设备（各自带一条主对话）：继承后合并到同一用户命名空间，
+        // 立即修复为仅保留一条主对话，避免新账号一登录看到多个「主对话」。
+        try {
+          require('../models/Conversation').repairPrimary(null);
+        } catch (err) {
+          console.error(`[LegacyClaim] 修复历史主对话失败: ${err.message}`);
+        }
         // 消息留存 / 对话附件的磁盘文件一并迁入该用户的目录
         for (const mod of ['../modules/message-archive/store', '../modules/chat-attachments/store']) {
           try {

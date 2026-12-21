@@ -1049,10 +1049,14 @@ function jumpToMessage(id) {
 async function createConversation() {
   try {
     const data = await archiveApi.createConversation('')
-    conversations.value.unshift(data.conversation)
-    await openConversation(data.conversation.id)
+    const conv = data.conversation
+    conversations.value.unshift(conv)
+    await openConversation(conv.id)
     draft.value = ''
-    flash('会话已创建')
+    // 与 Markdown On 新增目录一致：创建后立即在列表中内联编辑会话名称（默认标题已选中，直接输入覆盖）
+    if (isMobile.value) mobilePane.value = 'convs'
+    startConvRename(conv)
+    flash('会话已创建，可直接修改名称')
   } catch (err) {
     flash('创建失败：' + err.message, true)
   }
