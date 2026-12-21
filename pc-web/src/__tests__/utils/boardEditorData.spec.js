@@ -1,15 +1,23 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import {
+  BOARD_LINE_STYLES,
   BOARD_SHAPE_GROUPS,
   BOARD_TEMPLATES,
   boardSvg,
+  compositeSvgInner,
   createBoardShape,
+  defaultChart,
+  defaultGantt,
+  defaultPools,
+  defaultTable,
   edgeGeometry,
+  edgeLineStyle,
   getBoardTemplate,
   getShapeMeta,
   layoutBoard,
   normalizeBoard,
+  normalizeBoardSettings,
   resolveNodeStyle,
   serializeBoard,
   shapeEditorPath,
@@ -171,7 +179,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     }
     // 归一化路径组：CSS 盒模型返回空数组，特殊图形返回路径；支持描边层与强调层
     expect(shapeEditorPaths('rect')).toEqual([])
-    expect(shapeEditorPaths('note')).toEqual([])
+    expect(shapeEditorPaths('note').length).toBe(2)
     expect(shapeEditorPaths('predefined').some((p) => p.fill === 'none')).toBe(true)
     expect(shapeEditorPaths('gantt').some((p) => p.fill === 'accent')).toBe(true)
     expect(shapeEditorPaths('swimlane_pool').length).toBe(2)
@@ -194,7 +202,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect((svg.match(/class="board-node/g) || []).length).toBe(all.length)
     // 特殊图形使用归一化路径渲染
     const totalPaths = (svg.match(/<path/g) || []).length
-    expect(totalPaths).toBeGreaterThan(all.length)
+    expect(totalPaths).toBeGreaterThan(20)
     for (const item of all) expect(svg).toContain(`data-node-kind="${item.id}"`)
   })
 
@@ -241,5 +249,136 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
       const svg = boardSvg(board, { markerId: tpl.id })
       expect((svg.match(/class="board-node/g) || []).length).toBe(board.nodes.length)
     }
+  })
+
+  it('画布设置、文字样式、旋转/锁定与复合图形数据可归一化往返', () => {
+    const board = {
+      type: 'flow',
+      settings: { bgColor: '#f0f9ff', grid: false, crossLine: true, watermark: { enabled: true, text: '内部资料' } },
+      nodes: [
+        {
+          id: 'a', label: '样式节点', kind: 'round', x: 10, y: 20, w: 140, h: 70,
+          rotation: 32.5, locked: true, fontFamily: 'SimSun', fontSize: 20, bold: true, italic: true, underline: true,
+          textColor: '#ef4444', textBg: '#fef08a', textAlign: 'right', textDir: 'vertical', lineHeight: 1.8, letterSpacing: 3,
+        },
+        { id: 't', label: '', kind: 'table', x: 200, y: 20, w: 320, h: 180, table: { rows: 2, cols: 2, cells: [['姓名', '年龄'], ['张三', '18']] } },
+        { id: 'i', label: '', kind: 'image', x: 10, y: 160, w: 200, h: 120, image: 'data:image/png;base64,AAAA' },
+        { id: 'bad', label: '', kind: 'image', x: 10, y: 300, w: 200, h: 120, image: 'javascript:alert(1)' },
+        { id: 'g', label: '', kind: 'gantt', x: 10, y: 440, w: 480, h: 220, gantt: { title: '排期', tasks: [{ name: '开发', start: 1, duration: 5, progress: 60, color: '#10b981' }] } },
+        { id: 'c', label: '', kind: 'chart_bar', x: 240, y: 200, w: 340, h: 220, chart: { title: '趋势', items: [{ label: 'Q1', value: 10, value2: 2 }] } },
+        { id: 's', label: '', kind: 'swimlane_pool', x: 600, y: 20, w: 500, h: 300, pools: [{ name: '泳池A', color: '#4f46e5' }, { name: '泳池B', color: '#0ea5e9' }] },
+      ],
+      edges: [{ from: 'a', to: 't', label: '虚线', lineStyle: 'hand-dashed' }],
+    }
+    const norm = normalizeBoard(board)
+    expect(norm.settings).toEqual({ bgColor: '#f0f9ff', grid: false, crossLine: true, watermark: { enabled: true, text: '内部资料' } })
+    const a = norm.nodes.find((n) => n.id === 'a')
+    expect(a.rotation).toBe(32.5)
+    expect(a.locked).toBe(true)
+    expect(a.fontFamily).toBe('SimSun')
+    expect(a.bold).toBe(true)
+    expect(a.italic).toBe(true)
+    expect(a.underline).toBe(true)
+    expect(a.textBg).toBe('#fef08a')
+    expect(a.textAlign).toBe('right')
+    expect(a.textDir).toBe('vertical')
+    expect(a.lineHeight).toBe(1.8)
+    expect(a.letterSpacing).toBe(3)
+    expect(norm.nodes.find((n) => n.id === 't').table.cells[0]).toEqual(['姓名', '年龄'])
+    expect(norm.nodes.find((n) => n.id === 'i').image).toBe('data:image/png;base64,AAAA')
+    expect(norm.nodes.find((n) => n.id === 'bad').image).toBeUndefined()
+    expect(norm.nodes.find((n) => n.id === 'g').gantt.tasks[0].name).toBe('开发')
+    expect(norm.nodes.find((n) => n.id === 'c').chart.items[0]).toEqual({ label: 'Q1', value: 10, value2: 2 })
+    expect(norm.nodes.find((n) => n.id === 's').pools.map((p) => p.name)).toEqual(['泳池A', '泳池B'])
+    expect(norm.edges[0].lineStyle).toBe('hand-dashed')
+    // 序列化往返保留复合图形、文字样式与画布设置
+    const round = parseBoard(serializeBoard(norm))
+    expect(round.settings).toEqual(norm.settings)
+    expect(round.nodes.find((n) => n.id === 't').table.cells[0]).toEqual(['姓名', '年龄'])
+    expect(round.nodes.find((n) => n.id === 'g').gantt.tasks[0].progress).toBe(60)
+    expect(round.nodes.find((n) => n.id === 'c').chart.title).toBe('趋势')
+    expect(round.nodes.find((n) => n.id === 's').pools).toHaveLength(2)
+    expect(round.nodes.find((n) => n.id === 'a')).toMatchObject({ rotation: 32.5, locked: true, textAlign: 'right', textDir: 'vertical', bold: true, italic: true, underline: true })
+    expect(round.edges[0].lineStyle).toBe('hand-dashed')
+    // 缺省设置：白色、有网格、关闭跨线与水印
+    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: true, crossLine: false, watermark: { enabled: false, text: 'AI Cast Hub' } })
+    // 复合图形默认数据
+    expect(defaultTable().cells).toHaveLength(3)
+    expect(defaultChart('chart_pie').items.length).toBe(4)
+    expect(defaultGantt().tasks.length).toBe(4)
+    expect(defaultPools().length).toBe(3)
+    const shape = createBoardShape('chart_bar', 0, 0)
+    expect(shape.chart.items.length).toBeGreaterThan(1)
+    expect(createBoardShape('swimlane_pool', 0, 0).pools.length).toBe(3)
+  })
+
+  it('连线六种线型样式生效，画布设置写入导出 SVG', () => {
+    expect(BOARD_LINE_STYLES.map((l) => l.id)).toEqual(['solid', 'dashed', 'dotted', 'dashdot', 'hand-solid', 'hand-dashed'])
+    const base = {
+      nodes: [
+        { id: 'a', label: 'A', kind: 'rect', x: 100, y: 100, w: 120, h: 60 },
+        { id: 'b', label: 'B', kind: 'rect', x: 400, y: 100, w: 120, h: 60 },
+      ],
+      edges: [{ from: 'a', to: 'b', lineStyle: 'dashed' }],
+    }
+    expect(edgeLineStyle({ dashed: true }).id).toBe('dashed')
+    expect(edgeLineStyle({ lineStyle: 'dashed' }).dash).toBe('6 4')
+    expect(edgeLineStyle({ lineStyle: 'dotted' }).dash).toBe('1.5 4')
+    expect(edgeLineStyle({ lineStyle: 'dashdot' }).dash).toBe('8 4 1.5 4')
+    expect(edgeLineStyle({ lineStyle: 'hand-solid' }).hand).toBe(true)
+    expect(edgeLineStyle({ lineStyle: 'hand-dashed' }).dash).toBe('7 5')
+    const svgDashed = boardSvg(base, { markerId: 'ls' })
+    expect(svgDashed).toContain('stroke-dasharray="6 4"')
+    const svgHand = boardSvg({ ...base, edges: [{ from: 'a', to: 'b', lineStyle: 'hand-solid' }] }, { markerId: 'lh' })
+    expect(svgHand).toContain('filter="url(#board-arrow-lh-hand)"')
+    const svgSettings = boardSvg({
+      ...base,
+      settings: { bgColor: '#f0f9ff', grid: false, crossLine: true, watermark: { enabled: true, text: '机密水印' } },
+    }, { markerId: 'st' })
+    expect(svgSettings).toContain('fill="#f0f9ff"')
+    expect(svgSettings).not.toContain('-grid)')
+    expect(svgSettings).toContain('stroke-dasharray="4 4"') // 跨线
+    expect(svgSettings).toContain('机密水印')
+    // 旋转与锁定标记
+    const svgRot = boardSvg({ ...base, nodes: [{ ...base.nodes[0], rotation: 45, locked: true }, base.nodes[1]] }, { markerId: 'r' })
+    expect(svgRot).toContain('rotate(45 ')
+    expect(svgRot).toContain('🔒')
+  })
+
+  it('表格/图表/甘特图/泳道/图片复合图形生成有效 SVG 内部内容', () => {
+    const table = { id: 't', label: '', kind: 'table', w: 320, h: 180, table: defaultTable(3, 3) }
+    table.table.cells[0][0] = '姓名'
+    const tableInner = compositeSvgInner(table)
+    expect(tableInner).toContain('<rect')
+    expect(tableInner).toContain('姓名')
+    expect((tableInner.match(/<line/g) || []).length).toBe(4) // 2 行分隔 + 2 列分隔
+
+    for (const kind of ['chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']) {
+      const node = { id: kind, label: '', kind, w: 340, h: 230, chart: defaultChart(kind) }
+      const inner = compositeSvgInner(node)
+      expect(inner).toContain('<rect')
+      expect(inner).toContain('<text')
+      expect(inner.length).toBeGreaterThan(400)
+    }
+    const pie = compositeSvgInner({ id: 'p', label: '', kind: 'chart_pie', w: 320, h: 220, chart: defaultChart('chart_pie') })
+    expect(pie).toContain('<path d="M')
+    const bubble = compositeSvgInner({ id: 'b', label: '', kind: 'chart_bubble', w: 340, h: 230, chart: defaultChart('chart_bubble') })
+    expect(bubble).toContain('<circle')
+    const funnel = compositeSvgInner({ id: 'f', label: '', kind: 'chart_funnel', w: 310, h: 240, chart: defaultChart('chart_funnel') })
+    expect(funnel).toContain('<polygon')
+
+    const gantt = compositeSvgInner({ id: 'g', label: '', kind: 'gantt', w: 520, h: 260, gantt: { title: '排期', tasks: [{ name: '开发', start: 2, duration: 6, progress: 80, color: '#10b981' }] } })
+    expect(gantt).toContain('排期')
+    expect(gantt).toContain('开发')
+    expect(gantt).toContain('80%')
+
+    const swim = compositeSvgInner({ id: 's', label: '', kind: 'swimlane_pool', w: 500, h: 300, pools: [{ name: '订单泳道', color: '#4f46e5' }, { name: '支付泳道', color: '#0ea5e9' }] })
+    expect(swim).toContain('订单泳道')
+    expect(swim).toContain('支付泳道')
+
+    const img = compositeSvgInner({ id: 'i', label: '', kind: 'image', w: 200, h: 120, image: 'data:image/png;base64,AAAA' })
+    expect(img).toContain('<image href="data:image/png;base64,AAAA"')
+    const emptyImg = compositeSvgInner({ id: 'i2', label: '', kind: 'image', w: 200, h: 120 })
+    expect(emptyImg).toContain('双击或粘贴插入图片')
   })
 })

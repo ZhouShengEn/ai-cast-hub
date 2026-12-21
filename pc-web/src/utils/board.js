@@ -23,6 +23,72 @@ export const FLOW_KINDS = [
   { id: 'decision', label: '判断' },
 ]
 
+/** 字体、文字样式、连线样式选项（编辑器与导出共用） */
+export const BOARD_FONT_FAMILIES = [
+  { id: 'Microsoft YaHei', label: '微软雅黑' },
+  { id: 'PingFang SC', label: '苹方' },
+  { id: 'SimSun', label: '宋体' },
+  { id: 'SimHei', label: '黑体' },
+  { id: 'KaiTi', label: '楷体' },
+  { id: 'Arial', label: 'Arial' },
+  { id: 'Georgia', label: 'Georgia' },
+  { id: 'Courier New', label: 'Courier New' },
+]
+export const BOARD_LINE_STYLES = [
+  { id: 'solid', label: '实线', dash: '', hand: false },
+  { id: 'dashed', label: '虚线', dash: '6 4', hand: false },
+  { id: 'dotted', label: '点线', dash: '1.5 4', hand: false },
+  { id: 'dashdot', label: '点划线', dash: '8 4 1.5 4', hand: false },
+  { id: 'hand-solid', label: '实线手绘', dash: '', hand: true },
+  { id: 'hand-dashed', label: '虚线手绘', dash: '7 5', hand: true },
+]
+export const BOARD_TEXT_ALIGNS = [
+  { id: 'left', label: '左对齐' },
+  { id: 'center', label: '居中' },
+  { id: 'right', label: '右对齐' },
+]
+export const BOARD_TEXT_DIRS = [
+  { id: 'horizontal', label: '横排' },
+  { id: 'vertical', label: '竖排' },
+]
+export const DEFAULT_BOARD_SETTINGS = {
+  bgColor: '#ffffff',
+  grid: true,
+  crossLine: false,
+  watermark: { enabled: false, text: 'AI Cast Hub' },
+}
+export const COMPOSITE_KINDS = ['image', 'table', 'gantt', 'swimlane_pool', 'swimlane_v', 'swimlane_h', 'swimlane_table', 'chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
+export const CHART_KINDS = ['chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
+export const CHART_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444']
+
+export function isCompositeKind(nodeOrKind) {
+  const kind = typeof nodeOrKind === 'string' ? nodeOrKind : nodeOrKind?.kind
+  return COMPOSITE_KINDS.includes(shapeKindOf(kind))
+}
+export function isSwimlaneKind(nodeOrKind) {
+  const kind = typeof nodeOrKind === 'string' ? nodeOrKind : nodeOrKind?.kind
+  return ['swimlane_pool', 'swimlane_v', 'swimlane_h', 'swimlane_table'].includes(shapeKindOf(kind))
+}
+export function normalizeBoardSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const wm = src.watermark && typeof src.watermark === 'object' ? src.watermark : {}
+  return {
+    bgColor: safeColor(src.bgColor) || DEFAULT_BOARD_SETTINGS.bgColor,
+    grid: src.grid !== false,
+    crossLine: src.crossLine === true,
+    watermark: {
+      enabled: wm.enabled === true,
+      text: String(wm.text ?? DEFAULT_BOARD_SETTINGS.watermark.text).slice(0, 60),
+    },
+  }
+}
+export function edgeLineStyle(edge) {
+  let id = edge?.lineStyle
+  if (!BOARD_LINE_STYLES.some((l) => l.id === id)) id = edge?.dashed === true ? 'dashed' : 'solid'
+  const style = BOARD_LINE_STYLES.find((l) => l.id === id) || BOARD_LINE_STYLES[0]
+  return { ...style }
+}
+
 /** 节点配色（按层级循环） */
 const PALETTE = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444']
 
@@ -116,7 +182,20 @@ export const BOARD_SHAPE_GROUPS = [
     group: '文本标注',
     items: [
       { id: 'text', label: '文本', desc: '纯文本标注，双击即可编辑', w: 150, h: 40 },
-      { id: 'note', label: '便签', desc: '便签备注（黄色便签）', w: 140, h: 90 },
+      { id: 'note', label: '便签', desc: '便签备注（黄色折叠便签）', w: 140, h: 100 },
+    ],
+  },
+  {
+    group: '图表 / 插入',
+    items: [
+      { id: 'image', label: '图片', desc: '插入图片，支持粘贴、缩放、旋转与连线', w: 240, h: 160 },
+      { id: 'table', label: '表格', desc: '可增删行列、编辑单元格的表格', w: 320, h: 180 },
+      { id: 'chart_bar', label: '柱状图', desc: '可编辑分类与数值的柱状图', w: 340, h: 230 },
+      { id: 'chart_line', label: '折线图', desc: '可编辑分类与数值的折线图', w: 340, h: 230 },
+      { id: 'chart_pie', label: '饼图', desc: '可编辑分类与占比的饼图', w: 320, h: 220 },
+      { id: 'chart_hbar', label: '条形图', desc: '可编辑分类与数值的横向条形图', w: 340, h: 230 },
+      { id: 'chart_bubble', label: '气泡图', desc: '可编辑三列数据的气泡图', w: 340, h: 230 },
+      { id: 'chart_funnel', label: '漏斗图', desc: '可编辑阶段与数值的漏斗图', w: 310, h: 240 },
     ],
   },
 ]
@@ -167,7 +246,7 @@ export function getShapeMeta(kind) {
 
 /* ---------- 归一化图形路径（0..100 视图，编辑器与图标共用） ---------- */
 
-const CSS_BOX_SHAPES = new Set(['rect', 'round', 'root', 'step', 'start', 'end', 'ellipse', 'circle', 'frame', 'note', 'text'])
+const CSS_BOX_SHAPES = new Set(['rect', 'round', 'root', 'step', 'start', 'end', 'ellipse', 'circle', 'frame', 'text'])
 
 const P = (d, fill = 'fill', opacity = 1) => ({ d, fill, opacity })
 
@@ -184,6 +263,7 @@ export function shapeEditorPaths(nodeOrKind) {
     case 'hexagon':
     case 'preparation': return [P('M24 2 L76 2 L99 50 L76 98 L24 98 L1 50 Z')]
     case 'triangle': return [P('M50 2 L98 98 L2 98 Z')]
+    case 'note': return [P('M2 2 H76 L98 24 V98 H2 Z'), P('M76 2 V24 H98', 'none')]
     case 'predefined':
       return [P('M8 2 H92 Q98 2 98 8 V92 Q98 98 92 98 H8 Q2 98 2 92 V8 Q2 2 8 2 Z'), P('M15 6 H85 V94 H15 Z', 'none')]
     case 'manual_input': return [P('M2 18 L28 2 L98 2 V98 H2 Z')]
@@ -267,6 +347,15 @@ export function shapeIconPaths(nodeOrKind) {
     case 'frame': return [P('M8 8 H92 V92 H8 Z')]
     case 'note': return [P('M8 8 H92 V92 H8 Z')]
     case 'text': return [P('M12 20 H88 M50 20 V86', 'none')]
+    case 'image': return [P('M6 12 H94 V88 H6 Z'), P('M14 76 L38 50 L56 68 L72 54 L88 76', 'none'), P('M68 32 A6 6 0 1 1 67.9 32 Z', 'none')]
+    case 'table': return [P('M6 12 H94 V88 H6 Z'), P('M6 37 H94 M6 62 H94 M38 12 V88 M68 12 V88', 'none')]
+    case 'chart_bar': return [P('M14 84 H92 M14 84 V14', 'none'), P('M26 48 H38 V84 H26 Z'), P('M45 30 H57 V84 H45 Z'), P('M64 60 H76 V84 H64 Z')]
+    case 'chart_line': return [P('M14 84 H92 M14 84 V14', 'none'), P('M22 64 L40 44 L58 56 L82 24', 'none')]
+    case 'chart_pie': return [P('M50 50 L50 10 A40 40 0 0 1 90 50 Z'), P('M50 50 L90 50 A40 40 0 0 1 28 78 Z', 'none')]
+    case 'chart_hbar': return [P('M14 14 V88 H86', 'none'), P('M18 24 H64 V36 H18 Z'), P('M18 44 H80 V56 H18 Z'), P('M18 64 H50 V76 H18 Z')]
+    case 'chart_bubble': return [P('M14 84 H90 M14 84 V14', 'none'), P('M32 58 A10 10 0 1 1 31.9 58 Z'), P('M58 38 A14 14 0 1 1 57.9 38 Z'), P('M76 66 A7 7 0 1 1 75.9 66 Z')]
+    case 'chart_funnel': return [P('M8 10 H92 L74 36 V68 L62 90 H38 L26 68 V36 Z')]
+    case 'gantt': return [P('M8 12 H92 V88 H8 Z'), P('M8 30 H92 M34 12 V88', 'none'), P('M40 38 H62 V46 H40 Z'), P('M54 54 H82 V62 H54 Z')]
     default: return [P('M6 8 H94 V92 H6 Z')]
   }
 }
@@ -289,31 +378,45 @@ export function resolveNodeStyle(node, opts = {}) {
   const color = PALETTE[depth % PALETTE.length]
   const isSolid = shape === 'root' || shape === 'start' || node?.kind === 'root' || node?.kind === 'start' || node?.kind === 'end' || node?.kind === 'pill'
   const isText = shape === 'text'
-  const isFrame = shape === 'frame' || shape === 'swimlane_pool' || shape === 'swimlane_v' || shape === 'swimlane_h' || shape === 'swimlane_table'
+  const isComposite = isCompositeKind(shape)
+  const isFrame = shape === 'frame' || isSwimlaneKind(shape)
   const isNote = shape === 'note'
   const fill = safeColor(node?.fill) || (isText
     ? 'transparent'
-    : isSolid
-      ? color
-      : isFrame
-        ? '#f8fafc'
-        : isNote
-          ? '#fef9c3'
-          : '#ffffff')
+    : isComposite
+      ? (shape === 'image' ? 'transparent' : '#ffffff')
+      : isSolid
+        ? color
+        : isFrame
+          ? '#f8fafc'
+          : isNote
+            ? '#fef9c3'
+            : '#ffffff')
   const stroke = safeColor(node?.stroke) || (isText
     ? 'transparent'
-    : isSolid
-      ? color
-      : isNote
-        ? '#eab308'
-        : isFrame
-          ? '#94a3b8'
-          : color)
+    : isComposite
+      ? (shape === 'image' ? '#cbd5e1' : '#cbd5e1')
+      : isSolid
+        ? color
+        : isNote
+          ? '#eab308'
+          : isFrame
+            ? '#94a3b8'
+            : color)
   const textColor = safeColor(node?.textColor) || (isSolid ? '#ffffff' : '#1e293b')
   const fontSize = Number.isFinite(Number(node?.fontSize))
     ? Math.min(96, Math.max(8, Math.round(Number(node.fontSize))))
     : FONT
-  return { shape, fill, stroke, textColor, fontSize, fontWeight: isSolid || node?.kind === 'root' ? 600 : 500 }
+  const fontFamily = BOARD_FONT_FAMILIES.some((f) => f.id === node?.fontFamily) ? node.fontFamily : ''
+  const textBg = safeColor(node?.textBg) || ''
+  const textAlign = ['left', 'center', 'right'].includes(node?.textAlign) ? node.textAlign : (shape === 'text' ? 'left' : 'center')
+  const textDir = node?.textDir === 'vertical' ? 'vertical' : 'horizontal'
+  const lineHeight = Number.isFinite(Number(node?.lineHeight)) ? Math.min(3, Math.max(0.8, Number(node.lineHeight))) : 1.3
+  const letterSpacing = Number.isFinite(Number(node?.letterSpacing)) ? Math.min(20, Math.max(-4, Number(node.letterSpacing))) : 0
+  const fontWeight = node?.bold === true ? 700 : (node?.bold === false ? 400 : (isSolid || node?.kind === 'root' || isNote ? 600 : 500))
+  const italic = node?.italic === true
+  const underline = node?.underline === true
+  return { shape, fill, stroke, textColor, fontSize, fontWeight, fontFamily, textBg, textAlign, textDir, lineHeight, letterSpacing, italic, underline }
 }
 
 /* ---------- 创建 / 规范化 / 解析序列化 ---------- */
@@ -329,6 +432,119 @@ export function createBoard(type = 'mind', title = '中心主题') {
     edges.push({ from: root.id, to: node.id })
   })
   return { v: 1, type: type === 'flow' ? 'flow' : 'mind', nodes, edges }
+}
+
+/* ---------- 复合图形（表格/图表/甘特图/泳道/图片）数据 ---------- */
+
+export function defaultTable(rows = 3, cols = 3) {
+  return {
+    rows,
+    cols,
+    cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 ? `列 ${c + 1}` : ''))),
+  }
+}
+export function normalizeTable(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const rows = Math.min(20, Math.max(1, Math.round(Number(src.rows) || 3)))
+  const cols = Math.min(12, Math.max(1, Math.round(Number(src.cols) || 3)))
+  const cells = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => {
+    const v = Array.isArray(src.cells) && Array.isArray(src.cells[r]) ? src.cells[r][c] : ''
+    return String(v ?? '').slice(0, 200)
+  }))
+  return { rows, cols, cells }
+}
+export function defaultChart(kind = 'chart_bar') {
+  const titleMap = {
+    chart_bar: '柱状图', chart_line: '折线图', chart_pie: '饼图',
+    chart_hbar: '条形图', chart_bubble: '气泡图', chart_funnel: '漏斗图',
+  }
+  const base = [
+    { label: '一月', value: 42, value2: 30 },
+    { label: '二月', value: 68, value2: 50 },
+    { label: '三月', value: 55, value2: 40 },
+    { label: '四月', value: 86, value2: 68 },
+  ]
+  if (kind === 'chart_funnel') {
+    return { title: titleMap[kind], items: [
+      { label: '曝光', value: 100, value2: 0 },
+      { label: '点击', value: 76, value2: 0 },
+      { label: '咨询', value: 48, value2: 0 },
+      { label: '成交', value: 28, value2: 0 },
+    ] }
+  }
+  if (kind === 'chart_pie') {
+    return { title: titleMap[kind], items: [
+      { label: '产品 A', value: 35, value2: 0 }, { label: '产品 B', value: 25, value2: 0 },
+      { label: '产品 C', value: 22, value2: 0 }, { label: '其他', value: 18, value2: 0 },
+    ] }
+  }
+  return { title: titleMap[kind] || '图表', items: base.map((x) => ({ ...x })) }
+}
+export function normalizeChart(raw, kind = 'chart_bar') {
+  const def = defaultChart(kind)
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const items = Array.isArray(src.items) && src.items.length
+    ? src.items.slice(0, 16).map((it, i) => ({
+      label: String(it?.label ?? `项目 ${i + 1}`).slice(0, 40),
+      value: clampNum(Number(it?.value), -1e9, 1e9, 0),
+      value2: clampNum(Number(it?.value2), -1e9, 1e9, 0),
+    }))
+    : def.items
+  return { title: String(src.title ?? def.title).slice(0, 60), items }
+}
+export function defaultGantt() {
+  return {
+    title: '项目甘特图',
+    tasks: [
+      { id: 'g1', name: '需求调研', start: 0, duration: 4, progress: 100, color: '#4f46e5' },
+      { id: 'g2', name: '方案设计', start: 3, duration: 5, progress: 80, color: '#0ea5e9' },
+      { id: 'g3', name: '开发实现', start: 7, duration: 8, progress: 45, color: '#10b981' },
+      { id: 'g4', name: '测试上线', start: 14, duration: 4, progress: 10, color: '#f59e0b' },
+    ],
+  }
+}
+export function normalizeGantt(raw) {
+  const def = defaultGantt()
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const tasks = Array.isArray(src.tasks) && src.tasks.length
+    ? src.tasks.slice(0, 20).map((t, i) => ({
+      id: String(t?.id || `g${i + 1}`).slice(0, 40),
+      name: String(t?.name ?? `任务 ${i + 1}`).slice(0, 60),
+      start: clampNum(Number(t?.start), 0, 52, 0),
+      duration: clampNum(Number(t?.duration), 1, 52, 2),
+      progress: clampNum(Number(t?.progress), 0, 100, 0),
+      color: safeColor(t?.color) || CHART_COLORS[i % CHART_COLORS.length],
+    }))
+    : def.tasks
+  return { title: String(src.title ?? def.title).slice(0, 60), tasks }
+}
+export function defaultPools(count = 3) {
+  return Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, name: `泳池 ${i + 1}`, color: CHART_COLORS[i % CHART_COLORS.length] }))
+}
+export function normalizePools(raw) {
+  if (!Array.isArray(raw) || !raw.length) return defaultPools()
+  const list = raw.slice(0, 8).map((p, i) => ({
+    id: String(p?.id || `p${i + 1}`).slice(0, 40),
+    name: String(p?.name ?? `泳池 ${i + 1}`).slice(0, 40),
+    color: safeColor(p?.color) || CHART_COLORS[i % CHART_COLORS.length],
+  }))
+  const seen = new Set()
+  for (const p of list) {
+    while (seen.has(p.id)) p.id = `${p.id}_${Math.random().toString(36).slice(2, 5)}`
+    seen.add(p.id)
+  }
+  return list
+}
+function clampNum(v, min, max, fallback) {
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+}
+function safeImageSrc(v) {
+  if (typeof v !== 'string') return ''
+  const src = v.trim()
+  if (!src || src.length > 8000000) return ''
+  if (/^data:image\/(png|jpe?g|gif|webp|bmp);base64,/i.test(src)) return src
+  if (/^https?:\/\//i.test(src)) return src
+  return ''
 }
 
 /** 宽松解析：补齐缺省字段、丢弃悬空连线、保留坐标与样式 */
@@ -359,6 +575,36 @@ export function normalizeBoard(input) {
     if (Number.isFinite(Number(raw.fontSize))) {
       node.fontSize = Math.min(96, Math.max(8, Math.round(Number(raw.fontSize))))
     }
+    if (Number.isFinite(Number(raw.rotation))) {
+      const rot = Math.round(Number(raw.rotation) * 10) / 10
+      node.rotation = Math.max(-360, Math.min(360, rot))
+    }
+    if (raw.locked === true) node.locked = true
+    if (BOARD_FONT_FAMILIES.some((f) => f.id === raw.fontFamily)) node.fontFamily = raw.fontFamily
+    if (raw.bold === true) node.bold = true
+    else if (raw.bold === false) node.bold = false
+    if (raw.italic === true) node.italic = true
+    if (raw.underline === true) node.underline = true
+    const textBg = safeColor(raw.textBg)
+    if (textBg) node.textBg = textBg
+    if (['left', 'center', 'right'].includes(raw.textAlign)) node.textAlign = raw.textAlign
+    if (raw.textDir === 'vertical' || raw.textDir === 'horizontal') node.textDir = raw.textDir
+    if (Number.isFinite(Number(raw.lineHeight))) node.lineHeight = Math.min(3, Math.max(0.8, Math.round(Number(raw.lineHeight) * 100) / 100))
+    if (Number.isFinite(Number(raw.letterSpacing))) node.letterSpacing = Math.min(20, Math.max(-4, Math.round(Number(raw.letterSpacing) * 10) / 10))
+    if (BOARD_LINE_STYLES.some((l) => l.id === raw.lineStyle)) node.lineStyle = raw.lineStyle
+    const shape = shapeKindOf(node)
+    if (shape === 'image') {
+      const src = safeImageSrc(raw.image || raw.src)
+      if (src) node.image = src
+    } else if (shape === 'table') {
+      node.table = normalizeTable(raw.table)
+    } else if (CHART_KINDS.includes(shape)) {
+      node.chart = normalizeChart(raw.chart, shape)
+    } else if (shape === 'gantt') {
+      node.gantt = normalizeGantt(raw.gantt)
+    } else if (isSwimlaneKind(shape)) {
+      node.pools = normalizePools(raw.pools)
+    }
     nodes.push(node)
   }
   if (!nodes.length) return null
@@ -377,6 +623,9 @@ export function normalizeBoard(input) {
     const color = safeColor(raw.color)
     if (color) edge.color = color
     if (raw.dashed === true) edge.dashed = true
+    if (BOARD_LINE_STYLES.some((l) => l.id === raw.lineStyle)) edge.lineStyle = raw.lineStyle
+    else if (raw.dashed === true) edge.lineStyle = 'dashed'
+    if (edge.lineStyle && ['dashed', 'dotted', 'dashdot', 'hand-dashed'].includes(edge.lineStyle)) edge.dashed = true
     if (raw.arrowStart === true) edge.arrowStart = true
     if (raw.arrowEnd === false) edge.arrowEnd = false
     if (['straight', 'elbow', 'curve'].includes(raw.routing)) edge.routing = raw.routing
@@ -392,7 +641,7 @@ export function normalizeBoard(input) {
     }
     edges.push(edge)
   }
-  return { v: 1, type: input.type === 'flow' ? 'flow' : 'mind', nodes, edges }
+  return { v: 1, type: input.type === 'flow' ? 'flow' : 'mind', nodes, edges, settings: normalizeBoardSettings(input.settings) }
 }
 
 export function parseBoard(text) {
@@ -699,6 +948,330 @@ function shapePrimitive(n, style) {
   }
 }
 
+/* ---------- 复合图形 SVG 渲染（编辑器与导出共用，局部坐标 0..w/0..h） ---------- */
+
+function fitText(text, maxWidth, fontSize = 11) {
+  const str = String(text ?? '')
+  if (!str) return ''
+  const maxUnits = Math.max(1, Math.floor(maxWidth / Math.max(6, fontSize)))
+  let units = 0
+  let out = ''
+  for (const ch of str) {
+    const u = ch.charCodeAt(0) > 0x2e7f ? 1 : 0.56
+    if (units + u > maxUnits) return out ? `${out}…` : '…'
+    out += ch
+    units += u
+  }
+  return out
+}
+const COMPOSITE_FONT = 'Microsoft YaHei, PingFang SC, Arial, sans-serif'
+
+function tableCompositeSvg(node, style, w, h) {
+  const table = normalizeTable(node.table)
+  const { rows, cols, cells } = table
+  const colW = w / cols
+  const rowH = h / rows
+  const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
+  const parts = [
+    `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}" stroke="${esc(style.stroke)}" stroke-width="1.5"></rect>`,
+    `<rect x="0" y="0" width="${w}" height="${rowH}" rx="4" fill="#f1f5f9"></rect>`,
+  ]
+  for (let r = 1; r < rows; r++) parts.push(`<line x1="0" y1="${r * rowH}" x2="${w}" y2="${r * rowH}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
+  for (let c = 1; c < cols; c++) parts.push(`<line x1="${c * colW}" y1="0" x2="${c * colW}" y2="${h}" stroke="${esc(style.stroke)}" stroke-width="1" opacity="0.7"></line>`)
+  const fs = Math.max(8, Math.min(12, rowH * 0.48, style.fontSize || 12))
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const text = fitText(cells[r]?.[c] ?? '', colW - 8, fs)
+      if (!text) continue
+      parts.push(`<text x="${c * colW + colW / 2}" y="${r * rowH + rowH / 2 + fs * 0.36}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="${r === 0 ? 600 : 400}" fill="#1e293b" style="pointer-events:none">${esc(text)}</text>`)
+    }
+  }
+  return parts.join('')
+}
+
+function chartFrameSvg(chart, w, h, topOffset = 24) {
+  const left = 34
+  const right = 12
+  const bottom = 24
+  const top = chart.title ? topOffset : 10
+  const plotW = Math.max(20, w - left - right)
+  const plotH = Math.max(20, h - top - bottom)
+  return { left, top, plotW, plotH, right, bottom }
+}
+
+function chartTitleSvg(chart, w, y = 16) {
+  if (!chart.title) return ''
+  return `<text x="${w / 2}" y="${y}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(chart.title)}</text>`
+}
+
+function chartAxesSvg(f) {
+  const x0 = f.left
+  const y0 = f.top
+  const x1 = f.left + f.plotW
+  const y1 = f.top + f.plotH
+  return `<path d="M${x0} ${y0} V${y1} H${x1}" fill="none" stroke="#94a3b8" stroke-width="1"></path>`
+}
+
+function barChartSvg(chart, w, h, horizontal = false) {
+  const f = chartFrameSvg(chart, w, h)
+  const items = chart.items
+  const max = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
+  const parts = [chartTitleSvg(chart, w), chartAxesSvg(f)]
+  const fs = 10
+  if (horizontal) {
+    const labelW = 34
+    const x0 = f.left + labelW
+    const plotW = Math.max(10, f.plotW - labelW - 26)
+    const rowH = f.plotH / Math.max(1, items.length)
+    items.forEach((it, i) => {
+      const bw = Math.max(1, (Math.max(0, it.value) / max) * plotW)
+      const bh = Math.min(18, rowH * 0.56)
+      const y = f.top + i * rowH + (rowH - bh) / 2
+      parts.push(`<rect x="${x0}" y="${y}" width="${bw}" height="${bh}" rx="2" fill="${CHART_COLORS[i % CHART_COLORS.length]}"></rect>`)
+      parts.push(`<text x="${x0 - 4}" y="${f.top + i * rowH + rowH / 2 + 3.5}" text-anchor="end" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(it.label, labelW - 2, fs))}</text>`)
+      parts.push(`<text x="${x0 + bw + 4}" y="${f.top + i * rowH + rowH / 2 + 3.5}" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(String(it.value))}</text>`)
+    })
+    return parts.join('')
+  }
+  const slot = f.plotW / Math.max(1, items.length)
+  const barW = Math.max(4, slot * 0.52)
+  items.forEach((it, i) => {
+    const bh = Math.max(1, (Math.max(0, it.value) / max) * f.plotH)
+    const x = f.left + i * slot + (slot - barW) / 2
+    const y = f.top + f.plotH - bh
+    parts.push(`<rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="2" fill="${CHART_COLORS[i % CHART_COLORS.length]}"></rect>`)
+    parts.push(`<text x="${x + barW / 2}" y="${y - 4}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(String(it.value))}</text>`)
+    parts.push(`<text x="${x + barW / 2}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(it.label, slot - 2, fs))}</text>`)
+  })
+  return parts.join('')
+}
+
+function lineChartSvg(chart, w, h) {
+  const f = chartFrameSvg(chart, w, h)
+  const items = chart.items
+  const max = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
+  const parts = [chartTitleSvg(chart, w), chartAxesSvg(f)]
+  const fs = 10
+  const slot = f.plotW / Math.max(1, items.length)
+  const pts = items.map((it, i) => ({
+    x: f.left + slot * i + slot / 2,
+    y: f.top + f.plotH - (Math.max(0, it.value) / max) * f.plotH,
+    it,
+  }))
+  if (pts.length > 1) parts.push(`<polyline points="${pts.map((p) => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>`)
+  pts.forEach((p, i) => {
+    parts.push(`<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="${CHART_COLORS[i % CHART_COLORS.length]}" stroke="#ffffff" stroke-width="1.5"></circle>`)
+    parts.push(`<text x="${p.x}" y="${p.y - 7}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(String(p.it.value))}</text>`)
+    parts.push(`<text x="${p.x}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(p.it.label, slot - 2, fs))}</text>`)
+  })
+  return parts.join('')
+}
+
+function pieChartSvg(chart, w, h) {
+  const items = chart.items.map((it) => ({ ...it, value: Math.max(0, it.value) }))
+  const total = items.reduce((s, it) => s + it.value, 0) || 1
+  const top = chart.title ? 26 : 8
+  const plotH = h - top - 8
+  const radius = Math.max(12, Math.min(w * 0.22, plotH / 2 - 2))
+  const cx = radius + 12
+  const cy = top + plotH / 2
+  const parts = [chartTitleSvg(chart, w)]
+  let angle = -Math.PI / 2
+  const cx2 = cx
+  const positiveCount = items.filter((it) => it.value > 0).length
+  if (positiveCount <= 1) {
+    parts.push(`<circle cx="${cx2}" cy="${cy}" r="${radius}" fill="${CHART_COLORS[0]}"></circle>`)
+  } else {
+    items.forEach((it, i) => {
+      if (it.value <= 0) return
+      const frac = it.value / total
+      const a2 = angle + frac * Math.PI * 2
+      const x1 = cx + radius * Math.cos(angle)
+      const y1 = cy + radius * Math.sin(angle)
+      const x2 = cx + radius * Math.cos(a2)
+      const y2 = cy + radius * Math.sin(a2)
+      const large = frac > 0.5 ? 1 : 0
+      parts.push(`<path d="M${cx} ${cy} L${x1.toFixed(1)} ${y1.toFixed(1)} A${radius} ${radius} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${CHART_COLORS[i % CHART_COLORS.length]}" stroke="#ffffff" stroke-width="1.2"></path>`)
+      angle = a2
+    })
+  }
+  const legendX = Math.min(w - 70, cx + radius + 14)
+  const rowH = Math.min(18, (h - top - 8) / Math.max(1, items.length))
+  const fs = 10
+  items.forEach((it, i) => {
+    const y = top + 8 + i * rowH
+    if (y > h - 4) return
+    parts.push(`<rect x="${legendX}" y="${y - 7}" width="9" height="9" rx="2" fill="${CHART_COLORS[i % CHART_COLORS.length]}"></rect>`)
+    parts.push(`<text x="${legendX + 13}" y="${y + 1}" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(`${it.label} ${Math.round((it.value / total) * 100)}%`, w - legendX - 16, fs))}</text>`)
+  })
+  return parts.join('')
+}
+
+function bubbleChartSvg(chart, w, h) {
+  const f = chartFrameSvg(chart, w, h)
+  const items = chart.items
+  const maxY = Math.max(1, ...items.map((it) => Math.max(0, it.value2 || it.value)))
+  const maxR = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
+  const parts = [chartTitleSvg(chart, w), chartAxesSvg(f)]
+  const fs = 10
+  const slot = f.plotW / Math.max(1, items.length)
+  items.forEach((it, i) => {
+    const v = Math.max(0, it.value2 || it.value)
+    const r = Math.max(5, Math.min(24, Math.sqrt(Math.max(0, it.value) / maxR) * Math.min(22, f.plotH * 0.22) + 4))
+    const x = f.left + slot * i + slot / 2
+    const y = f.top + f.plotH - (v / maxY) * Math.max(10, f.plotH - r * 2) - r
+    parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${CHART_COLORS[i % CHART_COLORS.length]}" opacity="0.72" stroke="#ffffff" stroke-width="1"></circle>`)
+    parts.push(`<text x="${x}" y="${y + 3}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#ffffff">${esc(String(it.value))}</text>`)
+    parts.push(`<text x="${x}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(it.label, slot - 2, fs))}</text>`)
+  })
+  return parts.join('')
+}
+
+function funnelChartSvg(chart, w, h) {
+  const items = chart.items
+  const top = chart.title ? 26 : 8
+  const bottom = 8
+  const plotH = Math.max(20, h - top - bottom)
+  const max = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
+  const maxW = w * 0.82
+  const n = Math.max(1, items.length)
+  const levelH = plotH / n
+  const total = items.reduce((s, it) => s + Math.max(0, it.value), 0) || 1
+  const parts = [chartTitleSvg(chart, w)]
+  const fracs = items.map((it) => Math.max(0.08, Math.max(0, it.value) / max))
+  fracs.push(0.07)
+  items.forEach((it, i) => {
+    const y1 = top + i * levelH
+    const y2 = y1 + levelH
+    const w1 = maxW * fracs[i]
+    const w2 = maxW * fracs[i + 1]
+    const cx = w / 2
+    const pts = `${cx - w1 / 2},${y1} ${cx + w1 / 2},${y1} ${cx + w2 / 2},${y2} ${cx - w2 / 2},${y2}`
+    parts.push(`<polygon points="${pts}" fill="${CHART_COLORS[i % CHART_COLORS.length]}" opacity="0.88" stroke="#ffffff" stroke-width="1"></polygon>`)
+    const fs = Math.min(12, Math.max(8, levelH * 0.36))
+    const label = `${it.label} ${it.value} (${Math.round((Math.max(0, it.value) / total) * 100)}%)`
+    parts.push(`<text x="${cx}" y="${y1 + levelH / 2 + fs * 0.35}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="600" fill="#ffffff">${esc(fitText(label, w1 - 12, fs))}</text>`)
+  })
+  return parts.join('')
+}
+
+function ganttCompositeSvg(node, style, w, h) {
+  const gantt = normalizeGantt(node.gantt)
+  const tasks = gantt.tasks
+  const pad = 8
+  const titleH = 22
+  const leftW = Math.min(Math.max(w * 0.26, 64), 140)
+  const headerH = 20
+  const plotX = leftW
+  const plotW = Math.max(20, w - leftW - pad)
+  const top = titleH
+  const rowAreaH = Math.max(20, h - top - headerH - pad)
+  const rowH = rowAreaH / Math.max(1, tasks.length)
+  const total = Math.max(8, ...tasks.map((t) => t.start + t.duration))
+  const parts = [
+    `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(style.fill === 'transparent' ? '#ffffff' : style.fill)}" stroke="${esc(style.stroke === 'transparent' ? '#cbd5e1' : style.stroke)}" stroke-width="1.5"></rect>`,
+    `<rect x="1" y="1" width="${w - 2}" height="${titleH}" rx="4" fill="#f8fafc"></rect>`,
+    `<text x="${w / 2}" y="15.5" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(gantt.title || '甘特图')}</text>`,
+    `<rect x="1" y="${top}" width="${leftW}" height="${headerH}" fill="#f1f5f9"></rect>`,
+    `<rect x="${plotX}" y="${top}" width="${plotW}" height="${headerH}" fill="#f1f5f9"></rect>`,
+    `<line x1="${plotX}" y1="${top}" x2="${plotX}" y2="${h - pad}" stroke="#cbd5e1" stroke-width="1"></line>`,
+  ]
+  // 时间刻度（5 段）
+  const ticks = 4
+  for (let i = 0; i <= ticks; i++) {
+    const x = plotX + (plotW * i) / ticks
+    parts.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${h - pad}" stroke="#e2e8f0" stroke-width="1"></line>`)
+    parts.push(`<text x="${x + 2}" y="${top + 13.5}" font-size="9" font-family="${COMPOSITE_FONT}" fill="#64748b">T${Math.round((total * i) / ticks)}</text>`)
+  }
+  parts.push(`<text x="8" y="${top + 13.5}" font-size="10" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#475569">任务</text>`)
+  tasks.forEach((task, i) => {
+    const rowTop = top + headerH + i * rowH
+    const midY = rowTop + rowH / 2
+    parts.push(`<line x1="1" y1="${rowTop + rowH}" x2="${w - pad}" y2="${rowTop + rowH}" stroke="#e2e8f0" stroke-width="1"></line>`)
+    parts.push(`<text x="8" y="${midY + 3.5}" font-size="10" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(task.name, leftW - 14, 10))}</text>`)
+    const bx = plotX + (Math.min(task.start, total) / total) * plotW
+    const bw = Math.max(6, (Math.min(task.duration, total) / total) * plotW)
+    const barH = Math.min(16, rowH * 0.52)
+    const by = midY - barH / 2
+    parts.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="3" fill="${esc(task.color)}" opacity="0.9"></rect>`)
+    if (task.progress > 0) {
+      parts.push(`<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${(bw * Math.min(100, task.progress) / 100).toFixed(1)}" height="${barH}" rx="3" fill="#0f172a" opacity="0.22"></rect>`)
+      parts.push(`<text x="${(bx + 4).toFixed(1)}" y="${midY + 3.5}" font-size="9" font-family="${COMPOSITE_FONT}" fill="#ffffff">${Math.round(task.progress)}%</text>`)
+    }
+  })
+  return parts.join('')
+}
+
+function swimlaneCompositeSvg(node, style, w, h) {
+  const pools = normalizePools(node.pools)
+  const n = Math.max(1, pools.length)
+  const headerW = Math.min(110, Math.max(48, w * 0.15))
+  const bandH = h / n
+  const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
+  const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
+  const parts = [`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`]
+  pools.forEach((pool, i) => {
+    const y = i * bandH
+    parts.push(`<rect x="1" y="${y + 1}" width="${headerW - 1}" height="${Math.max(0, bandH - 2)}" fill="${esc(pool.color || '#4f46e5')}" opacity="0.16"></rect>`)
+    parts.push(`<line x1="${headerW}" y1="${y}" x2="${headerW}" y2="${y + bandH}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    if (i > 0) parts.push(`<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    const fs = Math.max(9, Math.min(12, bandH * 0.28))
+    parts.push(`<text x="${headerW / 2}" y="${y + bandH / 2 + fs * 0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(pool.name, headerW - 8, fs))}</text>`)
+  })
+  return parts.join('')
+}
+
+function imageCompositeSvg(node, style, w, h) {
+  const src = safeImageSrc(node.image || node.src)
+  const parts = [`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3" fill="#f8fafc" stroke="${esc(style.stroke || '#cbd5e1')}" stroke-width="1.2" stroke-dasharray="${src ? '' : '5 4'}"></rect>`]
+  if (src) {
+    parts.push(`<image href="${esc(src)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"></image>`)
+  } else {
+    parts.push(`<path d="M${w * 0.2} ${h * 0.72} L${w * 0.4} ${h * 0.46} L${w * 0.56} ${h * 0.62} L${w * 0.7} ${h * 0.52} L${w * 0.82} ${h * 0.72} Z" fill="#cbd5e1"></path>`)
+    parts.push(`<circle cx="${w * 0.32}" cy="${h * 0.32}" r="${Math.min(w, h) * 0.07}" fill="#cbd5e1"></circle>`)
+    parts.push(`<text x="${w / 2}" y="${h * 0.88}" text-anchor="middle" font-size="11" font-family="${COMPOSITE_FONT}" fill="#94a3b8">双击或粘贴插入图片</text>`)
+  }
+  return parts.join('')
+}
+
+/** 复合图形内部 SVG（局部坐标） */
+export function compositeSvgInner(node, style) {
+  const kind = shapeKindOf(node)
+  if (!isCompositeKind(kind)) return ''
+  const st = style || resolveNodeStyle(node)
+  const w = Math.max(1, Number(node.w) || 100)
+  const h = Math.max(1, Number(node.h) || 60)
+  if (kind === 'image') return imageCompositeSvg(node, st, w, h)
+  if (kind === 'table') return tableCompositeSvg(node, st, w, h)
+  if (kind === 'gantt') return ganttCompositeSvg(node, st, w, h)
+  if (isSwimlaneKind(kind)) return swimlaneCompositeSvg(node, st, w, h)
+  if (kind === 'chart_bar') {
+    const chart = normalizeChart(node.chart, kind)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + barChartSvg(chart, w, h)
+  }
+  if (kind === 'chart_line') {
+    const chart = normalizeChart(node.chart, kind)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + lineChartSvg(chart, w, h)
+  }
+  if (kind === 'chart_pie') {
+    const chart = normalizeChart(node.chart, kind)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + pieChartSvg(chart, w, h)
+  }
+  if (kind === 'chart_hbar') {
+    const chart = normalizeChart(node.chart, kind)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + barChartSvg(chart, w, h, true)
+  }
+  if (kind === 'chart_bubble') {
+    const chart = normalizeChart(node.chart, kind)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + bubbleChartSvg(chart, w, h)
+  }
+  if (kind === 'chart_funnel') {
+    const chart = normalizeChart(node.chart, kind)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + funnelChartSvg(chart, w, h)
+  }
+  return ''
+}
+
 /**
  * 生成画板 SVG 字符串（节点与连线全部内联属性，可直接导出为图片）。
  * @param {object} board 画板数据
@@ -726,12 +1299,28 @@ export function boardSvg(board, opts = {}) {
       `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.2 9 5 1 8.8" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`,
     )
   }
+  const settings = normalizeBoardSettings(board.settings)
+  const handFilterId = `${markerBase}-hand`
+  if (edges.some((e) => edgeLineStyle(e).hand)) {
+    markerDefs.push(`<filter id="${handFilterId}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="3" result="noise"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap></filter>`)
+  }
+  if (settings.grid) {
+    markerDefs.push(`<pattern id="${markerBase}-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#cbd5e1"></circle></pattern>`)
+  }
   const out = []
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" ${sizeAttrs} class="board-svg" role="img" data-board-type="${esc(type)}">`,
     `<defs>${markerDefs.join('')}</defs>`,
-    `<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="#ffffff"></rect>`,
+    `<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="${esc(settings.bgColor)}"></rect>`,
   )
+  if (settings.grid) out.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="url(#${markerBase}-grid)"></rect>`)
+  if (settings.crossLine) {
+    for (let x = 200; x < layout.width; x += 200) out.push(`<line x1="${x}" y1="0" x2="${x}" y2="${layout.height}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"></line>`)
+    for (let y = 200; y < layout.height; y += 200) out.push(`<line x1="0" y1="${y}" x2="${layout.width}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"></line>`)
+  }
+  if (settings.watermark.enabled && settings.watermark.text && layout.width > 80 && layout.height > 40) {
+    out.push(`<text x="${layout.width / 2}" y="${layout.height / 2}" text-anchor="middle" font-size="${Math.max(18, Math.round(Math.min(layout.width, layout.height) / 8))}" font-family="Microsoft YaHei, sans-serif" font-weight="700" fill="#0f172a" opacity="0.07" transform="rotate(-22 ${layout.width / 2} ${layout.height / 2})" style="pointer-events:none">${esc(settings.watermark.text)}</text>`)
+  }
 
   for (const edge of edges) {
     const from = byId.get(edge.from)
@@ -740,10 +1329,13 @@ export function boardSvg(board, opts = {}) {
     const color = safeColor(edge.color) || '#94a3b8'
     const geo = edgeGeometry(from, to, edge.routing || 'curve')
     const markerId = markerIdByColor.get(color) || markerBase
-    const dash = edge.dashed ? ' stroke-dasharray="6 4"' : ''
+    const ls = edgeLineStyle(edge)
+    const dash = ls.dash ? ` stroke-dasharray="${ls.dash}"` : ''
+    const filterAttr = ls.hand ? ` filter="url(#${handFilterId})"` : ''
+    const cap = ls.id === 'dotted' ? ' stroke-linecap="round"' : ''
     const startAttr = edge.arrowStart === true ? ` marker-start="url(#${markerId})"` : ''
     const endAttr = edge.arrowEnd === false ? '' : ` marker-end="url(#${markerId})"`
-    out.push(`<path d="${geo.d}" fill="none" stroke="${color}" stroke-width="1.6"${dash}${startAttr}${endAttr}></path>`)
+    out.push(`<path d="${geo.d}" fill="none" stroke="${color}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
     if (edge.label) {
       const w = Math.round(textWidth(edge.label) + 12)
       const off = edge.labelOffset || { x: 0, y: 0 }
@@ -759,23 +1351,61 @@ export function boardSvg(board, opts = {}) {
   for (const n of nodes) {
     const style = resolveNodeStyle(n, { depth: n.depth })
     const shape = shapeKindOf(n)
+    const composite = isCompositeKind(shape)
     const selected = opts.selectedId && String(opts.selectedId) === String(n.id)
     out.push(`<g class="board-node${selected ? ' is-selected' : ''}" data-node-id="${esc(n.id)}" data-node-kind="${esc(n.kind)}" data-depth="${n.depth}">`)
+    const rot = Number.isFinite(Number(n.rotation)) ? Number(n.rotation) : 0
+    const cx = n.x + n.w / 2
+    const cy = n.y + n.h / 2
+    if (rot) out.push(`<g transform="rotate(${rot} ${cx} ${cy})">`)
     if (selected) {
       out.push(`<rect x="${n.x - 5}" y="${n.y - 5}" width="${n.w + 10}" height="${n.h + 10}" rx="14" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6 4"></rect>`)
+    }
+    if (composite) {
+      out.push(`<g transform="translate(${n.x} ${n.y})">${compositeSvgInner(n, style)}</g>`)
+      if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
+      if (rot) out.push('</g>')
+      out.push('</g>')
+      continue
     }
     out.push(shapePrimitive(n, style))
     const lines = n.lines || wrapLabel(n.label)
     const isTextShape = shape === 'text'
-    const lineH = Math.max(12, style.fontSize * 1.25 + 2)
-    const startX = isTextShape ? n.x + 8 : n.x + n.w / 2
-    const anchor = isTextShape ? 'start' : 'middle'
+    const lineH = Math.max(12, style.fontSize * style.lineHeight + 2)
+    const anchor = style.textAlign === 'left' ? 'start' : style.textAlign === 'right' ? 'end' : 'middle'
+    let startX = n.x + n.w / 2
+    if (style.textAlign === 'left') startX = isTextShape ? n.x + 8 : n.x + 10
+    else if (style.textAlign === 'right') startX = n.x + n.w - 10
     const startY = isTextShape
       ? n.y + 8 + style.fontSize * 0.85
       : n.y + n.h / 2 - ((lines.length - 1) * lineH) / 2 + style.fontSize * 0.34
+    if (style.textBg) {
+      const maxLineW = Math.max(...lines.map((l) => textWidth(l)))
+      const bgW = Math.min(n.w - 2, maxLineW + 10)
+      const bgH = lines.length * lineH + 4
+      const bgX = style.textAlign === 'left' ? startX - 4 : style.textAlign === 'right' ? startX - bgW + 4 : startX - bgW / 2
+      const bgY = (isTextShape ? startY - style.fontSize * 0.85 : n.y + n.h / 2 - bgH / 2 + 2) - 2
+      out.push(`<rect x="${bgX}" y="${bgY}" width="${bgW}" height="${bgH}" rx="3" fill="${esc(style.textBg)}"></rect>`)
+    }
+    const textAttrs = [
+      `text-anchor="${anchor}"`,
+      `font-size="${style.fontSize}"`,
+      `font-family="${esc(style.fontFamily || "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif")}"`,
+      `font-weight="${style.fontWeight}"`,
+      style.italic ? 'font-style="italic"' : '',
+      style.underline ? 'text-decoration="underline"' : '',
+      style.letterSpacing ? `letter-spacing="${style.letterSpacing}"` : '',
+      `fill="${style.textColor}"`,
+    ].filter(Boolean).join(' ')
     lines.forEach((line, index) => {
-      out.push(`<text x="${startX}" y="${startY + index * lineH}" text-anchor="${anchor}" font-size="${style.fontSize}" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-weight="${style.fontWeight}" fill="${style.textColor}">${esc(line)}</text>`)
+      if (style.textDir === 'vertical') {
+        out.push(`<text x="${startX + index * lineH}" y="${startY}" writing-mode="vertical-rl" ${textAttrs}>${esc(line)}</text>`)
+      } else {
+        out.push(`<text x="${startX}" y="${startY + index * lineH}" ${textAttrs}>${esc(line)}</text>`)
+      }
     })
+    if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
+    if (rot) out.push('</g>')
     out.push('</g>')
   }
   out.push('</svg>')
@@ -878,15 +1508,22 @@ export function setBoardType(board, type) {
 /** 创建空白画板节点（编辑器新增图形使用） */
 export function createBoardShape(kind, x = 0, y = 0, label = '') {
   const meta = getShapeMeta(kind)
-  return {
+  const shape = String(kind || 'rect')
+  const node = {
     id: newId(),
-    kind: String(kind || 'rect'),
+    kind: shape,
     label: label || meta.label || '节点',
     x: Math.round(x),
     y: Math.round(y),
     w: meta.w || 130,
     h: meta.h || 64,
   }
+  if (CHART_KINDS.includes(shape)) node.chart = defaultChart(shape)
+  else if (shape === 'table') node.table = defaultTable()
+  else if (shape === 'gantt') node.gantt = defaultGantt()
+  else if (isSwimlaneKind(shape)) node.pools = defaultPools()
+  else if (shape === 'note') { node.fill = '#fef9c3'; node.stroke = '#eab308' }
+  return node
 }
 
 /* ---------- 内置经典画板模板 ---------- */
