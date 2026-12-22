@@ -83,7 +83,7 @@
               class="absolute right-0 top-9 z-40 w-36 rounded-xl border border-gray-200 bg-white shadow-lg p-1.5"
               data-chat-bg-picker
             >
-              <div class="px-2 py-1 text-[10px] text-gray-400">对话背景样式</div>
+              <div class="px-2 py-1 text-[10px] text-gray-400">背景与气泡配色</div>
               <button
                 v-for="t in CHAT_BACKGROUNDS"
                 :key="t.id"

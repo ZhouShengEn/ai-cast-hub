@@ -227,7 +227,7 @@
               class="absolute right-0 top-8 z-40 w-36 rounded-xl border border-surface-200 bg-white shadow-lg p-1.5"
               data-chat-bg-picker
             >
-              <div class="px-2 py-1 text-[10px] text-gray-400">对话背景样式</div>
+              <div class="px-2 py-1 text-[10px] text-gray-400">背景与气泡配色</div>
               <button
                 v-for="t in CHAT_BACKGROUNDS"
                 :key="t.id"
@@ -1932,19 +1932,19 @@ onUnmounted(() => {
   position: relative;
   max-width: min(78%, 620px);
   min-width: 0;
-  padding: 7px 12px 8px;
+  padding: 5px 10px 6px;
   border-radius: 18px 18px 18px 6px;
   color: #fff;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   overflow-wrap: anywhere;
-  background: linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%);
+  background: var(--chat-user-bg, linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%));
   box-shadow:
     0 1px 2px rgba(29, 60, 150, 0.16),
     0 8px 20px -12px rgba(43, 76, 190, 0.55);
   transition: box-shadow 0.25s ease, transform 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
 }
-.archive-bubble.is-media { padding: 5px; border-radius: 20px 20px 20px 7px; }
+.archive-bubble.is-media { padding: 4px; border-radius: 20px 20px 20px 7px; }
 .archive-bubble.is-sending { opacity: 0.92; }
 .archive-text {
   white-space: pre-wrap;

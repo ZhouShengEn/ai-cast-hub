@@ -740,6 +740,24 @@
       <button type="button" class="md-row-btn !px-2 text-[11px] !text-red-600" title="删除表格" data-md-table-action="delete" @click="tableAction('delete')">🗑 删除表格</button>
     </div>
 
+    <!-- 文档表格：Excel 式行号 / 列标（点击选整行/整列，列标右缘拖拽调列宽） -->
+    <template v-if="currentFile && tableGrid.visible">
+      <button
+        v-for="r in tableGrid.rows" :key="'rhead' + r.index"
+        type="button" class="md-grid-head md-grid-rowhead"
+        :style="{ left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }"
+        :data-md-rowhead="r.index"
+        @mousedown.stop.prevent="selectDocRowCol('row', r.index, $event)"
+      >{{ r.index + 1 }}</button>
+      <div
+        v-for="c in tableGrid.cols" :key="'chead' + c.index"
+        class="md-grid-head md-grid-colhead"
+        :style="{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' }"
+        :data-md-colhead="c.index"
+        @mousedown.stop.prevent="selectDocRowCol('col', c.index, $event)"
+      >{{ String.fromCharCode(65 + c.index) }}<span class="md-grid-colresize" :data-md-colresize="c.index" @mousedown.stop.prevent="startDocColResize(c.index, $event)"></span></div>
+    </template>
+
     <!-- 文档表格：行列分隔线蓝色加号插入按钮 -->
     <template v-if="currentFile && tableMenu.visible && tableMenu.table">
       <button
@@ -879,6 +897,7 @@
       data-md-board-editor
       @close="onBoardEditorClose"
       @apply="applyBoard"
+      @autosave="onBoardAutoSave"
     />
   </div>
 </template>
@@ -973,6 +992,9 @@ const tableSel = reactive({ type: '', r: -1, c: -1, count: 0, multi: [] })
 // 文档表格插入行/列按钮位置
 const tableInserts = reactive({ col: [], row: [] })
 const tableInsertMenu = reactive({ visible: false, axis: '', index: 0, x: 0, y: 0 })
+// Excel 式行号 / 列标覆盖层 + 列宽拖拽
+const tableGrid = reactive({ visible: false, rows: [], cols: [] })
+const tableColResize = reactive({ active: false, index: -1, startX: 0, startW: 0 })
 const tableCellMenu = reactive({ visible: false, top: 0, left: 0 })
 const tableFeedback = ref('')
 const imageZoom = reactive({ open: false, src: '', alt: '', targetImg: null, scale: 1, rotate: 0 })
@@ -1866,6 +1888,9 @@ function clearTableSelection() {
   tableSel.c = -1
 }
 function hideTableMenu() {
+  tableGrid.visible = false
+  tableGrid.rows = []
+  tableGrid.cols = []
   tableMenu.visible = false
   tableMenu.table = null
   tableCellMenu.visible = false
@@ -1894,6 +1919,7 @@ function activateTable(table, cell, event, keepSelection = false) {
   tableMenu.left = Math.max(8, Math.min(rect.left, window.innerWidth - 470))
   tableMenu.visible = true
   refreshTableInserts()
+  refreshTableGrid()
   if (event) {
     tableCellMenu.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
     tableCellMenu.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
@@ -1927,6 +1953,127 @@ function refreshTableInserts() {
   if (lastRow) row.push({ index: rows.length, x: Math.round(tc.left - 8), y: Math.round(lastRow.bottom) })
   tableInserts.col = col
   tableInserts.row = row
+}
+/** 刷新 Excel 式行号 / 列标覆盖层位置 */
+function refreshTableGrid() {
+  const table = tableMenu.table
+  const ed = editorRef.value
+  if (!table || !ed?.contains(table)) { tableGrid.visible = false; tableGrid.rows = []; tableGrid.cols = []; return }
+  const tc = table.getBoundingClientRect()
+  const er = ed.getBoundingClientRect()
+  // 行号 / 列标 clamp 在编辑器可视区内，避免贴近边缘时越界被裁切
+  const minX = Math.max(6, er.left + 4)
+  const minY = Math.max(6, er.top + 4)
+  const rows = tableRows(table)
+  const gridX = tc.left - 26 >= minX ? Math.round(tc.left - 26) : Math.round(minX)
+  tableGrid.rows = rows.map((tr, i) => {
+    const r = tr.getBoundingClientRect()
+    return { index: i, x: gridX, y: Math.round(r.top + 1), w: 22, h: Math.max(14, Math.round(r.height - 2)) }
+  })
+  const firstRow = rows[0]
+  const cells = firstRow ? Array.from(firstRow.children) : []
+  const gridY = tc.top - 24 >= minY ? Math.round(tc.top - 24) : Math.round(minY)
+  tableGrid.cols = cells.map((td, i) => {
+    const r = td.getBoundingClientRect()
+    return { index: i, x: Math.round(r.left), y: gridY, w: Math.max(20, Math.round(r.width - 1)), h: 20 }
+  })
+  tableGrid.visible = true
+}
+/** 行号 / 列标点击：一键选中整行 / 整列（Ctrl 追加、Shift 区间多选） */
+function selectDocRowCol(axis, index, event) {
+  const table = tableMenu.table
+  if (!table) return
+  const rows = tableRows(table)
+  const add = event.ctrlKey || event.metaKey
+  const range = event.shiftKey
+  if (!add && !range) {
+    tableCellEls(table).forEach((td) => td.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
+    tableSel.multi = [index]
+  } else if (range && tableSel.multi.length) {
+    const start = tableSel.multi[0]
+    const lo = Math.min(start, index)
+    const hi = Math.max(start, index)
+    const total = axis === 'col' ? (tableRows(table)[0]?.children.length || 1) : rows.length
+    tableSel.multi = Array.from({ length: total }, (_, i) => i).filter((i) => i >= lo && i <= hi)
+  } else if (add) {
+    const i = tableSel.multi.indexOf(index)
+    if (i >= 0) tableSel.multi.splice(i, 1)
+    else tableSel.multi.push(index)
+  }
+  tableSel.type = axis
+  if (axis === 'col') tableSel.c = index
+  else tableSel.r = index
+  tableSel.count = tableSel.multi.length
+  tableCellEls(table).forEach((td) => {
+    const ci = Array.from(td.parentElement.children).indexOf(td)
+    const ri = tableRows(table).indexOf(td.parentElement)
+    const hit = axis === 'col' ? tableSel.multi.includes(ci) : tableSel.multi.includes(ri)
+    td.classList.toggle('md-cell-sel', hit)
+    td.classList.toggle(axis === 'col' ? 'md-col-sel' : 'md-row-sel', hit)
+  })
+}
+/** Excel 式列宽拖拽 */
+function startDocColResize(index, event) {
+  const table = tableMenu.table
+  if (!table) return
+  const td = tableRows(table)[0]?.children[index]
+  if (!td) return
+  tableColResize.active = true
+  tableColResize.index = index
+  tableColResize.startX = event.clientX
+  tableColResize.startW = td.getBoundingClientRect().width
+  event.preventDefault()
+  event.stopPropagation()
+}
+function onDocColResizeMove(event) {
+  if (!tableColResize.active) return
+  const table = tableMenu.table
+  if (!table) return
+  const w = Math.max(40, tableColResize.startW + event.clientX - tableColResize.startX)
+  table.style.tableLayout = 'fixed'
+  tableRows(table).forEach((tr) => { const td = tr.children[tableColResize.index]; if (td) td.style.width = `${w}px` })
+}
+/** Excel 式键盘导航：Tab / Enter / 方向键在单元格间移动 */
+function docTableKeyNav(event) {
+  const sel = window.getSelection()
+  if (!sel?.rangeCount) return false
+  const anchor = sel.anchorNode
+  const cell = (anchor?.nodeType === 1 ? anchor : anchor?.parentElement)?.closest?.('td, th')
+  const ed = editorRef.value
+  if (!cell || !ed?.contains(cell)) return false
+  const key = String(event.key || '')
+  let dr = null
+  let dc = 0
+  if (key === 'Tab') { dr = 0; dc = event.shiftKey ? -1 : 1 }
+  else if (key === 'Enter') { dr = 1; dc = 0 }
+  else if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight') {
+    if (event.shiftKey || event.ctrlKey || event.metaKey) return false
+    dr = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0
+    dc = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
+  }
+  if (dr === null) return false
+  event.preventDefault()
+  const tr = cell.parentElement
+  const cells = Array.from(tr.children)
+  const ci = cells.indexOf(cell)
+  let target = null
+  if (dr !== 0) {
+    const rows = tableRows(cell.closest('table'))
+    const ri = rows.indexOf(tr)
+    const nextRow = rows[ri + dr]
+    if (nextRow) target = nextRow.children[Math.min(ci, nextRow.children.length - 1)]
+  } else {
+    target = cells[ci + dc]
+  }
+  if (!target) return true
+  try {
+    const rg = document.createRange()
+    rg.selectNodeContents(target)
+    rg.collapse(true)
+    sel.removeAllRanges()
+    sel.addRange(rg)
+  } catch (_) { /* 忽略选区异常 */ }
+  return true
 }
 function openTableInsertMenu(axis, index, event) {
   tableInsertMenu.visible = true
@@ -2707,6 +2854,46 @@ function applyBoard(board) {
   boardEditor.anchorAfter = null
   syncFromEditorImmediate()
   restoreEditorFocusAfterBoard(focusEl)
+}
+
+/**
+ * 画板自动保存（默认所有操作自动保存 + Ctrl+S 手动保存）：
+ * 静默把画板内容写回文档，不关闭编辑器、不弹提示、不进撤销栈。
+ */
+function onBoardAutoSave(board) {
+  const ed = editorRef.value
+  if (!ed || !board?.nodes?.length) return
+  const target = boardEditor.target
+  if (target && ed.contains(target)) {
+    const next = buildBoardElement(board)
+    target.replaceWith(next)
+    // 编辑中的画板引用指向新元素，后续自动保存继续替换该元素
+    boardEditor.target = next
+    const after = next.nextElementSibling
+    if (!after || after.classList.contains('md-board')) {
+      const spacer = document.createElement('p')
+      spacer.innerHTML = '<br>'
+      next.insertAdjacentElement('afterend', spacer)
+    }
+  } else {
+    const el = buildBoardElement(board)
+    const anchor = boardEditor.anchorAfter && ed.contains(boardEditor.anchorAfter) ? boardEditor.anchorAfter : null
+    const spacer = document.createElement('p')
+    spacer.innerHTML = '<br>'
+    if (anchor && anchor.parentNode === ed) {
+      anchor.insertAdjacentElement('afterend', spacer)
+      anchor.insertAdjacentElement('afterend', el)
+    } else {
+      ed.appendChild(el)
+      ed.appendChild(spacer)
+    }
+    // 首次落盘后转为"编辑已有画板"，后续自动保存走替换路径
+    boardEditor.target = el
+    boardEditor.anchorAfter = null
+  }
+  // 轻量同步：更新草稿内容并标记保存，不进撤销栈、不刷新焦点
+  draftContent.value = htmlToMarkdown(ed.innerHTML)
+  markChanged()
 }
 
 // ---------- 画板复制 / 剪切 / 删除 / 跨文档粘贴 ----------
@@ -4654,6 +4841,8 @@ function selectAllEditor() {
 }
 
 function handleEditorKeydown(event) {
+  // Excel 式表格导航优先：Tab / Enter / 方向键在单元格间移动
+  if (docTableKeyNav(event)) return
   const mod = event.ctrlKey || event.metaKey
   const key = String(event.key || '').toLowerCase()
   const ed = editorRef.value
@@ -4972,7 +5161,8 @@ function onGlobalKeydown(event) {
 function onGlobalMouseDown(event) {
   const target = event.target
   if (!target?.closest?.('[data-md-row-actions]')) hideRowBar()
-  if (!target?.closest?.('[data-md-table-bar]')) tableMenu.visible = false
+  const inTableUi = target?.closest?.('[data-md-table-bar]') || target?.closest?.('.md-grid-head') || target?.closest?.('table')
+  if (!inTableUi) tableMenu.visible = false
   if (!target?.closest?.('[data-md-table-ctx]')) tableCellMenu.visible = false
   if (!target?.closest?.('[data-md-image-menu]')) hideImageMenu()
   if (!target?.closest?.('[data-md-board-menu]') && !target?.closest?.('.md-board')) clearSelectedBoard()
@@ -4998,6 +5188,7 @@ function onEditorScroll() {
     tableInsertMenu.visible = false
   } else {
     refreshTableInserts()
+    refreshTableGrid()
   }
 }
 
@@ -5006,7 +5197,17 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
   document.addEventListener('mousedown', onGlobalMouseDown)
   window.addEventListener('scroll', onEditorScroll, true)
+  window.addEventListener('pointermove', onDocColResizeMove)
+  window.addEventListener('pointerup', onDocColResizeUp)
 })
+function onDocColResizeUp() {
+  if (tableColResize.active) {
+    tableColResize.active = false
+    tableColResize.index = -1
+    refreshTableGrid()
+    handleEditorInput()
+  }
+}
 
 onUnmounted(() => {
   stopResize()
@@ -5018,6 +5219,8 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   document.removeEventListener('mousedown', onGlobalMouseDown)
   window.removeEventListener('scroll', onEditorScroll, true)
+  window.removeEventListener('pointermove', onDocColResizeMove)
+  window.removeEventListener('pointerup', onDocColResizeUp)
 })
 </script>
 

@@ -58,8 +58,8 @@ export const DEFAULT_BOARD_SETTINGS = {
   watermark: { enabled: false, text: 'AI Cast Hub', density: 3, depth: 0.07 },
 }
 
-/** 仅用四周附属文字描述的图形（汇合点 / 集合点等不规则图形）：不在图形中间显示默认文字 */
-export const DESC_ONLY_KINDS = ['junction', 'or', 'summing', 'connector', 'offpage', 'loop_limit']
+/** 仅用四周附属文字描述的图形（汇合点 / 集合点 / 对照 / 排序 / 并行模式等不规则图形）：不在图形中间显示默认文字 */
+export const DESC_ONLY_KINDS = ['junction', 'or', 'summing', 'connector', 'offpage', 'loop_limit', 'sort', 'collate', 'parallel']
 
 /** 图形库宫格表格 → 真正可编辑表格的行列数（第三项为是否带表头） */
 const TABLE_GRID_KINDS = {
@@ -180,10 +180,9 @@ export const BOARD_SHAPE_GROUPS = [
   {
     group: '泳池/泳道',
     items: [
-      { id: 'swimlane_pool', label: '泳池', desc: '泳池容器（含标题栏与泳道分隔）', w: 460, h: 280 },
-      { id: 'swimlane_v', label: '纵向泳道', desc: '纵向泳道容器', w: 240, h: 320 },
-      { id: 'swimlane_h', label: '横向泳道', desc: '横向泳道容器', w: 340, h: 160 },
-      { id: 'swimlane_table', label: '泳道表格', desc: '多行多列泳道表格', w: 380, h: 220 },
+      { id: 'swimlane_v', label: '纵向泳道', desc: '纵向泳道容器（含标题带与多条泳道）', w: 460, h: 280 },
+      { id: 'swimlane_h', label: '横向泳道', desc: '横向泳道容器（左侧泳道名 + 多行泳道）', w: 340, h: 160 },
+      { id: 'swimlane_table', label: '泳道表格', desc: '纵横向双表头的泳道表格', w: 380, h: 220 },
       { id: 'lane_divider_h', label: '水平分隔线', desc: '泳道水平分隔线', w: 160, h: 18 },
       { id: 'lane_divider_v', label: '垂直分隔线', desc: '泳道垂直分隔线', w: 18, h: 160 },
     ],
@@ -741,7 +740,8 @@ export function normalizeBoard(input) {
     if (typeof raw.swimlaneTitle === 'string') node.swimlaneTitle = raw.swimlaneTitle.slice(0, 40)
     if (typeof raw.subTitle === 'string') node.subTitle = raw.subTitle.slice(0, 40)
     if (raw.titleHidden === true) node.titleHidden = true
-    if (raw.subHidden === true) node.subHidden = true
+    // 泳道表头高度（可拖拽调整，持久保存）
+    if (Number.isFinite(Number(raw.headerH))) node.headerH = Math.max(18, Math.min(400, Math.round(Number(raw.headerH))))
     if (raw.titleLine && typeof raw.titleLine === 'object') {
       const lx1 = Number(raw.titleLine.x1)
       const lx2 = Number(raw.titleLine.x2)
@@ -751,10 +751,6 @@ export function normalizeBoard(input) {
       if (Number.isFinite(lx2)) tl.x2 = Math.min(1, Math.max(0, Math.round(lx2 * 1000) / 1000))
       if (Number.isFinite(ly)) tl.y = Math.max(12, Math.min(100000, Math.round(ly * 100) / 100))
       if (Object.keys(tl).length) node.titleLine = tl
-    }
-    // 副标题区高度（独立边界线，与主标题分开）
-    if (raw.subLine && typeof raw.subLine === 'object' && Number.isFinite(Number(raw.subLine.y))) {
-      node.subLine = { y: Math.max(16, Math.min(100000, Math.round(Number(raw.subLine.y)))) }
     }
     const shape = shapeKindOf(node)
     // 图形库宫格表格统一转为真正可编辑的 table 节点（无居中默认文字、全部单元格可编辑）
@@ -1414,6 +1410,7 @@ export function swimlaneLayout(node) {
   const w = Number(node.w) || 400
   const kind = shapeKindOf(node)
   const horizontal = kind === 'swimlane_h'
+  const tableStyle = kind === 'swimlane_table'
   const total = pools.reduce((s, p) => s + (Number(p.size) || 1), 0) || 1
   const lanes = []
   let acc = 0
@@ -1423,9 +1420,7 @@ export function swimlaneLayout(node) {
     acc += frac
   })
   const title = String(node.swimlaneTitle || '').slice(0, 40)
-  const subTitle = String(node.subTitle || '').slice(0, 40)
   const titleHidden = node.titleHidden === true
-  const subHidden = node.subHidden === true
   const rawLine = node.titleLine && typeof node.titleLine === 'object' ? node.titleLine : {}
   // 主标题带：全宽、紧凑（默认 32px），高度可由底边边界线调整；隐藏时高度为 0
   const defaultY = 32
@@ -1433,11 +1428,6 @@ export function swimlaneLayout(node) {
   if (!Number.isFinite(titleBandH) || titleBandH <= 0) titleBandH = defaultY
   titleBandH = Math.min(Math.max(26, Math.round(titleBandH)), Math.max(26, Math.round(h * 0.3)))
   if (titleHidden) titleBandH = 0
-  // 副标题带：仅在有副标题文字或显式调整过时显示，默认 24px
-  let subBandH = Number(node.subLine?.y)
-  if (!Number.isFinite(subBandH) || subBandH <= 0) subBandH = 24
-  subBandH = Math.min(Math.max(18, Math.round(subBandH)), Math.max(18, Math.round(h * 0.3)))
-  if (subHidden || (!subTitle && !node.subLine)) subBandH = 0
   let x1 = Number(rawLine.x1)
   let x2 = Number(rawLine.x2)
   if (!Number.isFinite(x1)) x1 = 0
@@ -1445,69 +1435,105 @@ export function swimlaneLayout(node) {
   x1 = Math.min(0.99, Math.max(0, x1))
   x2 = Math.min(1, Math.max(0, x2))
   if (x2 - x1 < 0.08) x2 = Math.min(1, x1 + 0.08)
-  const laneHeaderH = horizontal ? 0 : Math.min(28, Math.max(20, Math.round(h * 0.075)))
+  // 泳道表头高度：持久保存在 node.headerH（可拖拽调整），与均分宽度互不干扰
+  let laneHeaderH = horizontal ? 0 : Number(node.headerH)
+  if (!Number.isFinite(laneHeaderH) || laneHeaderH <= 0) laneHeaderH = Math.min(28, Math.max(20, Math.round(h * 0.075)))
+  laneHeaderH = Math.min(Math.max(18, Math.round(laneHeaderH)), Math.max(18, Math.round(h * 0.4)))
   const labelW = Math.min(110, Math.max(56, Math.round(w * 0.16)))
   const titleBottom = titleBandH
-  const subBottom = titleBandH + subBandH
   return {
     pools,
     horizontal,
+    tableStyle,
     total,
     lanes,
     title,
-    subTitle,
     titleHidden,
-    subHidden,
     titleBandH,
-    subBandH,
     laneHeaderH,
     line: { x1, x2, y: titleBandH },
     titleBottom,
-    subBottom,
-    bodyTop: subBottom + laneHeaderH,
+    bodyTop: titleBandH + laneHeaderH,
     labelW,
   }
 }
 function swimlaneCompositeSvg(node, style, w, h) {
-  const { horizontal, lanes, titleBandH, subBandH, titleBottom, subBottom, laneHeaderH, title, subTitle, labelW, bodyTop } = swimlaneLayout(node)
+  const { horizontal, tableStyle, lanes, titleBandH, laneHeaderH, title, labelW, bodyTop } = swimlaneLayout(node)
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
   const parts = [
     `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="2" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
   ]
+  // 泳池背景色：每条泳道的 color 涂在"表头 + 下方画布"区域，低透明度不盖分割线与文字
+  lanes.forEach((lane) => {
+    const color = typeof lane.pool.color === 'string' && lane.pool.color ? lane.pool.color : ''
+    if (!color || color === 'transparent') return
+    if (tableStyle) {
+      const x = lane.start * w
+      const lw = lane.frac * w
+      parts.push(`<rect x="${x.toFixed(2)}" y="${titleBandH.toFixed(2)}" width="${lw.toFixed(2)}" height="${Math.max(0, h - titleBandH).toFixed(2)}" fill="${esc(color)}" opacity="0.1"></rect>`)
+    } else if (!horizontal) {
+      const x = lane.start * w
+      const lw = lane.frac * w
+      parts.push(`<rect x="${x.toFixed(2)}" y="${titleBandH.toFixed(2)}" width="${lw.toFixed(2)}" height="${Math.max(0, h - titleBandH).toFixed(2)}" fill="${esc(color)}" opacity="0.1"></rect>`)
+    } else {
+      const bodyH = Math.max(1, h - bodyTop)
+      const rowTop = bodyTop + lane.start * bodyH
+      const rowH = lane.frac * bodyH
+      parts.push(`<rect x="1" y="${(rowTop + 0.5).toFixed(2)}" width="${Math.max(0, w - 2).toFixed(2)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="${esc(color)}" opacity="0.1"></rect>`)
+    }
+  })
   // 主标题带（ProcessOn/飞书风格）：全宽、白底、无色块，仅一条底部分隔线，标题文字居中
   if (titleBandH > 0 && title) {
     parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + 4}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(title, w - 24, 12))}</text>`)
     parts.push(`<line x1="0" y1="${titleBandH.toFixed(2)}" x2="${w}" y2="${titleBandH.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
   }
-  // 副标题带：有文字时显示，左对齐，底部分隔线
-  if (subBandH > 0 && subTitle) {
-    parts.push(`<text x="10" y="${(titleBottom + subBandH / 2 + 4).toFixed(2)}" text-anchor="start" font-size="11" font-family="${COMPOSITE_FONT}" fill="#64748b">${esc(fitText(subTitle, w - 20, 11))}</text>`)
-    parts.push(`<line x1="0" y1="${subBottom.toFixed(2)}" x2="${w}" y2="${subBottom.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+  if (tableStyle) {
+    // 泳道表格：纵向列头（pools 名 + size 分列）+ 横向行头（pools 名均分行）+ 网格内容
+    const contentRows = lanes.length
+    const bodyH = Math.max(1, h - bodyTop)
+    const rowH = bodyH / Math.max(1, contentRows)
+    // 列头
+    lanes.forEach((lane) => {
+      const x = lane.start * w
+      const lw = lane.frac * w
+      parts.push(`<rect x="${x.toFixed(2)}" y="${titleBandH.toFixed(2)}" width="${lw.toFixed(2)}" height="${laneHeaderH}" fill="#f1f5f9"></rect>`)
+      parts.push(`<text x="${(x + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 11))}</text>`)
+      if (lane.index > 0) parts.push(`<line x1="${x.toFixed(2)}" y1="${titleBandH.toFixed(2)}" x2="${x.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    })
+    parts.push(`<line x1="0" y1="${bodyTop.toFixed(2)}" x2="${w}" y2="${bodyTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1.5"></line>`)
+    // 行头列 + 行分隔
+    for (let i = 0; i <= contentRows; i++) {
+      const y = bodyTop + i * rowH
+      if (i > 0) parts.push(`<line x1="0" y1="${y.toFixed(2)}" x2="${w}" y2="${y.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+      if (i < contentRows) {
+        const pool = lanes[i].pool
+        parts.push(`<rect x="1" y="${(y + 0.5).toFixed(2)}" width="${Math.max(0, labelW - 1).toFixed(2)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="#f1f5f9"></rect>`)
+        parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(y + rowH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(pool.name, labelW - 8, 11))}</text>`)
+      }
+    }
+    parts.push(`<line x1="${labelW}" y1="${titleBandH.toFixed(2)}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    return parts.join('')
   }
   if (!horizontal) {
-    // 纵向泳道：副标题下方为泳道名称行，再下方为多条泳道（列）
-    if (subBottom > 0) {
-      parts.push(`<line x1="0" y1="${subBottom.toFixed(2)}" x2="${w}" y2="${subBottom.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1.5"></line>`)
-    }
+    // 纵向泳道：标题下方为泳道名称行，再下方为多条泳道（列）
     if (laneHeaderH > 0) {
       parts.push(`<line x1="0" y1="${bodyTop.toFixed(2)}" x2="${w}" y2="${bodyTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
     }
     lanes.forEach((lane) => {
       const x1 = lane.start * w
       const lw = lane.frac * w
-      if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${subBottom.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(subBottom + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 12))}</text>`)
+      if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${titleBandH.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 12))}</text>`)
     })
   } else {
-    // 横向泳道：副标题下方为自上而下的多条泳道（行），左侧为泳道名称列
-    parts.push(`<line x1="${labelW}" y1="${subBottom.toFixed(2)}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    // 横向泳道：标题下方为自上而下的多条泳道（行），左侧为泳道名称列
+    parts.push(`<line x1="${labelW}" y1="${titleBandH.toFixed(2)}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
     const bodyH = Math.max(1, h - bodyTop)
     lanes.forEach((lane) => {
       const rowTop = bodyTop + lane.start * bodyH
       const rowH = lane.frac * bodyH
       if (lane.index > 0) parts.push(`<line x1="0" y1="${rowTop.toFixed(2)}" x2="${w}" y2="${rowTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<rect x="1" y="${(rowTop + 0.5).toFixed(2)}" width="${Math.max(0, labelW - 1)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="${esc(lane.pool.color || '#4f46e5')}" opacity="0.08"></rect>`)
       parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(rowTop + rowH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, labelW - 8, 12))}</text>`)
     })
   }
@@ -1702,7 +1728,7 @@ function nodeDescSvg(n, style, rot, cx, cy) {
   const fs = Math.max(10, Math.min(15, Math.round((style.fontSize || 14) * 0.8)))
   const gap = 6
   const parts = []
-  const attrs = (anchor) => `text-anchor="${anchor}" font-size="${fs}" font-family="${esc(style.fontFamily || 'Microsoft YaHei, sans-serif')}" fill="${esc(style.textColor || '#475569')}" font-weight="500"`
+  const attrs = (anchor) => `text-anchor="${anchor}" font-size="${fs}" font-family="${esc(style.fontFamily || 'Microsoft YaHei, sans-serif')}" fill="#475569" font-weight="500"`
   const emit = (text, x, y, anchor) => {
     if (!text) return
     const t = esc(String(text))

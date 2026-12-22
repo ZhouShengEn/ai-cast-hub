@@ -7,6 +7,7 @@
         :class="fullscreen ? 'p-0' : 'p-0 sm:p-4'"
         data-board-editor
         :data-board-fullscreen-state="fullscreen ? 'on' : 'off'"
+        @click.self="onOverlayClick"
       >
         <div
           ref="shellEl"
@@ -611,26 +612,8 @@
                             </div>
                           </template>
                         </div>
-                        <!-- 插入行/列：分隔线与边界的蓝色加号按钮 -->
+                        <!-- 列宽/行高拖拽手柄 -->
                         <template v-if="!n.locked && (isNodeSelected(n.id) || hoverNodeId === n.id)">
-                          <button
-                            v-for="idx in normalizeTable(n.table).cols + 1" :key="'ic' + idx"
-                            type="button" class="bt-insert bt-insert-col"
-                            :class="{ 'is-edge': idx === 1 || idx === normalizeTable(n.table).cols + 1 }"
-                            :style="{ left: tableColInsertPos(n, idx - 1) }"
-                            :data-table-insert-col="idx - 1"
-                            :title="`插入列（第 ${idx} 列${idx === 1 ? '前' : idx === normalizeTable(n.table).cols + 1 ? '后' : '之间'}）`"
-                            @pointerdown.stop @click.stop="openTableInsert(n, 'col', idx - 1, $event)"
-                          >＋</button>
-                          <button
-                            v-for="idx in normalizeTable(n.table).rows + 1" :key="'ir' + idx"
-                            type="button" class="bt-insert bt-insert-row"
-                            :class="{ 'is-edge': idx === 1 || idx === normalizeTable(n.table).rows + 1 }"
-                            :style="{ top: tableRowInsertPos(n, idx - 1) }"
-                            :data-table-insert-row="idx - 1"
-                            :title="`插入行（第 ${idx} 行${idx === 1 ? '前' : idx === normalizeTable(n.table).rows + 1 ? '后' : '之间'}）`"
-                            @pointerdown.stop @click.stop="openTableInsert(n, 'row', idx - 1, $event)"
-                          >＋</button>
                           <span
                             v-for="handle in tableColHandles(n)"
                             :key="'tc' + handle.index"
@@ -651,6 +634,25 @@
                           ></span>
                         </template>
                       </div>
+                      <!-- 插入行/列：触发点在表格上方/左侧外侧并对齐分割线（含边界），悬浮显示加号+深色提示+蓝色指示线，非悬浮全部隐藏 -->
+                      <template v-if="!n.locked && (isNodeSelected(n.id) || hoverNodeId === n.id)">
+                        <button
+                          v-for="idx in normalizeTable(n.table).cols + 1" :key="'ic' + idx"
+                          type="button" class="bt-insert bt-insert-col"
+                          :style="{ left: tableColBoundary(n, idx - 1), '--tbl-h': n.h + 'px' }"
+                          :data-table-insert-col="idx - 1"
+                          data-tip="插入列"
+                          @pointerdown.stop @click.stop="tableQuickInsertCol(n, idx - 1)"
+                        ><span class="bt-guide bt-guide-v" aria-hidden="true"></span>＋</button>
+                        <button
+                          v-for="idx in normalizeTable(n.table).rows + 1" :key="'ir' + idx"
+                          type="button" class="bt-insert bt-insert-row"
+                          :style="{ top: tableRowBoundary(n, idx - 1), '--tbl-w': n.w + 'px' }"
+                          :data-table-insert-row="idx - 1"
+                          data-tip="插入行"
+                          @pointerdown.stop @click.stop="tableQuickInsertRow(n, idx - 1)"
+                        ><span class="bt-guide bt-guide-h" aria-hidden="true"></span>＋</button>
+                      </template>
                     </template>
                     <svg v-else class="node-composite-svg" :viewBox="`0 0 ${n.w} ${n.h}`" :width="n.w" :height="n.h" aria-hidden="true">
                       <g v-html="compositeInner(n)"></g>
@@ -744,12 +746,12 @@
                       data-swimlane-title-handle="bottom"
                       @pointerdown.stop="startTitleAreaDrag(n, 'move', $event)"
                     ></button>
-                    <!-- 副标题边界线：拖动调整副标题区高度 -->
+                    <!-- 泳道表头边界线：上下拖动调整表头高度（持久保存） -->
                     <button
                       type="button"
                       class="swimlane-sub-line"
                       :style="swimlaneSubLineStyle(n)"
-                      title="拖动调整副标题区高度"
+                      title="拖动调整泳道表头高度"
                       data-swimlane-sub-line
                       @pointerdown.stop="startSubLineDrag(n, $event)"
                     ></button>
@@ -846,8 +848,8 @@
                 @dblclick.stop
                 @contextmenu.stop
               >
-                <div class="flex items-center justify-between px-2.5 py-1.5 border-b border-surface-200 bg-surface-50 rounded-t-xl">
-                  <span class="text-xs font-semibold text-surface-900">{{ compositeEditorTitle }}</span>
+                <div class="flex items-center justify-between px-2.5 py-1.5 border-b border-surface-200 bg-surface-50 rounded-t-xl cursor-move" data-board-composite-drag @pointerdown.stop="startCompositeEditorDrag($event)" @dblclick.stop>
+                  <span class="text-xs font-semibold text-surface-900 select-none">{{ compositeEditorTitle }}</span>
                   <div class="flex items-center gap-1">
                     <template v-if="compositeEdit.kind === 'table'">
                       <button type="button" class="board-mini-btn" data-board-table-add-row @click="tableAddRow(compositeNode)">＋行</button>
@@ -928,10 +930,6 @@
                         <input type="text" class="board-field-input flex-1" maxlength="40" placeholder="主标题" :value="compositeNode.swimlaneTitle || ''" data-pool-title @input="updateSwimlaneTitle(compositeNode, $event.target.value)" @change="pushHistory" />
                         <button type="button" class="board-mini-btn !px-1.5" :class="compositeNode.titleHidden ? 'line-through opacity-60' : ''" title="显示 / 隐藏主标题" data-pool-toggle-title @click="toggleSwimlaneTitle(compositeNode)">{{ compositeNode.titleHidden ? '隐' : '显' }}</button>
                       </div>
-                      <div class="flex items-center gap-1.5">
-                        <span class="text-[10px] text-gray-500 w-8 shrink-0">副标题</span>
-                        <input type="text" class="board-field-input flex-1" maxlength="40" placeholder="副标题（可选）" :value="compositeNode.subTitle || ''" data-pool-subtitle @input="updateSubTitle(compositeNode, $event.target.value)" @change="pushHistory" />
-                      </div>
                       <div v-for="(p, i) in (compositeNode.pools || [])" :key="p.id || i" class="flex items-center gap-1.5">
                         <input type="color" class="board-mini-color" :value="p.color" :data-pool-color="i" @input="updatePool(compositeNode, i, 'color', $event.target.value)" @change="pushHistory" />
                         <input type="text" class="board-field-input flex-1" maxlength="40" :value="p.name" :data-pool-name="i" @input="updatePool(compositeNode, i, 'name', $event.target.value)" @change="pushHistory" />
@@ -999,8 +997,11 @@
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="切换纵向 / 横向泳道" data-swimlane-orientation @click="toggleSwimlaneOrientation">{{ selectedSwimlane.kind === 'swimlane_h' ? '纵向' : '横向' }}</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑主标题" data-swimlane-edit-title @click="startSwimlaneTitleEdit(selectedSwimlane)">主</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :class="selectedSwimlane.titleHidden ? 'line-through opacity-60' : ''" title="显示 / 隐藏主标题" data-swimlane-toggle-title @click="toggleSwimlaneTitle(selectedSwimlane)">{{ selectedSwimlane.titleHidden ? '隐' : '显' }}</button>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑副标题" data-swimlane-edit-sub @click="startSwimlaneSubEdit(selectedSwimlane)">副</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑泳道文字" data-swimlane-edit-name @click="startLaneEdit(selectedSwimlane, 0)">A</button>
+                <label class="board-tb-color" title="选中泳池背景色（含表头与画布）">
+                  <input type="color" :value="colorInputValue(selectedSwimlane.pools?.[0]?.color || '#4f46e5', '#4f46e5')" data-swimlane-pool-color @input="updatePool(selectedSwimlane, 0, 'color', $event.target.value)" @change="pushHistory" />
+                </label>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="重置泳池背景色" data-swimlane-pool-color-reset @click="resetPoolColor(selectedSwimlane)">␡</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="泳道更多设置" data-swimlane-open-editor @click="openCompositeEditor(selectedSwimlane)">⚙</button>
               </div>
 
@@ -1015,7 +1016,6 @@
                 :style="laneEditStyle"
                 data-board-lane-editor
                 :data-swimlane-title-editor="laneEdit.field === 'title' ? 'true' : undefined"
-                :data-swimlane-sub-editor="laneEdit.field === 'sub' ? 'true' : undefined"
                 @pointerdown.stop
                 @dblclick.stop
                 @keydown.stop
@@ -1032,43 +1032,34 @@
                 data-board-table-toolbar
                 @pointerdown.stop
               >
+                <!-- 文字控制区 -->
                 <select class="bt-fsel" title="字体" data-bt-font @change="tableApplyStyle('fontFamily', $event.target.value || null)">
                   <option value="">字体</option>
                   <option v-for="f in BOARD_FONT_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
                 </select>
                 <select class="bt-fsize" title="字号" data-bt-size @change="tableApplyStyle('fontSize', Number($event.target.value) || null)">
                   <option value="">字号</option>
-                  <option v-for="s in [10,11,12,14,16,18,20,24,28,32]" :key="s" :value="s">{{ s }}</option>
+                  <option v-for="s2 in [10,11,12,14,16,18,20,24,28,32]" :key="s2" :value="s2">{{ s2 }}</option>
                 </select>
-                <span class="board-stb-sep"></span>
                 <button type="button" class="board-stb-btn font-bold" :class="tableStyleActive('bold') ? 'is-active' : ''" title="加粗" data-bt-bold @click="tableToggleStyle('bold')">B</button>
                 <button type="button" class="board-stb-btn italic" :class="tableStyleActive('italic') ? 'is-active' : ''" title="斜体" data-bt-italic @click="tableToggleStyle('italic')">I</button>
                 <button type="button" class="board-stb-btn underline" :class="tableStyleActive('underline') ? 'is-active' : ''" title="下划线" data-bt-underline @click="tableToggleStyle('underline')">U</button>
                 <button type="button" class="board-stb-btn line-through" :class="tableStyleActive('strike') ? 'is-active' : ''" title="删除线" data-bt-strike @click="tableToggleStyle('strike')">S</button>
                 <label class="board-tb-color" title="文字颜色"><input type="color" value="#1e293b" data-bt-color @input="tableApplyStyle('color', $event.target.value)" /></label>
-                <label class="board-tb-color" title="文字背景色"><input type="color" value="#fff3a0" data-bt-bg @input="tableApplyStyle('bg', $event.target.value)" /></label>
-                <span class="board-stb-sep"></span>
+                <label class="board-tb-color" title="文字背景色（高亮选中文字所在格）"><input type="color" value="#fff3a0" data-bt-bg @input="tableApplyStyle('bg', $event.target.value)" /></label>
                 <button type="button" class="board-stb-btn" title="左对齐" data-bt-align-left @click="tableApplyStyle('align', 'left')">◧</button>
                 <button type="button" class="board-stb-btn" title="居中对齐" data-bt-align-center @click="tableApplyStyle('align', 'center')">▣</button>
                 <button type="button" class="board-stb-btn" title="右对齐" data-bt-align-right @click="tableApplyStyle('align', 'right')">◨</button>
                 <span class="board-stb-sep"></span>
+                <!-- 表格控制区 -->
+                <label class="board-tb-color" title="表格背景色（整个表格底色）"><input type="color" :value="colorInputValue(nodeResolvedStyle(selectedTable).fill, '#ffffff')" data-bt-tablebg @input="onTableColorInput(selectedTable, $event)" @change="pushHistory" /></label>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :disabled="!canTableMerge" title="合并单元格" data-table-merge @click="tableMergeCells">合并</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :disabled="!canTableSplit" title="拆分单元格" data-table-split @click="tableSplitCell">拆分</button>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="清除格式" data-bt-clear @click="tableClearFormat">清格式</button>
-                <span class="board-stb-sep"></span>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" :class="selectedTable.table?.header ? '!bg-primary-50 !text-primary-700' : ''" title="首行设置为表头" data-table-header @click="tableToggleHeader">表头</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" :class="selectedTable.table?.header ? 'is-active' : ''" title="首行设置为表头" data-table-header @click="tableToggleHeader">表头</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="均分列宽" data-bt-equal @click="tableEqualizeSelected">均分</button>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="更多" data-bt-more @click="toggleTableMore">▾</button>
-                <div v-if="tableMoreOpen" class="bt-more-menu" data-bt-more-menu>
-                  <div class="px-2 py-1 text-[10px] text-gray-400">拆分行列数</div>
-                  <div class="flex items-center gap-1 px-2 py-1">
-                    <span class="text-[10px]">行</span><input type="number" min="1" max="8" value="1" class="w-10 border rounded px-1 text-[11px]" data-bt-split-rows />
-                    <span class="text-[10px]">列</span><input type="number" min="1" max="8" value="1" class="w-10 border rounded px-1 text-[11px]" data-bt-split-cols />
-                    <button type="button" class="board-mini-btn" data-bt-split-go @click="tableSplitSpan(Number($event.target.parentElement.querySelector('[data-bt-split-rows]').value)||1, Number($event.target.parentElement.querySelector('[data-bt-split-cols]').value)||1)">拆分</button>
-                  </div>
-                  <button type="button" class="board-dropdown-item" data-bt-delrow @click="tableDelRow(selectedTable)">删除选中行</button>
-                  <button type="button" class="board-dropdown-item" data-bt-delcol @click="tableDelCol(selectedTable)">删除选中列</button>
-                </div>
+                <button type="button" class="board-stb-btn" title="清除选中区域格式" data-bt-clear @click="tableClearFormat">⌫</button>
+                <button type="button" class="board-stb-btn" title="删除选中行" data-bt-delrow @click="tableDelRow(selectedTable)">−行</button>
+                <button type="button" class="board-stb-btn" title="删除选中列" data-bt-delcol @click="tableDelCol(selectedTable)">−列</button>
               </div>
               <!-- 表格基础工具栏（无选中时：行列增删 + 颜色） -->
               <div
@@ -1093,28 +1084,6 @@
                 </label>
                 <span class="board-stb-sep"></span>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="首行设置为表头" data-table-header @click="tableToggleHeader">表头</button>
-              </div>
-
-              <!-- 插入行/列悬浮小菜单 -->
-              <div
-                v-if="tableInsert.active"
-                class="bt-insert-menu"
-                :style="{ left: tableInsert.x + 'px', top: tableInsert.y + 'px' }"
-                data-bt-insert-menu
-                @pointerdown.stop
-              >
-                <button type="button" class="board-mini-btn w-full justify-center" data-bt-insert-confirm @click="confirmTableInsert">
-                  {{ tableInsert.axis === 'col' ? '插入列' : '插入行' }}
-                </button>
-                <label v-if="tableInsert.axis === 'col'" class="flex items-center gap-1 px-2 py-0.5 text-[10px] text-gray-600">
-                  <input type="checkbox" data-bt-fitwidth /> 自适应页宽
-                </label>
-                <label v-if="tableInsert.axis === 'col'" class="flex items-center gap-1 px-2 py-0.5 text-[10px] text-gray-600">
-                  <input type="checkbox" data-bt-headerrow /> 标题行列
-                </label>
-                <label class="flex items-center gap-1 px-2 py-0.5 text-[10px] text-gray-600">
-                  <input type="checkbox" checked data-bt-equal /> 均分{{ tableInsert.axis === 'col' ? '列' : '行' }}宽
-                </label>
               </div>
 
               <!-- 单元格 "/" 快捷菜单 -->
@@ -1700,7 +1669,7 @@ const props = defineProps({
   board: { type: Object, default: null },
   isEdit: { type: Boolean, default: false },
 })
-const emit = defineEmits(['close', 'apply'])
+const emit = defineEmits(['close', 'apply', 'autosave'])
 
 // 六个缩放手柄：四角 + 左右边中点，均用于调整图形长宽
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -1792,7 +1761,7 @@ const edgeLabelDraft = ref('')
 const edgeLabelDrag = reactive({ active: false, edgeIdx: -1, startX: 0, startY: 0, origX: 0, origY: 0, moved: false })
 const sidePicker = reactive({ active: false, nodeId: '', side: 'right', x: 0, y: 0 })
 const contextMenu = reactive({ visible: false, x: 0, y: 0, nodeId: '', worldX: 0, worldY: 0 })
-const compositeEdit = reactive({ active: false, nodeId: '', kind: '' })
+const compositeEdit = reactive({ active: false, nodeId: '', kind: '', pos: null, drag: { active: false, startX: 0, startY: 0, origX: 0, origY: 0 } })
 const plusDrag = reactive({ active: false, nodeId: '', side: '', startX: 0, startY: 0, moved: false })
 const laneEdit = reactive({ active: false, nodeId: '', index: -1, field: 'lane', x: 0, y: 0, width: 0, height: 0 })
 const laneDraft = ref('')
@@ -1801,11 +1770,8 @@ const titleLineDrag = reactive({ active: false, nodeId: '', mode: 'move', startX
 const subLineDrag = reactive({ active: false, nodeId: '', startY: 0, orig: 0, moved: false })
 const cellEdit = reactive({ active: false, nodeId: '', r: -1, c: -1 })
 const tableCellSel = reactive({ active: false, nodeId: '', anchorR: -1, anchorC: -1, focusR: -1, focusC: -1, mode: 'cell', multi: [] })
-// 表格插入行列悬浮按钮
-const tableInsert = reactive({ active: false, nodeId: '', axis: '', index: 0, x: 0, y: 0 })
 // 富文本 "/" 快捷菜单
 const tableSlash = reactive({ active: false, nodeId: '', r: -1, c: -1, x: 0, y: 0 })
-const tableMoreOpen = ref(false)
 // 表格单元格拖选（飞书/Excel 式框选）
 const cellDrag = reactive({ active: false, nodeId: '', startX: 0, startY: 0, moved: false })
 const cellDraft = ref('')
@@ -1900,9 +1866,15 @@ const compositeEditorStyle = computed(() => {
   const n = compositeNode.value
   if (!n) return {}
   const width = Math.max(330, Math.min(560, n.w * view.zoom))
-  const maxLeft = Math.max(8, (viewportEl.value?.clientWidth || 1000) - width - 10)
-  const left = Math.min(Math.max(8, Math.round(view.x + n.x * view.zoom)), maxLeft)
-  const top = Math.min(Math.max(8, Math.round(view.y + n.y * view.zoom)), 120)
+  const vpW = viewportEl.value?.clientWidth || 1000
+  const vpH = viewportEl.value?.clientHeight || 700
+  if (compositeEdit.pos) {
+    return { left: `${Math.round(compositeEdit.pos.x)}px`, top: `${Math.round(compositeEdit.pos.y)}px`, width: `${width}px` }
+  }
+  // 默认停靠图形右侧（不覆盖原图形）；放不下时靠右回退
+  let left = Math.round(view.x + (n.x + n.w) * view.zoom + 18)
+  if (left + width > vpW - 10) left = Math.max(10, vpW - width - 10)
+  const top = Math.min(Math.max(8, Math.round(view.y + n.y * view.zoom)), Math.max(8, vpH - 260))
   return { left: `${left}px`, top: `${top}px`, width: `${width}px` }
 })
 
@@ -2285,6 +2257,28 @@ function pushHistory() {
   if (stack.length > 80) stack.shift()
   history.value = stack
   historyIdx.value = stack.length - 1
+  scheduleAutoSave()
+}
+
+/* ---------- 自动保存：所有操作后防抖静默保存到文档；Ctrl+S 立即保存 ---------- */
+let autoSaveTimer = 0
+function scheduleAutoSave() {
+  if (autoSaveTimer) window.clearTimeout(autoSaveTimer)
+  autoSaveTimer = window.setTimeout(() => {
+    autoSaveTimer = 0
+    autoSave()
+  }, 1200)
+}
+function autoSave() {
+  if (autoSaveTimer) { window.clearTimeout(autoSaveTimer); autoSaveTimer = 0 }
+  if (!local.nodes.length) return
+  if (props.isEdit || props.board?.nodes?.length) emit('autosave', JSON.parse(JSON.stringify(local)))
+  else emit('autosave', JSON.parse(JSON.stringify(local)))
+}
+function onOverlayClick() {
+  // 点击画板外遮罩区域：自动关闭（内容已自动保存，不丢数据）
+  autoSave()
+  emit('close')
 }
 function resetHistory() {
   history.value = [snapshot()]
@@ -2333,7 +2327,7 @@ function mapNode(n) {
     w: Math.round(Number(raw.w) || 100),
     h: Math.round(Number(raw.h) || 60),
   }
-  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'subTitle', 'titleHidden', 'subHidden', 'titleLine', 'subLine', 'desc']) {
+  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'desc']) {
     if (raw[k] !== undefined) node[k] = JSON.parse(JSON.stringify(raw[k]))
   }
   return node
@@ -3072,10 +3066,11 @@ function swimlaneTitleBottomHandleStyle(n) {
     left: `${((lay.line.x1 + lay.line.x2) / 2) * 100}%`,
   }
 }
+/** 泳道表头高度拖拽线（bodyTop = 主标题带 + 表头高度），拖动持久保存到 node.headerH */
 function swimlaneSubLineStyle(n) {
   const lay = swimlaneLayout(n)
   return {
-    top: `${lay.subBottom}px`,
+    top: `${lay.bodyTop}px`,
     left: '2px',
     width: `calc(100% - 4px)`,
   }
@@ -3091,7 +3086,7 @@ function startSubLineDrag(n, event) {
   subLineDrag.active = true
   subLineDrag.nodeId = n.id
   subLineDrag.startY = event.clientY
-  subLineDrag.orig = lay.subBandH
+  subLineDrag.orig = lay.laneHeaderH
   subLineDrag.moved = false
 }
 function startTitleAreaDrag(n, mode, event) {
@@ -3221,33 +3216,10 @@ function toggleSwimlaneTitle(n) {
   n.titleHidden = !n.titleHidden
   pushHistory()
 }
-function startSwimlaneSubEdit(n) {
-  if (!n || n.locked) return
-  const lay = swimlaneLayout(n)
-  const r = nodeScreenRect(n)
-  const vp = viewportEl.value?.getBoundingClientRect()
-  if (!r || !vp) return
-  selectedIds.value = new Set([n.id])
-  selectedEdgeIdx.value = -1
-  laneEdit.active = true
-  laneEdit.nodeId = n.id
-  laneEdit.index = -1
-  laneEdit.field = 'sub'
-  laneEdit.x = r.left - vp.left
-  laneEdit.y = r.top - vp.top + lay.titleBandH * view.zoom
-  laneEdit.width = r.width
-  laneEdit.height = Math.max(24, lay.subBandH * view.zoom)
-  laneDraft.value = n.subTitle || ''
-  nextTick(() => {
-    const el = laneEditInputEl.value
-    el?.focus?.()
-    el?.select?.()
-  })
-}
 function commitLaneEdit() {
   if (!laneEdit.active) return
   const n = local.nodes.find((x) => x.id === laneEdit.nodeId)
-  const field = laneEdit.field === 'title' ? 'title' : laneEdit.field === 'sub' ? 'sub' : 'lane'
+  const field = laneEdit.field === 'title' ? 'title' : 'lane'
   const idx = laneEdit.index
   const val = String(laneDraft.value || '').trim().slice(0, 40)
   laneEdit.active = false
@@ -3257,13 +3229,6 @@ function commitLaneEdit() {
   if (field === 'title') {
     if ((n.swimlaneTitle || '') !== val) {
       n.swimlaneTitle = val
-      pushHistory()
-    }
-    return
-  }
-  if (field === 'sub') {
-    if ((n.subTitle || '') !== val) {
-      n.subTitle = val
       pushHistory()
     }
     return
@@ -3283,9 +3248,6 @@ function cancelLaneEdit() {
 }
 function updateSwimlaneTitle(n, val) {
   n.swimlaneTitle = String(val || '').slice(0, 40)
-}
-function updateSubTitle(n, val) {
-  n.subTitle = String(val || '').slice(0, 40)
 }
 function tableCells(n) {
   return normalizeTable(n.table).cells
@@ -3364,31 +3326,35 @@ function tableCellStyle(n, cell) {
     justifyContent: cs.align === 'left' ? 'flex-start' : cs.align === 'right' ? 'flex-end' : undefined,
   }
 }
-function tableColInsertPos(n, index) {
+/** 插入列触发点位置：对齐第 index 条列分割线（0=最左边界，cols=最右边界） */
+function tableColBoundary(n, index) {
   const t = normalizeTable(n.table)
   let acc = 0
-  for (let i = 0; i < index; i++) acc += t.colWidths[i]
-  let next = acc
-  if (index < t.cols) next = acc + t.colWidths[index] / 2
-  else next = 1
-  return `${((acc + next) / 2 * 100).toFixed(2)}%`
+  for (let i = 0; i < index; i++) acc += t.colWidths[i] || 0
+  return `${(Math.min(1, Math.max(0, acc)) * 100).toFixed(3)}%`
 }
-function tableRowInsertPos(n, index) {
+/** 插入行触发点位置：对齐第 index 条行分割线（0=最上边界，rows=最下边界） */
+function tableRowBoundary(n, index) {
   const t = normalizeTable(n.table)
   let acc = 0
-  for (let i = 0; i < index; i++) acc += t.rowHeights[i]
-  let next = 1
-  if (index < t.rows) next = acc + t.rowHeights[index] / 2
-  return `${((acc + next) / 2 * 100).toFixed(2)}%`
+  for (let i = 0; i < index; i++) acc += t.rowHeights[i] || 0
+  return `${(Math.min(1, Math.max(0, acc)) * 100).toFixed(3)}%`
 }
-function openTableInsert(n, axis, index, event) {
-  tableInsert.active = true
-  tableInsert.nodeId = n.id
-  tableInsert.axis = axis
-  tableInsert.index = index
-  tableInsert.x = event.clientX
-  tableInsert.y = event.clientY
-  tableCellSel.active = false
+/** 点击加号直接在该分割线插入列（保留原列宽比例；最大列数保护） */
+function tableQuickInsertCol(n, index) {
+  if (!n || n.locked) return
+  const t = normalizeTable(n.table)
+  if (t.cols >= 12) return
+  n.table = tableInsertCol(t, Math.min(Math.max(0, index), t.cols))
+  pushHistory()
+}
+/** 点击加号直接在该分割线插入行（不动列配置；最大行数保护） */
+function tableQuickInsertRow(n, index) {
+  if (!n || n.locked) return
+  const t = normalizeTable(n.table)
+  if (t.rows >= 20) return
+  n.table = tableInsertRow(t, Math.min(Math.max(0, index), t.rows))
+  pushHistory()
 }
 function onCellSlash(n, cell, event) {
   if (event.target.value.endsWith('/')) {
@@ -3596,28 +3562,6 @@ function tableClearFormat() {
   n.table = normalizeTable({ ...t, cellStyles: styles })
   pushHistory()
 }
-/** 拆分单元格为指定行×列 */
-function tableSplitSpan(rows, cols) {
-  const n = selectedTable.value
-  if (!n || n.locked) return
-  const t = normalizeTable(n.table)
-  const focus = tableCellSel.focusR >= 0 ? { r: tableCellSel.focusR, c: tableCellSel.focusC } : { r: 0, c: 0 }
-  const merge = (t.merges || []).find((m) => focus.r >= m.r && focus.r < m.r + m.rs && focus.c >= m.c && focus.c < m.c + m.cs)
-  if (!merge) return
-  const merges = t.merges.filter((m) => m !== merge)
-  const cells = t.cells.map((row) => [...row])
-  const styles = { ...(t.cellStyles || {}) }
-  for (let dr = 0; dr < merge.rs; dr++) {
-    for (let dc = 0; dc < merge.cs; dc++) {
-      const key = `${merge.r + dr}-${merge.c + dc}`
-      if (dr === 0 && dc === 0) continue
-      delete styles[key]
-    }
-  }
-  void rows; void cols
-  n.table = normalizeTable({ ...t, cells, merges, cellStyles: styles })
-  pushHistory()
-}
 function tableStyleActive(field) {
   const n = selectedTable.value
   if (!n) return false
@@ -3630,29 +3574,6 @@ function tableEqualizeSelected() {
   const n = selectedTable.value
   if (!n || n.locked) return
   n.table = tableEqualizeCols(n.table)
-  pushHistory()
-}
-function toggleTableMore() {
-  tableMoreOpen.value = !tableMoreOpen.value
-}
-function confirmTableInsert() {
-  const n = local.nodes.find((x) => x.id === tableInsert.nodeId)
-  tableInsert.active = false
-  if (!n || n.locked) return
-  const menu = document.querySelector('[data-bt-insert-menu]')
-  const equal = menu?.querySelector('[data-bt-equal]')?.checked !== false
-  let t = normalizeTable(n.table)
-  if (tableInsert.axis === 'col') {
-    t = tableInsertCol(t, tableInsert.index)
-    const fit = menu?.querySelector('[data-bt-fitwidth]')?.checked
-    const header = menu?.querySelector('[data-bt-headerrow]')?.checked
-    if (fit) t.colWidths = normalizeRatiosLocal([], t.cols)
-    if (header) t.header = true
-  } else {
-    t = tableInsertRow(t, tableInsert.index)
-  }
-  if (equal) t = tableInsert.axis === 'col' ? tableEqualizeCols(t) : t
-  n.table = t
   pushHistory()
 }
 function normalizeRatiosLocal(list, count) {
@@ -3955,6 +3876,13 @@ function onWindowPointerMove(event) {
     templateDrag.y = event.clientY
     return
   }
+  if (compositeEdit.drag.active) {
+    compositeEdit.pos = {
+      x: Math.max(4, compositeEdit.drag.origX + (event.clientX - compositeEdit.drag.startX)),
+      y: Math.max(4, compositeEdit.drag.origY + (event.clientY - compositeEdit.drag.startY)),
+    }
+    return
+  }
   if (titleLineDrag.active) {
     const n = local.nodes.find((x) => x.id === titleLineDrag.nodeId)
     if (!n) { titleLineDrag.active = false; return }
@@ -3978,13 +3906,11 @@ function onWindowPointerMove(event) {
   if (subLineDrag.active) {
     const n = local.nodes.find((x) => x.id === subLineDrag.nodeId)
     if (!n) { subLineDrag.active = false; return }
-    const lay = swimlaneLayout(n)
     let h = subLineDrag.orig + (event.clientY - subLineDrag.startY) / view.zoom
-    const maxH = Math.max(16, (Number(n.h) || 200) * 0.4)
-    h = Math.max(16, Math.min(maxH, h))
-    n.subLine = { y: Math.round(h) }
+    const maxH = Math.max(18, (Number(n.h) || 200) * 0.4)
+    h = Math.max(18, Math.min(maxH, h))
+    n.headerH = Math.round(h)
     subLineDrag.moved = true
-    void lay
     return
   }
   if (laneResize.active) {
@@ -4216,11 +4142,22 @@ function onWindowPointerUp(event) {
     }
     return
   }
+  if (compositeEdit.drag.active) {
+    compositeEdit.pos = {
+      x: Math.max(4, compositeEdit.drag.origX + (event.clientX - compositeEdit.drag.startX)),
+      y: Math.max(4, compositeEdit.drag.origY + (event.clientY - compositeEdit.drag.startY)),
+    }
+    return
+  }
   if (titleLineDrag.active) {
     const moved = titleLineDrag.moved
     titleLineDrag.active = false
     titleLineDrag.nodeId = ''
     if (moved) pushHistory()
+    return
+  }
+  if (compositeEdit.drag.active) {
+    compositeEdit.drag.active = false
     return
   }
   if (subLineDrag.active) {
@@ -4487,7 +4424,8 @@ function commitDescEdit() {
 function descBoxStyle(n, side) {
   const st = styleOf(n)
   const fontSize = Math.max(10, Math.min(15, Math.round((st.fontSize || 14) * 0.8)))
-  const color = st.textColor || '#475569'
+  // 附属文字位于图形外部（白底画布），固定深灰，不随图形填充色变白导致"消失"
+  const color = '#475569'
   const base = { position: 'absolute', fontSize: `${fontSize}px`, color, lineHeight: 1.3, fontWeight: 500, whiteSpace: 'pre', maxWidth: '180px', cursor: 'text' }
   if (side === 'top') return { ...base, left: '50%', bottom: '100%', transform: 'translate(-50%, -6px)', textAlign: 'center' }
   if (side === 'bottom') return { ...base, left: '50%', top: '100%', transform: 'translate(-50%, 6px)', textAlign: 'center' }
@@ -5045,7 +4983,7 @@ function copyNodeContentForClone(src, dest) {
   dest.label = src.label
   dest.w = src.w
   dest.h = src.h
-  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'subTitle', 'titleHidden', 'subHidden', 'titleLine', 'subLine', 'desc']) {
+  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'desc']) {
     if (src[k] !== undefined) dest[k] = JSON.parse(JSON.stringify(src[k]))
   }
 }
@@ -5097,6 +5035,19 @@ function openCompositeEditor(n) {
   compositeEdit.active = true
   compositeEdit.nodeId = n.id
   compositeEdit.kind = n.kind
+  compositeEdit.pos = null
+}
+
+/** 拖动复合图形编辑浮层（按住标题栏），不覆盖原图形位置由用户自由摆放 */
+function startCompositeEditorDrag(event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  const style = compositeEditorStyle
+  compositeEdit.pos = compositeEdit.pos || { x: parseFloat(style.left) || 20, y: parseFloat(style.top) || 20 }
+  compositeEdit.drag.active = true
+  compositeEdit.drag.startX = event.clientX
+  compositeEdit.drag.startY = event.clientY
+  compositeEdit.drag.origX = compositeEdit.pos.x
+  compositeEdit.drag.origY = compositeEdit.pos.y
 }
 function tableAddRow(n) {
   const t = normalizeTable(n.table)
@@ -5205,6 +5156,12 @@ function ganttDelTask(n, i) {
 function ensurePools(n) {
   if (!Array.isArray(n.pools) || !n.pools.length) n.pools = defaultPools()
   return n.pools
+}
+/** 重置泳池背景色为默认（恢复素净底色） */
+function resetPoolColor(n) {
+  if (!n || n.locked || !Array.isArray(n.pools) || !n.pools.length) return
+  for (const p of n.pools) p.color = '#4f46e5'
+  pushHistory()
 }
 function updatePool(n, i, field, val) {
   const pools = ensurePools(n)
@@ -5415,6 +5372,8 @@ function onWindowKeydown(event) {
   if (mod && key === 's') {
     event.preventDefault()
     event.stopPropagation()
+    // Ctrl+S 手动立即保存画板
+    autoSave()
     return
   }
   if (key === 'delete' || key === 'backspace') {
@@ -6573,79 +6532,101 @@ onUnmounted(() => {
 }
 .bt-insert {
   position: absolute;
-  z-index: 12;
-  width: 14px;
-  height: 14px;
+  z-index: 13;
+  width: 12px;
+  height: 12px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid #3b82f6;
-  background: #ffffff;
+  border: 1.5px solid #9dbaf6;
+  background: rgba(255, 255, 255, 0.92);
   color: #2563eb;
-  font-size: 11px;
+  font-size: 9px;
   line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
   opacity: 0;
-  transition: opacity 0.12s ease, transform 0.12s ease;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  transition: opacity 0.12s ease, transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
 }
-/* 扩大悬停热区：透明外扩层使"悬停到分界线附近"即可唤起按钮 */
+/* 触发点定位：列=表格上方外侧对齐列分割线；行=表格左侧外侧对齐行分割线 */
+.bt-insert-col {
+  top: -7px;
+  transform: translate(-50%, -50%);
+}
+.bt-insert-row {
+  left: -7px;
+  transform: translate(-50%, -50%);
+}
+/* 外扩热区：悬浮到触发小点附近即唤起 */
 .bt-insert::after {
   content: '';
   position: absolute;
-  top: -8px;
-  bottom: -8px;
-  left: -9px;
-  right: -9px;
+  inset: -8px;
 }
-.bt-insert-col {
-  top: 0;
-  transform: translateX(-50%);
-  cursor: pointer;
-}
-.bt-insert-row {
-  left: 0;
-  transform: translateY(-50%);
-  cursor: pointer;
-}
-/* 仅悬停到该分界线时显示对应加号，鼠标移走隐藏 */
+/* 触发点默认隐藏，悬浮显示；加号放大变色 */
 .bt-insert:hover {
   opacity: 1;
-}
-.bt-insert:hover {
   background: #3b82f6;
-  color: #fff;
-  transform: translateX(-50%) scale(1.15);
+  border-color: #3b82f6;
+  color: #ffffff;
+  transform: translate(-50%, -50%) scale(1.28);
+  z-index: 30;
 }
-.bt-insert-row:hover {
-  transform: translateY(-50%) scale(1.15);
-}
-/* 蓝色引导线 */
-.bt-insert-col::before {
-  content: '';
+/* 深色圆角 tooltip */
+.bt-insert::before {
+  content: attr(data-tip);
   position: absolute;
-  top: 8px;
-  bottom: -400px;
-  left: 50%;
-  width: 1px;
-  background: rgba(59, 130, 246, 0.45);
-  opacity: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease 0.05s;
+  z-index: 31;
+}
+.bt-insert-col::before {
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
 }
 .bt-insert-row::before {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: -400px;
+  left: calc(100% + 8px);
   top: 50%;
-  height: 1px;
-  background: rgba(59, 130, 246, 0.45);
-  opacity: 0;
-  pointer-events: none;
+  transform: translateY(-50%);
 }
 .bt-insert:hover::before {
+  opacity: 1;
+}
+/* 蓝色指示线：对齐分割线贯穿表格 */
+.bt-guide {
+  position: absolute;
+  background: rgba(59, 130, 246, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.bt-guide-v {
+  top: 9px;
+  left: 50%;
+  width: 1.5px;
+  height: var(--tbl-h, 200px);
+  transform: translateX(-50%);
+}
+.bt-guide-h {
+  left: 9px;
+  top: 50%;
+  height: 1.5px;
+  width: var(--tbl-w, 300px);
+  transform: translateY(-50%);
+}
+.bt-insert:hover .bt-guide {
   opacity: 1;
 }
 .board-table-toolbar.bt-context-bar {

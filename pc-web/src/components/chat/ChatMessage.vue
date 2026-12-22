@@ -14,7 +14,7 @@
     <!-- 消息气泡 -->
     <div class="max-w-[75%]">
       <div
-        class="px-4 py-2.5 rounded-2xl text-sm leading-relaxed"
+        class="px-3 py-1.5 rounded-2xl text-sm leading-relaxed"
         :class="bubbleClass"
       >
         <span v-if="error" class="mr-1 font-semibold">⚠</span>
@@ -228,13 +228,10 @@ onUnmounted(() => {
   for (const key of Object.keys(previewMap)) delete previewMap[key]
 })
 
-/** 气泡样式 */
+/** 气泡样式：跟随主题配色（容器上注入的 CSS 变量），留白更紧凑 */
 const bubbleClass = computed(() => {
   if (props.error) return 'bg-red-50 text-red-700 border border-red-200 rounded-bl-md'
-  if (props.role === 'user') {
-    return 'bg-primary-600 text-white rounded-br-md'
-  }
-  return 'bg-surface-100 text-gray-800 rounded-bl-md'
+  return props.role === 'user' ? 'chat-bubble-user rounded-br-md' : 'chat-bubble-ai rounded-bl-md'
 })
 
 /**
@@ -299,5 +296,15 @@ function formatCost(n) {
 @keyframes blink {
   0%, 50% { opacity: 1; }
   51%, 100% { opacity: 0; }
+}
+
+/* 气泡配色跟随主题（容器注入 --chat-*-bg 变量），默认值兜底 */
+.chat-bubble-user {
+  background: var(--chat-user-bg, linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%));
+  color: #ffffff;
+}
+.chat-bubble-ai {
+  background: var(--chat-ai-bg, #f1f5f9);
+  color: var(--chat-ai-text, #1f2937);
 }
 </style>

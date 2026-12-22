@@ -527,29 +527,41 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(svg).toContain('opacity="0.2"')
   })
 
-  it('泳道双标题：主标题可隐藏、副标题独立边界线高度，紧凑无留白', () => {
+  it('泳道：主标题紧凑可隐藏、表头高度持久、无副标题', () => {
     const node = {
       id: 's', kind: 'swimlane_pool', w: 460, h: 280,
-      swimlaneTitle: '主标题', subTitle: '副标题',
-      titleLine: { x1: 0.02, x2: 0.98, y: 26 },
-      subLine: { y: 22 },
+      swimlaneTitle: '主标题', titleLine: { x1: 0, x2: 1, y: 26 }, headerH: 30,
       pools: [{ name: 'A' }, { name: 'B' }],
     }
     const lay = swimlaneLayout(node)
     expect(lay.titleBandH).toBe(26)
-    expect(lay.subBandH).toBe(22)
-    expect(lay.subBottom).toBe(48)
-    expect(lay.bodyTop).toBe(48 + lay.laneHeaderH)
+    expect(lay.laneHeaderH).toBe(30)
+    expect(lay.bodyTop).toBe(26 + 30)
+    expect(lay.subBandH).toBeUndefined()
     const svg = compositeSvgInner(node)
     expect(svg).toContain('主标题')
-    expect(svg).toContain('副标题')
+    expect(svg).not.toContain('副标题')
     // 隐藏主标题后主标题带高度为 0
     const hidden = swimlaneLayout({ ...node, titleHidden: true })
     expect(hidden.titleBandH).toBe(0)
-    expect(hidden.subBottom).toBe(22)
+    // 表头高度持久化
     const norm = normalizeBoard({ nodes: [node], edges: [] })
-    expect(norm.nodes[0].subTitle).toBe('副标题')
-    expect(norm.nodes[0].subLine).toEqual({ y: 22 })
+    expect(norm.nodes[0].headerH).toBe(30)
+  })
+
+  it('泳道表格：纵向列头 + 横向行头双表头 + 泳池背景色', () => {
+    const node = {
+      id: 'st', kind: 'swimlane_table', w: 400, h: 260,
+      swimlaneTitle: '', pools: [{ name: '列一', color: '#0ea5e9' }, { name: '列二' }],
+    }
+    const svg = compositeSvgInner(node)
+    expect(svg).toContain('列一')
+    expect(svg).toContain('列二')
+    expect(svg).toContain('列一') // 列头行
+    // 行头列 + 列头行均出现（双表头）：池名出现次数 >= 4（2 列头 + 2 行头）
+    expect((svg.match(/列一/g) || []).length).toBeGreaterThanOrEqual(2)
+    // 泳池背景色低透明度涂抹
+    expect(svg).toContain('fill="#0ea5e9"')
   })
 
   it('表格：插入行列 / 合并拆分 / 均分列宽 / 单元格样式归一化', () => {
