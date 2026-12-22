@@ -225,8 +225,7 @@ function inlineRuns(node, base = {}) {
         if (tag === 'br') {
           out.push({ text: '\n', style })
         } else if (tag === 'img') {
-          const alt = child.getAttribute('alt') || ''
-          out.push({ text: `[图片${alt ? `：${alt}` : ''}]`, style: { ...style, muted: true } })
+          // 图片不进入文字流：由段落拆分渲染为图像元素，避免输出占位标记
         } else {
           const next = { ...style }
           if (tag === 'strong' || tag === 'b') next.bold = true
@@ -275,7 +274,7 @@ export function loadPdfFont(url = PDF_FONT_URL) {
  * @returns {Promise<Uint8Array>}
  */
 export async function markdownToPdfBytes(markdown, options = {}) {
-  const { title = '', font, loadImage = null, rasterize = null, onProgress = null } = options
+  const { title = '', font, loadImage = null, rasterize = null, onProgress = null, onImageError = null } = options
   if (!font) throw new Error('缺少中文字体数据')
   const { default: PDFDocument } = await import('pdfkit/js/pdfkit.standalone.js')
   const doc = new PDFDocument({
@@ -522,7 +521,7 @@ export async function markdownToPdfBytes(markdown, options = {}) {
     doc.y += 9
   }
 
-  async function drawImage(src, svgText) {
+  async function drawImage(src, svgText, params = {}) {
     let payload = null
     try {
       if (svgText) {
@@ -540,7 +539,8 @@ export async function markdownToPdfBytes(markdown, options = {}) {
     const maxW = contentWidth
     const maxH = contentHeight * 0.6
     if (!payload) {
-      // 无法嵌入的图片：占位框
+      if (typeof onImageError === 'function') { try { onImageError(src) } catch (_) {} }
+      // 无法嵌入的图片：友好占位框（不输出源码/编码）
       ensure(44)
       doc.save()
       doc.fillColor('#f1f5f9').strokeColor(THEME.border).lineWidth(0.8)
@@ -557,13 +557,32 @@ export async function markdownToPdfBytes(markdown, options = {}) {
         ? payload.bytes
         : payload.bytes.buffer.slice(payload.bytes.byteOffset || 0, (payload.bytes.byteOffset || 0) + payload.bytes.byteLength)
       const img = doc.openImage(raw)
-      const scale = Math.min(maxW / img.width, maxH / img.height, 2)
-      const w = img.width * scale
-      const h = img.height * scale
+      let scale = Math.min(maxW / img.width, maxH / img.height, 2)
+      let w = img.width * scale
+      let h = img.height * scale
+      // 编辑器预览里的显式宽高优先，保持比例
+      const pw = Number(params.w) || 0
+      const ph = Number(params.h) || 0
+      if (pw && ph) { w = Math.min(pw, maxW); h = ph }
+      else if (pw) { w = Math.min(pw, maxW); h = img.height * (w / img.width) }
+      else if (ph) { h = Math.min(ph, maxH); w = img.width * (h / img.height) }
+      if (w > maxW) { w = maxW; h = img.height * (w / img.width) }
+      const align = params.align || 'center'
+      const x = align === 'left' ? MARGIN.left : align === 'right' ? MARGIN.left + contentWidth - w : MARGIN.left + (contentWidth - w) / 2
       ensure(h + 6)
-      doc.image(img, MARGIN.left + (contentWidth - w) / 2, doc.y, { width: w, height: h })
-      doc.y += 9
+      const rot = Number(params.rot) || 0
+      if (rot) {
+        // pdfkit rotate 为逆时针正角，浏览器 transform 为顺时针正角，取负保持一致
+        doc.save()
+        doc.rotate(-rot, { origin: [x + w / 2, doc.y + h / 2] })
+        doc.image(img, x, doc.y, { width: w, height: h })
+        doc.restore()
+      } else {
+        doc.image(img, x, doc.y, { width: w, height: h })
+      }
+      doc.y += h + 9
     } catch (_) {
+      if (typeof onImageError === 'function') { try { onImageError(src) } catch (_) {} }
       doc.y += 6
     }
   }
@@ -665,13 +684,66 @@ export async function markdownToPdfBytes(markdown, options = {}) {
       }
       doc.y += drawRuns(runs, MARGIN.left, doc.y, contentWidth) + (level <= 2 ? 8 : 5)
     } else if (tag === 'p') {
-      const runs = inlineRuns(el, { size: BODY_SIZE })
-      const img = el.querySelector('img')
-      if (img && isBlank(runs)) {
-        await drawImage(img.getAttribute('src') || '')
-      } else if (!isBlank(runs)) {
-        drawRuns(runs, MARGIN.left, doc.y, contentWidth, { paginate: true })
-        doc.y += 7
+      // 段落按图片拆段：图片渲染为图像元素（位置/大小/旋转/对齐跟随预览），文字连续渲染，不输出占位标记
+      const images = Array.from(el.querySelectorAll('img'))
+      if (images.length) {
+        const styleText = (imgEl) => imgEl.getAttribute('style') || ''
+        const readPx = (style, prop) => {
+          const m = style.match(new RegExp(`${prop}:\\s*(-?\\d+(?:\\.\\d+)?)`))
+          return m ? Number(m[1]) : null
+        }
+        const paramsOf = (imgEl) => {
+          const style = styleText(imgEl)
+          const params = {}
+          const w = readPx(style, 'width')
+          const h = readPx(style, 'height')
+          const rotM = style.match(/rotate\((-?\d+(?:\.\d+)?)deg\)/)
+          if (w) params.w = w
+          if (h) params.h = h
+          if (rotM) params.rot = Number(rotM[1])
+          const ml = /margin-left:\s*auto/.test(style)
+          const mr = /margin-right:\s*auto/.test(style)
+          if (ml && mr) params.align = 'center'
+          else if (mr) params.align = 'left'
+          else if (ml) params.align = 'right'
+          return params
+        }
+        // 把段落子节点按 img 切成片段
+        const frags = []
+        let textFrag = []
+        const flushText = () => {
+          if (!textFrag.length) return
+          const holder = document.createElement('div')
+          for (const node of textFrag) holder.appendChild(node)
+          frags.push({ type: 'text', holder })
+          textFrag = []
+        }
+        for (const child of Array.from(el.childNodes)) {
+          if (child.nodeType === 1 && child.tagName.toLowerCase() === 'img') {
+            flushText()
+            frags.push({ type: 'img', el: child })
+          } else {
+            textFrag.push(child.cloneNode(true))
+          }
+        }
+        flushText()
+        for (const frag of frags) {
+          if (frag.type === 'img') {
+            await drawImage(frag.el.getAttribute('src') || '', null, paramsOf(frag.el))
+          } else {
+            const runs = inlineRuns(frag.holder, { size: BODY_SIZE })
+            if (!isBlank(runs)) {
+              drawRuns(runs, MARGIN.left, doc.y, contentWidth, { paginate: true })
+              doc.y += 7
+            }
+          }
+        }
+      } else {
+        const runs = inlineRuns(el, { size: BODY_SIZE })
+        if (!isBlank(runs)) {
+          drawRuns(runs, MARGIN.left, doc.y, contentWidth, { paginate: true })
+          doc.y += 7
+        }
       }
     } else if (tag === 'ul' || tag === 'ol') {
       const ordered = tag === 'ol'

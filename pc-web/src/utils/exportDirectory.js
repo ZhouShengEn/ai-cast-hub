@@ -90,13 +90,23 @@ export function collectExportEntries({ files = [], folders = [], scope = 'all', 
 /** 读取外部图片（markdown 里引用了 http(s) / 相对地址的图片时） */
 export async function fetchImageBytes(src) {
   if (!/^https?:\/\//i.test(src) && !src.startsWith('/')) return null
-  const res = await fetch(src)
-  if (!res.ok) return null
-  const bytes = new Uint8Array(await res.arrayBuffer())
-  const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-  const isJpg = bytes[0] === 0xff && bytes[1] === 0xd8
-  if (!isPng && !isJpg) return null
-  return { bytes, kind: isPng ? 'png' : 'jpg' }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? window.setTimeout(() => controller.abort(), 8000) : null
+  try {
+    const res = await fetch(src, { signal: controller?.signal })
+    if (!res.ok) return null
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    const isJpg = bytes[0] === 0xff && bytes[1] === 0xd8
+    const isGif = bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46
+    const isWebp = bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    if (!isPng && !isJpg && !isGif && !isWebp) return null
+    return { bytes, kind: isPng ? 'png' : isJpg ? 'jpg' : isGif ? 'gif' : 'webp' }
+  } catch (_) {
+    return null
+  } finally {
+    if (timer) window.clearTimeout(timer)
+  }
 }
 
 const DOCX_BOARD_LANGS = new Set(['aicast-board', 'aicast_board', 'board'])

@@ -14,6 +14,58 @@ export function escapeHtml(text) {
     .replace(/'/g, '&#39;')
 }
 
+/** 解析图片 title 里的样式参数 → 内联 style（w/h/rot/align） */
+export function imgStyleAttr(styleText) {
+  const params = parseImgParams(styleText)
+  const css = []
+  if (params.w) css.push(`width:${params.w}px`)
+  if (params.h) css.push(`height:${params.h}px`)
+  if (params.rot) css.push(`transform:rotate(${params.rot}deg)`)
+  if (params.align === 'left') css.push('margin-right:auto')
+  else if (params.align === 'right') css.push('margin-left:auto')
+  else if (params.align === 'center') css.push('margin-left:auto;margin-right:auto')
+  return css.length ? ` style="${css.join(';')}"` : ''
+}
+/** 解析 title 参数 "w=320 h=180 rot=90 align=center" */
+export function parseImgParams(styleText) {
+  const out = {}
+  const s = String(styleText || '')
+  if (!s) return out
+  const grab = (re) => {
+    const m = s.match(re)
+    return m ? m[1] : null
+  }
+  const w = grab(/(?:^|\s)w=(\d+(?:\.\d+)?)/)
+  const h = grab(/(?:^|\s)h=(\d+(?:\.\d+)?)/)
+  const rot = grab(/(?:^|\s)rot=(-?\d+(?:\.\d+)?)/)
+  const align = grab(/(?:^|\s)align=(left|center|right)/)
+  if (w) out.w = Math.max(16, Math.min(4000, Number(w)))
+  if (h) out.h = Math.max(16, Math.min(4000, Number(h)))
+  if (rot) out.rot = Math.max(-360, Math.min(360, Number(rot)))
+  if (align) out.align = align
+  return out
+}
+/** 从 img 元素样式反推 title 参数（用于 Markdown 序列化） */
+export function serializeImgParams(img) {
+  if (!img || img.nodeType !== 1) return ''
+  const style = img.getAttribute('style') || ''
+  const num = (prop) => {
+    const m = style.match(new RegExp(`${prop}:\\s*(-?\\d+(?:\\.\\d+)?)`))
+    return m ? Number(m[1]) : null
+  }
+  const parts = []
+  const w = num('width')
+  const h = num('height')
+  if (w) parts.push(`w=${Math.round(w)}`)
+  if (h) parts.push(`h=${Math.round(h)}`)
+  const rotM = style.match(/rotate\((-?\d+(?:\.\d+)?)deg\)/)
+  if (rotM) parts.push(`rot=${Number(rotM[1])}`)
+  if (/margin-left:\s*auto/.test(style) && /margin-right:\s*auto/.test(style)) parts.push('align=center')
+  else if (/margin-right:\s*auto/.test(style)) parts.push('align=left')
+  else if (/margin-left:\s*auto/.test(style) && !/margin-right:\s*auto/.test(style)) parts.push('align=right')
+  return parts.join(' ')
+}
+
 /** 行内元素渲染（输入为已转义文本） */
 function renderInline(escaped) {
   const codeSpans = []
@@ -24,9 +76,10 @@ function renderInline(escaped) {
   })
 
   // 图片 / 链接：仅允许 http(s) / data:image / 相对路径，防止 javascript: 协议
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, url) => {
+  // title 位置携带图片样式参数（w/h/rot/align），导出与预览共用，保证"所见即所得"
+  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, style) => {
     if (/^\s*javascript:/i.test(url)) return alt
-    return `<img class="md-img" src="${url}" alt="${alt}" />`
+    return `<img class="md-img" src="${url}" alt="${alt}"${imgStyleAttr(style)} />`
   })
   text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, url) => {
     if (/^\s*javascript:/i.test(url)) return label
@@ -395,7 +448,8 @@ function serializeNode(node) {
     case 'IMG': {
       const alt = node.getAttribute('alt') || ''
       const src = node.getAttribute('src') || ''
-      return `![${alt}](${src})`
+      const params = serializeImgParams(node)
+      return params ? `![${alt}](${src} "${params}")` : `![${alt}](${src})`
     }
     case 'TABLE': {
       const rows = Array.from(node.querySelectorAll('tr'))

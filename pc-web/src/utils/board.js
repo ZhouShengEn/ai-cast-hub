@@ -54,8 +54,29 @@ export const BOARD_TEXT_DIRS = [
 export const DEFAULT_BOARD_SETTINGS = {
   bgColor: '#ffffff',
   grid: false,
-  crossLine: false,
-  watermark: { enabled: false, text: 'AI Cast Hub' },
+  crossLine: true,
+  watermark: { enabled: false, text: 'AI Cast Hub', density: 3, depth: 0.07 },
+}
+
+/** 仅用四周附属文字描述的图形（汇合点 / 集合点等不规则图形）：不在图形中间显示默认文字 */
+export const DESC_ONLY_KINDS = ['junction', 'or', 'summing', 'connector', 'offpage', 'loop_limit']
+
+/** 图形库宫格表格 → 真正可编辑表格的行列数（第三项为是否带表头） */
+const TABLE_GRID_KINDS = {
+  table_2x2: [2, 2, false],
+  table_3x3: [3, 3, false],
+  table_4x4: [4, 4, false],
+  table_header: [3, 3, true],
+}
+export function tableGridForKind(kind) {
+  return TABLE_GRID_KINDS[shapeKindOf(kind)] || null
+}
+export function isTableKind(kind) {
+  return shapeKindOf(kind) === 'table' || !!tableGridForKind(kind)
+}
+
+export function isDescOnlyKind(nodeOrKind) {
+  return DESC_ONLY_KINDS.includes(shapeKindOf(nodeOrKind))
 }
 export const COMPOSITE_KINDS = ['image', 'table', 'gantt', 'swimlane_pool', 'swimlane_v', 'swimlane_h', 'swimlane_table', 'chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
 export const CHART_KINDS = ['chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
@@ -79,6 +100,8 @@ export function normalizeBoardSettings(raw) {
     watermark: {
       enabled: wm.enabled === true,
       text: String(wm.text ?? DEFAULT_BOARD_SETTINGS.watermark.text).slice(0, 60),
+      density: Math.min(6, Math.max(1, Math.round(Number(wm.density ?? DEFAULT_BOARD_SETTINGS.watermark.density) || 3))),
+      depth: Math.min(0.3, Math.max(0.02, Math.round(Number(wm.depth ?? DEFAULT_BOARD_SETTINGS.watermark.depth) * 100) / 100 || 0.07)),
     },
   }
 }
@@ -109,6 +132,7 @@ export const BOARD_SHAPE_GROUPS = [
   {
     group: '基础图形',
     items: [
+      { id: 'text', label: '文本', desc: '纯文本标注，双击即可编辑', w: 150, h: 40 },
       { id: 'rect', label: '矩形', desc: '基础矩形，常用作文字容器', w: 130, h: 64 },
       { id: 'round', label: '圆角矩形', desc: '圆角矩形，常用于步骤或卡片', w: 130, h: 64 },
       { id: 'ellipse', label: '椭圆', desc: '椭圆，常用于实体或起始节点', w: 130, h: 72 },
@@ -119,6 +143,7 @@ export const BOARD_SHAPE_GROUPS = [
       { id: 'hexagon', label: '六边形', desc: '六边形，常用于准备或判断', w: 136, h: 64 },
       { id: 'triangle', label: '三角形', desc: '三角形，常用于合并或提取', w: 112, h: 88 },
       { id: 'frame', label: '容器框', desc: '虚线容器框，用于分组与边界', w: 280, h: 176 },
+      { id: 'note', label: '便签', desc: '便签备注（黄色折叠便签）', w: 140, h: 100 },
     ],
   },
   {
@@ -176,13 +201,6 @@ export const BOARD_SHAPE_GROUPS = [
       { id: 'table_3x3', label: '九宫格', desc: '3×3 表格', w: 180, h: 150 },
       { id: 'table_4x4', label: '十六宫格', desc: '4×4 表格', w: 200, h: 160 },
       { id: 'table_header', label: '带表头表格', desc: '带表头的表格 / 实体', w: 200, h: 150 },
-    ],
-  },
-  {
-    group: '文本标注',
-    items: [
-      { id: 'text', label: '文本', desc: '纯文本标注，双击即可编辑', w: 150, h: 40 },
-      { id: 'note', label: '便签', desc: '便签备注（黄色折叠便签）', w: 140, h: 100 },
     ],
   },
   {
@@ -290,11 +308,11 @@ export function shapeEditorPaths(nodeOrKind) {
     case 'parallel': return [P('M26 4 H40 V96 H26 Z'), P('M60 4 H74 V96 H60 Z')]
     case 'punched_tape': return [P('M2 14 C20 2 34 26 50 14 C66 2 80 26 98 14 V86 C80 98 66 74 50 86 C34 98 20 74 2 86 Z')]
     case 'swimlane_pool':
-      return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M24 2 V98 M24 50 H98', 'none')]
+      return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M2 24 H98 M34 24 V98 M66 24 V98', 'none')]
     case 'swimlane_v':
-      return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M2 20 H98', 'none')]
+      return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M2 22 H98 M34 22 V98 M66 22 V98', 'none')]
     case 'swimlane_h':
-      return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M24 2 V98', 'none')]
+      return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M2 22 H98 M2 48 H98 M2 74 H98', 'none')]
     case 'swimlane_table':
       return [P('M4 2 H96 Q98 2 98 4 V96 Q98 98 96 98 H4 Q2 98 2 96 V4 Q2 2 4 2 Z'), P('M2 30 H98 M2 60 H98 M34 2 V98 M68 2 V98', 'none')]
     case 'lane_divider_h': return [P('M2 50 H98', 'none')]
@@ -449,12 +467,34 @@ export function defaultTable(rows = 3, cols = 3) {
   return {
     rows,
     cols,
-    cells: Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => (r === 0 ? `列 ${c + 1}` : ''))),
+    cells: Array.from({ length: rows }, () => Array.from({ length: cols }, () => '')),
     colWidths: normalizeRatios([], cols),
     rowHeights: normalizeRatios([], rows),
     header: false,
     merges: [],
+    cellStyles: {},
   }
+}
+/** 归一化单元格样式表（键为 "r-c"） */
+export function normalizeCellStyles(raw, rows, cols) {
+  const out = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  const colorRe = /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|transparent)$/i
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = raw[`${r}-${c}`]
+      if (!s || typeof s !== 'object') continue
+      const o = {}
+      if (BOARD_FONT_FAMILIES.some((f) => f.id === s.fontFamily)) o.fontFamily = s.fontFamily
+      if (Number.isFinite(Number(s.fontSize))) o.fontSize = Math.min(72, Math.max(8, Math.round(Number(s.fontSize))))
+      for (const f of ['bold', 'italic', 'underline', 'strike']) if (s[f] === true) o[f] = true
+      if (typeof s.color === 'string' && colorRe.test(s.color)) o.color = s.color
+      if (typeof s.bg === 'string' && colorRe.test(s.bg)) o.bg = s.bg
+      if (['left', 'center', 'right'].includes(s.align)) o.align = s.align
+      if (Object.keys(o).length) out[`${r}-${c}`] = o
+    }
+  }
+  return out
 }
 function normalizeMerges(raw, rows, cols) {
   const out = []
@@ -491,7 +531,63 @@ export function normalizeTable(raw) {
     rowHeights: normalizeRatios(src.rowHeights, rows),
     header: src.header === true,
     merges: normalizeMerges(src.merges, rows, cols),
+    cellStyles: normalizeCellStyles(src.cellStyles, rows, cols),
   }
+}
+/** 在指定位置插入行（index 为插入到的行号，0 为最前） */
+export function tableInsertRow(t, index = 0) {
+  const n = normalizeTable(t)
+  const at = Math.min(n.rows, Math.max(0, Math.round(Number(index) || 0)))
+  n.cells.splice(at, 0, Array.from({ length: n.cols }, () => ''))
+  n.rowHeights = normalizeRatios([...n.rowHeights.slice(0, at), 1, ...n.rowHeights.slice(at)], n.rows + 1)
+  n.rows += 1
+  n.merges = n.merges.map((m) => (m.r >= at ? { ...m, r: m.r + 1 } : m))
+  const styles = {}
+  for (const [key, val] of Object.entries(n.cellStyles)) {
+    const [r, c] = key.split('-').map(Number)
+    styles[`${r >= at ? r + 1 : r}-${c}`] = val
+  }
+  n.cellStyles = styles
+  return n
+}
+/** 在指定位置插入列 */
+export function tableInsertCol(t, index = 0) {
+  const n = normalizeTable(t)
+  const at = Math.min(n.cols, Math.max(0, Math.round(Number(index) || 0)))
+  n.cells.forEach((row) => row.splice(at, 0, ''))
+  n.colWidths = normalizeRatios([...n.colWidths.slice(0, at), 1, ...n.colWidths.slice(at)], n.cols + 1)
+  n.cols += 1
+  n.merges = n.merges.map((m) => (m.c >= at ? { ...m, c: m.c + 1 } : m))
+  const styles = {}
+  for (const [key, val] of Object.entries(n.cellStyles)) {
+    const [r, c] = key.split('-').map(Number)
+    styles[`${r}-${c >= at ? c + 1 : c}`] = val
+  }
+  n.cellStyles = styles
+  return n
+}
+/** 均分列宽 */
+export function tableEqualizeCols(t, r1 = 0, r2 = 0) {
+  const n = normalizeTable(t)
+  const cols = n.cols
+  n.colWidths = normalizeRatios([], cols)
+  return n
+}
+/** 合并指定矩形区域（可指定 span，兼容旧 merges） */
+export function tableMerge(t, r1, c1, r2, c2) {
+  const n = normalizeTable(t)
+  const rr1 = Math.min(r1, r2), rr2 = Math.max(r1, r2)
+  const cc1 = Math.min(c1, c2), cc2 = Math.max(c1, c2)
+  const kept = n.merges.filter((m) => !(m.r <= rr2 && m.r + m.rs - 1 >= rr1 && m.c <= cc2 && m.c + m.cs - 1 >= cc1))
+  kept.push({ r: rr1, c: cc1, rs: rr2 - rr1 + 1, cs: cc2 - cc1 + 1 })
+  n.merges = normalizeMerges(kept, n.rows, n.cols)
+  return n
+}
+/** 拆分指定单元格 */
+export function tableSplit(t, r, c) {
+  const n = normalizeTable(t)
+  n.merges = n.merges.filter((m) => !(r >= m.r && r < m.r + m.rs && c >= m.c && c < m.c + m.cs))
+  return n
 }
 export function defaultChart(kind = 'chart_bar') {
   const titleMap = {
@@ -633,7 +729,19 @@ export function normalizeBoard(input) {
     if (Number.isFinite(Number(raw.lineHeight))) node.lineHeight = Math.min(3, Math.max(0.8, Math.round(Number(raw.lineHeight) * 100) / 100))
     if (Number.isFinite(Number(raw.letterSpacing))) node.letterSpacing = Math.min(20, Math.max(-4, Math.round(Number(raw.letterSpacing) * 10) / 10))
     if (BOARD_LINE_STYLES.some((l) => l.id === raw.lineStyle)) node.lineStyle = raw.lineStyle
+    // 四周附属描述文字（与图形同层，随图形移动缩放）
+    if (raw.desc && typeof raw.desc === 'object' && !Array.isArray(raw.desc)) {
+      const d = {}
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        const v = raw.desc[side]
+        if (typeof v === 'string' && v.trim()) d[side] = v.slice(0, 120)
+      }
+      if (Object.keys(d).length) node.desc = d
+    }
     if (typeof raw.swimlaneTitle === 'string') node.swimlaneTitle = raw.swimlaneTitle.slice(0, 40)
+    if (typeof raw.subTitle === 'string') node.subTitle = raw.subTitle.slice(0, 40)
+    if (raw.titleHidden === true) node.titleHidden = true
+    if (raw.subHidden === true) node.subHidden = true
     if (raw.titleLine && typeof raw.titleLine === 'object') {
       const lx1 = Number(raw.titleLine.x1)
       const lx2 = Number(raw.titleLine.x2)
@@ -644,7 +752,24 @@ export function normalizeBoard(input) {
       if (Number.isFinite(ly)) tl.y = Math.max(12, Math.min(100000, Math.round(ly * 100) / 100))
       if (Object.keys(tl).length) node.titleLine = tl
     }
+    // 副标题区高度（独立边界线，与主标题分开）
+    if (raw.subLine && typeof raw.subLine === 'object' && Number.isFinite(Number(raw.subLine.y))) {
+      node.subLine = { y: Math.max(16, Math.min(100000, Math.round(Number(raw.subLine.y)))) }
+    }
     const shape = shapeKindOf(node)
+    // 图形库宫格表格统一转为真正可编辑的 table 节点（无居中默认文字、全部单元格可编辑）
+    const grid = tableGridForKind(shape)
+    if (grid) {
+      node.kind = 'table'
+      node.label = ''
+      const rawTable = raw.table && typeof raw.table === 'object' ? raw.table : defaultTable(grid[0], grid[1])
+      node.table = normalizeTable({ ...rawTable, header: grid[2] || rawTable.header === true })
+    }
+    // 汇合点 / 集合点等不规则图形：把旧数据的居中 label 迁移到下方附属文字，取消中间文字编辑点
+    if (isDescOnlyKind(shape) && node.label && !node.desc?.bottom) {
+      node.desc = { ...(node.desc || {}), bottom: node.label }
+      node.label = ''
+    }
     if (shape === 'image') {
       const src = safeImageSrc(raw.image || raw.src)
       if (src) node.image = src
@@ -1298,66 +1423,85 @@ export function swimlaneLayout(node) {
     acc += frac
   })
   const title = String(node.swimlaneTitle || '').slice(0, 40)
+  const subTitle = String(node.subTitle || '').slice(0, 40)
+  const titleHidden = node.titleHidden === true
+  const subHidden = node.subHidden === true
   const rawLine = node.titleLine && typeof node.titleLine === 'object' ? node.titleLine : {}
-  const defaultY = Math.min(42, Math.max(28, Math.round(h * 0.12)))
+  // 主标题带：全宽、紧凑（默认 32px），高度可由底边边界线调整；隐藏时高度为 0
+  const defaultY = 32
   let titleBandH = Number(rawLine.y)
   if (!Number.isFinite(titleBandH) || titleBandH <= 0) titleBandH = defaultY
-  titleBandH = Math.min(Math.max(18, Math.round(titleBandH)), Math.max(18, Math.round(h * 0.45)))
+  titleBandH = Math.min(Math.max(26, Math.round(titleBandH)), Math.max(26, Math.round(h * 0.3)))
+  if (titleHidden) titleBandH = 0
+  // 副标题带：仅在有副标题文字或显式调整过时显示，默认 24px
+  let subBandH = Number(node.subLine?.y)
+  if (!Number.isFinite(subBandH) || subBandH <= 0) subBandH = 24
+  subBandH = Math.min(Math.max(18, Math.round(subBandH)), Math.max(18, Math.round(h * 0.3)))
+  if (subHidden || (!subTitle && !node.subLine)) subBandH = 0
   let x1 = Number(rawLine.x1)
   let x2 = Number(rawLine.x2)
-  if (!Number.isFinite(x1)) x1 = 0.04
-  if (!Number.isFinite(x2)) x2 = 0.96
+  if (!Number.isFinite(x1)) x1 = 0
+  if (!Number.isFinite(x2)) x2 = 1
   x1 = Math.min(0.99, Math.max(0, x1))
   x2 = Math.min(1, Math.max(0, x2))
   if (x2 - x1 < 0.08) x2 = Math.min(1, x1 + 0.08)
   const laneHeaderH = horizontal ? 0 : Math.min(28, Math.max(20, Math.round(h * 0.075)))
   const labelW = Math.min(110, Math.max(56, Math.round(w * 0.16)))
+  const titleBottom = titleBandH
+  const subBottom = titleBandH + subBandH
   return {
     pools,
     horizontal,
     total,
     lanes,
     title,
+    subTitle,
+    titleHidden,
+    subHidden,
     titleBandH,
+    subBandH,
     laneHeaderH,
     line: { x1, x2, y: titleBandH },
-    bodyTop: titleBandH + laneHeaderH,
+    titleBottom,
+    subBottom,
+    bodyTop: subBottom + laneHeaderH,
     labelW,
   }
 }
 function swimlaneCompositeSvg(node, style, w, h) {
-  const { horizontal, lanes, titleBandH, laneHeaderH, line, title, labelW, bodyTop } = swimlaneLayout(node)
+  const { horizontal, lanes, titleBandH, subBandH, titleBottom, subBottom, laneHeaderH, title, subTitle, labelW, bodyTop } = swimlaneLayout(node)
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
   const parts = [
     `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="2" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
   ]
-  // 顶部泳道池标题区（一个泳道标题下包含多条泳道）
-  if (titleBandH > 0) {
-    parts.push(`<rect x="1" y="1" width="${w - 2}" height="${Math.max(0, titleBandH - 1)}" fill="#f8fafc"></rect>`)
-    if (title) {
-      parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + 4}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(title, w - 16, 12))}</text>`)
-    }
-    parts.push(`<line x1="0" y1="${titleBandH}" x2="${w}" y2="${titleBandH}" stroke="${esc(stroke)}" stroke-width="1" opacity="0.65"></line>`)
-    // 泳道标题下方横线（可拖拽移动与调整长短）
-    if (line.x2 * w - line.x1 * w > 1) {
-      parts.push(`<line x1="${(line.x1 * w).toFixed(2)}" y1="${line.y}" x2="${(line.x2 * w).toFixed(2)}" y2="${line.y}" stroke="#475569" stroke-width="1.4" stroke-linecap="round"></line>`)
-    }
+  // 主标题带（ProcessOn/飞书风格）：全宽、白底、无色块，仅一条底部分隔线，标题文字居中
+  if (titleBandH > 0 && title) {
+    parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + 4}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(title, w - 24, 12))}</text>`)
+    parts.push(`<line x1="0" y1="${titleBandH.toFixed(2)}" x2="${w}" y2="${titleBandH.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+  }
+  // 副标题带：有文字时显示，左对齐，底部分隔线
+  if (subBandH > 0 && subTitle) {
+    parts.push(`<text x="10" y="${(titleBottom + subBandH / 2 + 4).toFixed(2)}" text-anchor="start" font-size="11" font-family="${COMPOSITE_FONT}" fill="#64748b">${esc(fitText(subTitle, w - 20, 11))}</text>`)
+    parts.push(`<line x1="0" y1="${subBottom.toFixed(2)}" x2="${w}" y2="${subBottom.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
   }
   if (!horizontal) {
-    // 纵向泳道：标题区下方为泳道名称行，再下方为多条泳道（列）
+    // 纵向泳道：副标题下方为泳道名称行，再下方为多条泳道（列）
+    if (subBottom > 0) {
+      parts.push(`<line x1="0" y1="${subBottom.toFixed(2)}" x2="${w}" y2="${subBottom.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1.5"></line>`)
+    }
     if (laneHeaderH > 0) {
-      parts.push(`<line x1="0" y1="${bodyTop}" x2="${w}" y2="${bodyTop}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+      parts.push(`<line x1="0" y1="${bodyTop.toFixed(2)}" x2="${w}" y2="${bodyTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
     }
     lanes.forEach((lane) => {
       const x1 = lane.start * w
       const lw = lane.frac * w
-      if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${titleBandH}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 12))}</text>`)
+      if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${subBottom.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(subBottom + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 12))}</text>`)
     })
   } else {
-    // 横向泳道：标题区下方为自上而下的多条泳道（行），左侧为泳道名称列
-    parts.push(`<line x1="${labelW}" y1="${titleBandH}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
+    // 横向泳道：副标题下方为自上而下的多条泳道（行），左侧为泳道名称列
+    parts.push(`<line x1="${labelW}" y1="${subBottom.toFixed(2)}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
     const bodyH = Math.max(1, h - bodyTop)
     lanes.forEach((lane) => {
       const rowTop = bodyTop + lane.start * bodyH
@@ -1514,13 +1658,15 @@ export function computeEdgeBridges(boardData) {
             n = { x: -n.x, y: -n.y }
           }
           const P = { x: hit.x, y: hit.y }
-          const r = 7
-          const span = 7
+          // 跨线拱桥：加宽跨越跨度并抬高拱顶，控制点向外拉伸，使转折平滑无生硬折角
+          const r = 11
+          const span = 11
+          const join = span + 2
           const p0 = { x: P.x - to.x * span, y: P.y - to.y * span }
           const p2 = { x: P.x + to.x * span, y: P.y + to.y * span }
-          const c1 = { x: p0.x + n.x * r * 1.25, y: p0.y + n.y * r * 1.25 }
-          const c2 = { x: p2.x + n.x * r * 1.25, y: p2.y + n.y * r * 1.25 }
-          const maskR = span + 2
+          const c1 = { x: p0.x + n.x * r * 1.38, y: p0.y + n.y * r * 1.38 }
+          const c2 = { x: p2.x + n.x * r * 1.38, y: p2.y + n.y * r * 1.38 }
+          const maskR = span + 4
           bridges.push({
             x: P.x,
             y: P.y,
@@ -1530,8 +1676,8 @@ export function computeEdgeBridges(boardData) {
               color: bg,
             },
             under: {
-              x1: P.x - tu.x * (span + 1), y1: P.y - tu.y * (span + 1),
-              x2: P.x + tu.x * (span + 1), y2: P.y + tu.y * (span + 1),
+              x1: P.x - tu.x * join, y1: P.y - tu.y * join,
+              x2: P.x + tu.x * join, y2: P.y + tu.y * join,
               color: underColor,
             },
             arc: {
@@ -1544,6 +1690,32 @@ export function computeEdgeBridges(boardData) {
     }
   }
   return bridges.slice(0, 200)
+}
+
+/**
+ * 生成节点四周附属描述文字的 SVG 片段（与图形同层，位置跟随节点）。
+ * top/left 为朝外对齐，bottom/right 为朝外对齐，避免遮挡图形主体。
+ */
+function nodeDescSvg(n, style, rot, cx, cy) {
+  const d = n.desc
+  if (!d || typeof d !== 'object') return ''
+  const fs = Math.max(10, Math.min(15, Math.round((style.fontSize || 14) * 0.8)))
+  const gap = 6
+  const parts = []
+  const attrs = (anchor) => `text-anchor="${anchor}" font-size="${fs}" font-family="${esc(style.fontFamily || 'Microsoft YaHei, sans-serif')}" fill="${esc(style.textColor || '#475569')}" font-weight="500"`
+  const emit = (text, x, y, anchor) => {
+    if (!text) return
+    const t = esc(String(text))
+    parts.push(rot ? `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" ${attrs(anchor)} transform="rotate(${rot} ${cx} ${cy})">${t}</text>` : `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" ${attrs(anchor)}>${t}</text>`)
+  }
+  if (d.top) emit(d.top, n.x + n.w / 2, n.y - gap, 'middle')
+  if (d.bottom) {
+    const lineCount = String(d.bottom).split('\n').length
+    emit(d.bottom, n.x + n.w / 2, n.y + n.h + gap + fs * lineCount - 2, 'middle')
+  }
+  if (d.left) emit(d.left, n.x - gap, n.y + n.h / 2 + fs * 0.34, 'end')
+  if (d.right) emit(d.right, n.x + n.w + gap, n.y + n.h / 2 + fs * 0.34, 'start')
+  return parts.join('')
 }
 
 /**
@@ -1589,7 +1761,20 @@ export function boardSvg(board, opts = {}) {
   )
   if (settings.grid) out.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="url(#${markerBase}-grid)"></rect>`)
   if (settings.watermark.enabled && settings.watermark.text && layout.width > 80 && layout.height > 40) {
-    out.push(`<text x="${layout.width / 2}" y="${layout.height / 2}" text-anchor="middle" font-size="${Math.max(18, Math.round(Math.min(layout.width, layout.height) / 8))}" font-family="Microsoft YaHei, sans-serif" font-weight="700" fill="#0f172a" opacity="0.07" transform="rotate(-22 ${layout.width / 2} ${layout.height / 2})" style="pointer-events:none">${esc(settings.watermark.text)}</text>`)
+    const density = settings.watermark.density
+    const depth = settings.watermark.depth
+    const cols = density
+    const rows = Math.max(2, Math.round(density * (layout.height / Math.max(1, layout.width)) * 1.6))
+    const cellW = layout.width / cols
+    const cellH = layout.height / rows
+    const wmSize = Math.max(12, Math.min(26, Math.round(cellW / Math.max(4, String(settings.watermark.text).length) * 2.2)))
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = cellW * (c + 0.5)
+        const y = cellH * (r + 0.5)
+        out.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${wmSize}" font-family="Microsoft YaHei, sans-serif" font-weight="700" fill="#0f172a" opacity="${depth}" transform="rotate(-22 ${x.toFixed(1)} ${y.toFixed(1)})" style="pointer-events:none">${esc(settings.watermark.text)}</text>`)
+      }
+    }
   }
 
   for (const edge of edges) {
@@ -1643,6 +1828,7 @@ export function boardSvg(board, opts = {}) {
     if (composite) {
       out.push(`<g transform="translate(${n.x} ${n.y})">${compositeSvgInner(n, style)}</g>`)
       if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
+      out.push(nodeDescSvg(n, style, rot, cx, cy))
       if (rot) out.push('</g>')
       out.push('</g>')
       continue
@@ -1684,6 +1870,7 @@ export function boardSvg(board, opts = {}) {
       }
     })
     if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
+    out.push(nodeDescSvg(n, style, rot, cx, cy))
     if (rot) out.push('</g>')
     out.push('</g>')
   }
@@ -1797,7 +1984,12 @@ export function createBoardShape(kind, x = 0, y = 0, label = '') {
     w: meta.w || 130,
     h: meta.h || 64,
   }
-  if (CHART_KINDS.includes(shape)) node.chart = defaultChart(shape)
+  const grid = tableGridForKind(shape)
+  if (grid) {
+    node.kind = 'table'
+    node.label = ''
+    node.table = normalizeTable({ ...defaultTable(grid[0], grid[1]), header: !!grid[2] })
+  } else if (CHART_KINDS.includes(shape)) node.chart = defaultChart(shape)
   else if (shape === 'table') node.table = defaultTable()
   else if (shape === 'gantt') node.gantt = defaultGantt()
   else if (isSwimlaneKind(shape)) node.pools = defaultPools()

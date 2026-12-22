@@ -71,6 +71,34 @@
           >
             📊
           </button>
+          <div class="relative shrink-0" data-chat-bg-menu>
+            <button
+              class="w-8 h-8 rounded flex items-center justify-center hover:bg-gray-100 text-gray-500"
+              data-chat-bg-toggle
+              title="对话背景"
+              @click="bgMenuOpen = !bgMenuOpen"
+            >🎨</button>
+            <div
+              v-if="bgMenuOpen"
+              class="absolute right-0 top-9 z-40 w-36 rounded-xl border border-gray-200 bg-white shadow-lg p-1.5"
+              data-chat-bg-picker
+            >
+              <div class="px-2 py-1 text-[10px] text-gray-400">对话背景样式</div>
+              <button
+                v-for="t in CHAT_BACKGROUNDS"
+                :key="t.id"
+                type="button"
+                class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-50 text-left"
+                :class="t.id === bgId ? 'bg-primary-50' : ''"
+                :data-chat-bg-option="t.id"
+                @click="pickBackground(t.id)"
+              >
+                <span class="w-4 h-4 rounded border border-gray-200 shrink-0" :style="{ background: t.css }"></span>
+                <span class="text-xs text-gray-700">{{ t.label }}</span>
+                <span v-if="t.id === bgId" class="ml-auto text-primary-600 text-xs">✓</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -80,8 +108,8 @@
       </div>
 
       <!-- 消息列表 -->
-      <div ref="messageContainer" class="flex-1 overflow-y-auto px-4 py-4">
-        <div v-if="store.messages.length === 0 && !store.streaming" class="flex flex-col items-center justify-center h-full text-gray-400">
+      <div ref="messageContainer" class="flex-1 overflow-y-auto px-4 py-4 chat-bg-layer" :style="chatBgStyle" :data-chat-dark="chatTheme?.dark ? 'true' : undefined">
+        <div v-if="store.messages.length === 0 && !store.streaming" class="flex flex-col items-center justify-center h-full" :class="chatTheme?.dark ? 'text-gray-300' : 'text-gray-400'">
           <span class="text-5xl mb-4">💬</span>
           <p class="text-lg font-medium mb-1">开始与 AI 对话</p>
           <p class="text-sm">支持 GPT-6、Claude、Gemini、通义千问、文心、DeepSeek、GLM 等 7 大厂商模型</p>
@@ -123,10 +151,11 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, inject, onMounted } from 'vue'
+import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '../../stores/chat'
 import { useDeviceStore } from '../../stores/device'
 import { useUiStore } from '../../stores/ui'
+import { CHAT_BACKGROUNDS, getChatBackgroundId, setChatBackgroundId, chatBackgroundStyle } from '../../utils/chatBackground'
 import modelApi from '../../api/model'
 import statsApi from '../../api/stats'
 import ConversationList from './ConversationList.vue'
@@ -151,6 +180,23 @@ const models = ref([])
 const providers = ref([])
 const apiKeys = ref([])
 const showApiSettings = ref(false)
+
+// 对话背景样式（AI 对话 / 消息留存共用主题）
+const bgMenuOpen = ref(false)
+const bgId = ref(getChatBackgroundId())
+const chatTheme = computed(() => CHAT_BACKGROUNDS.find((t) => t.id === bgId.value) || CHAT_BACKGROUNDS[0])
+const chatBgStyle = computed(() => chatBackgroundStyle(bgId.value))
+function pickBackground(id) {
+  bgId.value = id
+  setChatBackgroundId(id)
+  bgMenuOpen.value = false
+}
+function onBgDocClick(event) {
+  if (!bgMenuOpen.value) return
+  if (!event.target?.closest?.('[data-chat-bg-menu]')) bgMenuOpen.value = false
+}
+onMounted(() => document.addEventListener('click', onBgDocClick))
+onUnmounted(() => document.removeEventListener('click', onBgDocClick))
 
 /** 已配置 API Key 的厂商列表（模型下拉框状态点 + 配置按钮角标） */
 const configuredProviders = computed(() => {

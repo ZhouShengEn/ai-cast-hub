@@ -104,7 +104,7 @@ const props = defineProps({
   /** 是否禁用 */
   disabled: { type: Boolean, default: false },
   /** 占位文字 */
-  placeholder: { type: String, default: '输入消息, Enter 发送, Shift / Ctrl + Enter 换行' },
+  placeholder: { type: String, default: '输入消息，Enter 发送' },
 })
 
 const emit = defineEmits(['send', 'stop'])

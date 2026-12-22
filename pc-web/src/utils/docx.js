@@ -542,15 +542,117 @@ function boardImagePlan(markdown, boardImages) {
   return plan
 }
 
-function imageParagraphXml(item, docPrId) {
-  const cx0 = Math.round(item.width * EMU_PER_PIXEL)
-  const cy0 = Math.round(item.height * EMU_PER_PIXEL)
+function imageParagraphXml(item, docPrId, params = {}) {
+  const cx0 = Math.round((Number(params.w) || item.width) * EMU_PER_PIXEL)
+  const cy0 = Math.round((Number(params.h) || item.height) * EMU_PER_PIXEL)
   let scale = 1
   if (cx0 > DOCX_MAX_IMAGE_WIDTH) scale = DOCX_MAX_IMAGE_WIDTH / cx0
   if (cy0 * scale > DOCX_MAX_IMAGE_HEIGHT) scale = DOCX_MAX_IMAGE_HEIGHT / cy0
   const cx = Math.max(1, Math.round(cx0 * scale))
   const cy = Math.max(1, Math.round(cy0 * scale))
-  return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="140"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${docPrId}" name="画板 ${docPrId}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${xmlEscape(item.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${item.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+  const align = ['left', 'right'].includes(params.align) ? params.align : 'center'
+  const rot = Number(params.rot) || 0
+  // OOXML 旋转单位 = 1/60000 度，顺时针
+  const rotAttr = rot ? ` rot="${Math.round(rot * 60000)}"` : ''
+  const ext = `<a:xfrm${rotAttr}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
+  return `<w:p><w:pPr><w:jc w:val="${align}"/><w:spacing w:after="140"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${docPrId}" name="${xmlEscape(item.label || `图片 ${docPrId}`)}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${xmlEscape(item.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${item.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>${ext}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+}
+
+/* ---------- 正文图片（粘贴 / 本地上传 / 远程链接）嵌入计划 ---------- */
+const MD_IMG_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g
+function parseMdImgParams(text) {
+  const out = {}
+  const s = String(text || '')
+  if (!s) return out
+  const w = s.match(/(?:^|\s)w=(\d+(?:\.\d+)?)/); if (w) out.w = Number(w[1])
+  const h = s.match(/(?:^|\s)h=(\d+(?:\.\d+)?)/); if (h) out.h = Number(h[1])
+  const rot = s.match(/(?:^|\s)rot=(-?\d+(?:\.\d+)?)/); if (rot) out.rot = Number(rot[1])
+  const align = s.match(/(?:^|\s)align=(left|center|right)/); if (align) out.align = align[1]
+  return out
+}
+
+/** 解析 data:image URL 为字节（导出本地上传图片时保证离线可用） */
+export function parseImageDataUrl(url) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/is.exec(String(url || ''))
+  if (!m) return null
+  const binary = atob(m[2])
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  const mime = m[1].toLowerCase()
+  const kind = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/gif' ? 'gif' : mime === 'image/webp' ? 'webp' : null
+  return { mime, bytes, kind }
+}
+
+function jpgDimensions(bytes) {
+  if (!bytes || bytes.length < 8 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null
+  let i = 2
+  while (i + 9 < bytes.length) {
+    if (bytes[i] !== 0xff) { i += 1; continue }
+    const marker = bytes[i + 1]
+    const len = (bytes[i + 2] << 8) | bytes[i + 3]
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { height: (bytes[i + 5] << 8) | bytes[i + 6], width: (bytes[i + 7] << 8) | bytes[i + 8] }
+    }
+    i += 2 + len
+  }
+  return null
+}
+
+/**
+ * 收集正文图片嵌入计划：按 markdown 出现顺序去重 src，配对预取的字节。
+ * docImages: [{ src, bytes, kind, width?, height? }]（由导出方预取：dataURL 直接解析、远程 fetch、失败占位）
+ */
+export function docImagePlan(markdown, docImages = []) {
+  const bySrc = new Map()
+  const provided = new Map()
+  for (const img of (Array.isArray(docImages) ? docImages : [])) {
+    if (img?.src && img.bytes?.length) provided.set(String(img.src), img)
+  }
+  const md = String(markdown ?? '').replace(/\r\n?/g, '\n')
+  let m
+  MD_IMG_RE.lastIndex = 0
+  while ((m = MD_IMG_RE.exec(md)) !== null) {
+    const src = m[2]
+    if (bySrc.has(src) || /^\s*javascript:/i.test(src)) continue
+    const providedItem = provided.get(src)
+    let bytes = providedItem?.bytes instanceof Uint8Array ? providedItem.bytes : new Uint8Array(providedItem?.bytes || [])
+    let kind = providedItem?.kind || null
+    if (!bytes.length && src.startsWith('data:')) {
+      const parsed = parseImageDataUrl(src)
+      if (parsed?.kind) { bytes = parsed.bytes; kind = parsed.kind }
+    }
+    if (!bytes.length) continue
+    if (!kind) kind = (bytes[0] === 0x89 && bytes[1] === 0x50) ? 'png' : (bytes[0] === 0xff && bytes[1] === 0xd8) ? 'jpg' : 'png'
+    const dim = kind === 'png' ? pngDimensions(bytes) : kind === 'jpg' ? jpgDimensions(bytes) : null
+    const n = bySrc.size + 1
+    bySrc.set(src, {
+      rId: `rIdImg${n}`,
+      name: `img${n}.${kind}`,
+      mediaName: `word/media/img${n}.${kind}`,
+      bytes,
+      kind,
+      width: Number(providedItem?.width) || dim?.width || 480,
+      height: Number(providedItem?.height) || dim?.height || 320,
+      label: m[1] || `图片 ${n}`,
+      src,
+    })
+  }
+  return [...bySrc.values()]
+}
+
+/** 扫描 markdown 里的图片出现顺序（含行内），standalone 表示该图片独占一行 */
+export function scanMarkdownImages(markdown) {
+  const out = []
+  const md = String(markdown ?? '').replace(/\r\n?/g, '\n')
+  for (const line of md.split('\n')) {
+    const re = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g
+    let m
+    while ((m = re.exec(line)) !== null) {
+      const rest = (line.slice(0, m.index) + line.slice(m.index + m[0].length)).trim()
+      out.push({ src: m[2], alt: m[1], params: parseMdImgParams(m[3]), standalone: rest === '' })
+    }
+  }
+  return out
 }
 
 /** 将 Markdown 转为 word/document.xml 段落 XML */
@@ -558,7 +660,44 @@ export function markdownToDocxBodyXml(title, markdown, options = {}) {
   const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
   const parts = []
   const plan = Array.isArray(options.boardPlan) ? options.boardPlan : []
+  const imgPlan = Array.isArray(options.imgPlan) ? options.imgPlan : []
+  const imgBySrc = new Map(imgPlan.map((item) => [item.src, item]))
   let boardIdx = 0
+  let docPrSeq = 200
+  /** 按 src 取图片条目（同 src 多次出现共用 media，docPrId 全局唯一） */
+  const imageItemFor = (src, params, alt) => {
+    const base = imgBySrc.get(src)
+    if (!base) return null
+    docPrSeq += 1
+    return { ...base, docPrId: docPrSeq, label: alt || base.label, params }
+  }
+  /** 渲染一行中的图片与文字片段（图片→图片段落，文字→文本段落），保证图片不输出源码 */
+  const renderLineWithImages = (text) => {
+    const re = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g
+    let last = 0
+    let m
+    let rendered = false
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) {
+        const chunk = text.slice(last, m.index).trim()
+        if (chunk) parts.push(paragraphXml(runsXml(chunk)))
+      }
+      const item = imageItemFor(m[2], parseMdImgParams(m[3]), m[1])
+      if (item) {
+        parts.push(imageParagraphXml(item, item.docPrId, item.params))
+        rendered = true
+      } else {
+        // 图片未就绪：友好占位段，不输出源码
+        parts.push(paragraphXml(runsXml(`[图片：${m[1] || '未命名'}]`), { style: 'Quote' }))
+      }
+      last = m.index + m[0].length
+    }
+    if (last < text.length) {
+      const chunk = text.slice(last).trim()
+      if (chunk) parts.push(paragraphXml(runsXml(chunk)))
+    }
+    return rendered
+  }
   if (title) {
     parts.push(paragraphXml(runsXml(title), { style: 'Title', spacingAfter: 240 }))
   }
@@ -567,6 +706,24 @@ export function markdownToDocxBodyXml(title, markdown, options = {}) {
     const line = lines[i]
     const trimmed = line.trim()
     if (!trimmed) { i++; continue }
+
+    // 独立成行的图片 → 嵌入式图片段落
+    const standaloneImg = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/)
+    if (standaloneImg) {
+      const item = imageItemFor(standaloneImg[2], parseMdImgParams(standaloneImg[3]), standaloneImg[1])
+      if (item) parts.push(imageParagraphXml(item, item.docPrId, item.params))
+      else parts.push(paragraphXml(runsXml(`[图片：${standaloneImg[1] || '未命名'}]`), { style: 'Quote' }))
+      i++
+      continue
+    }
+    // 行内图片：拆分该行为 图片段落 + 文字段落，绝不输出图片源码
+    if (MD_IMG_RE.test(trimmed)) {
+      MD_IMG_RE.lastIndex = 0
+      renderLineWithImages(trimmed)
+      i++
+      continue
+    }
+    MD_IMG_RE.lastIndex = 0
 
     const fence = trimmed.match(/^```([\w+-]*)\s*$/)
     if (fence) {
@@ -683,14 +840,18 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </w:styles>`
 
 /** 导出 docx 二进制内容（Uint8Array） */
-export function buildDocxBytes({ title = '', markdown = '', boardImages = [] } = {}) {
+export function buildDocxBytes({ title = '', markdown = '', boardImages = [], docImages = [] } = {}) {
   const boardPlan = boardImagePlan(markdown, boardImages)
-  const images = boardPlan.filter((item) => item && item.bytes?.length)
+  const imgPlan = docImagePlan(markdown, docImages)
+  const images = [...boardPlan, ...imgPlan].filter((item) => item && item.bytes?.length)
+  const extensions = [...new Set(images.map((item) => item.kind || 'png'))]
+  const imageDefaults = images.length
+    ? `\n  ${extensions.map((ext) => `<Default Extension="${ext === 'jpg' ? 'jpeg' : ext}" ContentType="image/${ext === 'jpg' ? 'jpeg' : ext}"/>`).join('\n  ')}`
+    : ''
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="${XML_NS_W}" xmlns:r="${XML_NS_R}">
-  <w:body>${markdownToDocxBodyXml(title, markdown, { boardPlan })}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
+  <w:body>${markdownToDocxBodyXml(title, markdown, { boardPlan, imgPlan })}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
 </w:document>`
-  const imageDefaults = images.length ? '\n  <Default Extension="png" ContentType="image/png"/>' : ''
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>

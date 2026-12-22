@@ -16,7 +16,14 @@ import {
   edgeLineStyle,
   getBoardTemplate,
   getShapeMeta,
+  isDescOnlyKind,
   layoutBoard,
+  swimlaneLayout,
+  tableInsertRow,
+  tableInsertCol,
+  tableEqualizeCols,
+  tableMerge,
+  tableSplit,
   normalizeBoard,
   normalizeBoardSettings,
   normalizeTable,
@@ -170,7 +177,12 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
 
   it('扩展图形库：覆盖基础图形/流程图/泳池泳道/甘特图/表格/文本标注且都有描述与图标', () => {
     const groups = BOARD_SHAPE_GROUPS.map((g) => g.group)
-    expect(groups).toEqual(expect.arrayContaining(['基础图形', '流程图', '泳池/泳道', '甘特图', '表格', '文本标注']))
+    expect(groups).toEqual(expect.arrayContaining(['基础图形', '流程图', '泳池/泳道', '甘特图', '表格']))
+    // 文本标注已归类合并进「基础图形」，且文本图形位于基础图形列表第一位
+    expect(groups).not.toContain('文本标注')
+    const basicGroup = BOARD_SHAPE_GROUPS.find((g) => g.group === '基础图形')
+    expect(basicGroup.items[0].id).toBe('text')
+    expect(basicGroup.items.some((it) => it.id === 'note')).toBe(true)
     const items = BOARD_SHAPE_GROUPS.flatMap((g) => g.items)
     expect(items.length).toBeGreaterThanOrEqual(45)
     for (const item of items) {
@@ -205,7 +217,12 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     // 特殊图形使用归一化路径渲染
     const totalPaths = (svg.match(/<path/g) || []).length
     expect(totalPaths).toBeGreaterThan(20)
-    for (const item of all) expect(svg).toContain(`data-node-kind="${item.id}"`)
+    // 宫格表格（table_2x2/3x3/4x4/header）统一转为可编辑 table 节点，其余保持原 kind
+    const gridKinds = new Set(['table_2x2', 'table_3x3', 'table_4x4', 'table_header'])
+    for (const item of all) {
+      const kind = gridKinds.has(item.id) ? 'table' : item.id
+      expect(svg).toContain(`data-node-kind="${kind}"`)
+    }
   })
 
   it('连线标签偏移量可归一化、导出 SVG 时生效', () => {
@@ -273,7 +290,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
       edges: [{ from: 'a', to: 't', label: '虚线', lineStyle: 'hand-dashed' }],
     }
     const norm = normalizeBoard(board)
-    expect(norm.settings).toEqual({ bgColor: '#f0f9ff', grid: false, crossLine: true, watermark: { enabled: true, text: '内部资料' } })
+    expect(norm.settings).toEqual({ bgColor: '#f0f9ff', grid: false, crossLine: true, watermark: { enabled: true, text: '内部资料', density: 3, depth: 0.07 } })
     const a = norm.nodes.find((n) => n.id === 'a')
     expect(a.rotation).toBe(32.5)
     expect(a.locked).toBe(true)
@@ -303,7 +320,8 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(round.nodes.find((n) => n.id === 'a')).toMatchObject({ rotation: 32.5, locked: true, textAlign: 'right', textDir: 'vertical', bold: true, italic: true, underline: true })
     expect(round.edges[0].lineStyle).toBe('hand-dashed')
     // 缺省设置：白色、默认不开启网格、关闭跨线与水印
-    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: false, crossLine: false, watermark: { enabled: false, text: 'AI Cast Hub' } })
+    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: false, crossLine: false, watermark: { enabled: false, text: 'AI Cast Hub', density: 3, depth: 0.07 } })
+    expect(normalizeBoardSettings({ watermark: { density: 5, depth: 0.2 } }).watermark).toMatchObject({ density: 5, depth: 0.2 })
     // 复合图形默认数据
     expect(defaultTable().cells).toHaveLength(3)
     expect(defaultChart('chart_pie').items.length).toBe(4)
@@ -446,9 +464,111 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(horizInner).toContain('泳道标题')
     expect(horizInner).toContain('甲组')
     expect(horizInner).toContain('乙组')
-    expect(horizInner).toContain('x1="60.00" y1="40" x2="540.00" y2="40"')
+    // 泳道标题带（ProcessOn/飞书风格）：全宽、白底、无色块，仅底部分隔线；无旧横线/旧色块
+    expect(horizInner).toContain('泳道标题')
+    expect(horizInner).not.toContain('x1="60.00" y1="40" x2="540.00" y2="40"')
+    expect(horizInner).not.toContain('fill="#eef2ff"')
+    expect(horizInner).not.toContain('▾')
     const normHoriz = normalizeBoard({ nodes: [horiz], edges: [] })
     expect(normHoriz.nodes[0].swimlaneTitle).toBe('泳道标题')
     expect(normHoriz.nodes[0].titleLine).toEqual({ x1: 0.1, x2: 0.9, y: 40 })
+  })
+
+  it('表格不再自带默认文字，每个单元格独立可编辑', () => {
+    const t = defaultTable(3, 3)
+    expect(t.cells.flat().every((c) => c === '')).toBe(true)
+    const svg = compositeSvgInner({ id: 't', kind: 'table', w: 200, h: 120, table: t })
+    expect(svg).not.toContain('列 1')
+  })
+
+  it('图形库宫格表格统一转为可编辑表格：无中间文字、带正确行列数', () => {
+    const cases = [['table_2x2', 2, 2], ['table_3x3', 3, 3], ['table_4x4', 4, 4], ['table_header', 3, 3]]
+    for (const [kind, rows, cols] of cases) {
+      const node = createBoardShape(kind, 0, 0)
+      expect(node.kind).toBe('table')
+      expect(node.label).toBe('')
+      expect(node.table.rows).toBe(rows)
+      expect(node.table.cols).toBe(cols)
+      expect(node.table.cells.flat().every((c) => c === '')).toBe(true)
+    }
+    const norm = normalizeBoard({ nodes: [{ id: 'g', kind: 'table_4x4', label: '十六宫格', x: 0, y: 0, w: 200, h: 160 }], edges: [] })
+    expect(norm.nodes[0].kind).toBe('table')
+    expect(norm.nodes[0].label).toBe('')
+    expect(norm.nodes[0].table.rows).toBe(4)
+  })
+
+  it('全部图形支持四周附属描述文字，可归一化往返并写入导出 SVG', () => {
+    const desc = { top: '上方说明', right: '右侧说明', bottom: '下方说明', left: '左侧说明' }
+    const board = normalizeBoard({ nodes: [{ id: 'a', kind: 'rect', label: '主体', x: 40, y: 40, w: 120, h: 80, desc }], edges: [] })
+    expect(board.nodes[0].desc).toEqual(desc)
+    const svg = boardSvg(board)
+    for (const v of Object.values(desc)) expect(svg).toContain(v)
+  })
+
+  it('汇合点/集合点取消中间默认文字，旧 label 迁移到下方附属文字', () => {
+    expect(isDescOnlyKind('junction')).toBe(true)
+    expect(isDescOnlyKind('summing')).toBe(true)
+    expect(isDescOnlyKind('rect')).toBe(false)
+    const board = normalizeBoard({ nodes: [{ id: 'j', kind: 'junction', label: '汇合', x: 20, y: 20, w: 64, h: 64 }], edges: [] })
+    expect(board.nodes[0].label).toBe('')
+    expect(board.nodes[0].desc.bottom).toBe('汇合')
+  })
+
+  it('水印密度与颜色深度可配置并影响导出 SVG', () => {
+    const board = normalizeBoard({
+      nodes: [{ id: 'a', kind: 'rect', x: 0, y: 0, w: 400, h: 300 }],
+      edges: [],
+      settings: { watermark: { enabled: true, text: '机密', density: 4, depth: 0.2 } },
+    })
+    expect(board.settings.watermark).toMatchObject({ density: 4, depth: 0.2 })
+    const svg = boardSvg(board)
+    const wmCount = (svg.match(/机密/g) || []).length
+    expect(wmCount).toBeGreaterThanOrEqual(4)
+    expect(svg).toContain('opacity="0.2"')
+  })
+
+  it('泳道双标题：主标题可隐藏、副标题独立边界线高度，紧凑无留白', () => {
+    const node = {
+      id: 's', kind: 'swimlane_pool', w: 460, h: 280,
+      swimlaneTitle: '主标题', subTitle: '副标题',
+      titleLine: { x1: 0.02, x2: 0.98, y: 26 },
+      subLine: { y: 22 },
+      pools: [{ name: 'A' }, { name: 'B' }],
+    }
+    const lay = swimlaneLayout(node)
+    expect(lay.titleBandH).toBe(26)
+    expect(lay.subBandH).toBe(22)
+    expect(lay.subBottom).toBe(48)
+    expect(lay.bodyTop).toBe(48 + lay.laneHeaderH)
+    const svg = compositeSvgInner(node)
+    expect(svg).toContain('主标题')
+    expect(svg).toContain('副标题')
+    // 隐藏主标题后主标题带高度为 0
+    const hidden = swimlaneLayout({ ...node, titleHidden: true })
+    expect(hidden.titleBandH).toBe(0)
+    expect(hidden.subBottom).toBe(22)
+    const norm = normalizeBoard({ nodes: [node], edges: [] })
+    expect(norm.nodes[0].subTitle).toBe('副标题')
+    expect(norm.nodes[0].subLine).toEqual({ y: 22 })
+  })
+
+  it('表格：插入行列 / 合并拆分 / 均分列宽 / 单元格样式归一化', () => {
+    let t = defaultTable(3, 3)
+    t = normalizeTable({ ...t, cells: [['A', 'B', 'C'], ['D', 'E', 'F'], ['G', 'H', 'I']] })
+    const r1 = tableInsertRow(t, 1)
+    expect(r1.rows).toBe(4)
+    expect(r1.cells[1][0]).toBe('')
+    expect(r1.cells[2][0]).toBe('D')
+    const c1 = tableInsertCol(t, 1)
+    expect(c1.cols).toBe(4)
+    expect(c1.cells[0][2]).toBe('B')
+    const mg = tableMerge(t, 0, 0, 1, 1)
+    expect(mg.merges).toEqual([{ r: 0, c: 0, rs: 2, cs: 2 }])
+    const sp = tableSplit(mg, 0, 0)
+    expect(sp.merges).toEqual([])
+    const eq = tableEqualizeCols(t)
+    expect(new Set(eq.colWidths).size).toBe(1)
+    const styled = normalizeTable({ ...t, cellStyles: { '0-0': { bold: true, color: '#ff0000', fontSize: 18, align: 'center' } } })
+    expect(styled.cellStyles['0-0']).toMatchObject({ bold: true, color: '#ff0000', fontSize: 18, align: 'center' })
   })
 })

@@ -654,6 +654,7 @@
       <button type="button" class="md-row-btn" title="复制段落链接" data-md-row-action="copy-link" @click="rowAction('copy-link')">🔗</button>
       <button type="button" class="md-row-btn" title="发送到聊天" data-md-row-action="send-chat" @click="rowAction('send-chat')">➤</button>
       <button type="button" class="md-row-btn" title="插入节点" data-md-row-action="insert" @click="rowAction('insert')">＋</button>
+      <button type="button" class="md-row-btn" title="插入表格" data-md-row-action="table" @click="rowAction('table')">▦</button>
       <span class="md-row-sep"></span>
       <button type="button" class="md-row-btn md-row-board-btn" title="插入画板（脑图 / 流程图）" data-md-row-action="board" @click="rowAction('board')">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -667,6 +668,110 @@
         class="md-row-feedback"
         data-md-row-feedback
       >{{ rowFeedback }}</span>
+    </div>
+
+    <!-- 文档表格悬浮菜单 -->
+    <div
+      v-if="currentFile && tableMenu.visible && tableMenu.table"
+      class="md-row-bar md-table-bar"
+      :style="{ top: tableMenu.top + 'px', left: tableMenu.left + 'px' }"
+      data-md-table-bar
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <select class="md-row-heading !w-16" title="字体" data-md-table-font @change="tableFormat('fontName', $event.target.value)">
+        <option value="">字体</option>
+        <option value="Microsoft YaHei">微软雅黑</option>
+        <option value="PingFang SC">苹方</option>
+        <option value="SimSun">宋体</option>
+        <option value="Arial">Arial</option>
+        <option value="Georgia">Georgia</option>
+      </select>
+      <select class="md-row-heading !w-14" title="字号" data-md-table-sizefont @change="tableFormat('fontSize', $event.target.value)">
+        <option value="">字号</option>
+        <option v-for="s in [10,11,12,14,16,18,20,24,28,32]" :key="s" :value="s">{{ s }}</option>
+      </select>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn font-bold" title="加粗" data-md-table-action="bold" @click="tableFormat('bold')">B</button>
+      <button type="button" class="md-row-btn italic" title="斜体" data-md-table-action="italic" @click="tableFormat('italic')">I</button>
+      <button type="button" class="md-row-btn underline" title="下划线" data-md-table-action="underline" @click="tableFormat('underline')">U</button>
+      <button type="button" class="md-row-btn line-through" title="删除线" data-md-table-action="strike" @click="tableFormat('strike')">S</button>
+      <label class="md-row-btn md-table-color-btn" title="文字颜色">A<input type="color" class="md-table-color-input" data-md-table-color @input="tableFormat('color', $event.target.value)" /></label>
+      <label class="md-row-btn md-table-color-btn" title="文字背景底色">🎨<input type="color" class="md-table-color-input" data-md-table-bgcolor @input="tableBgColor($event.target.value)" @change="tableInputDone" /></label>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn" title="左对齐" data-md-table-action="align-left" @click="tableFormat('align','left')">◧</button>
+      <button type="button" class="md-row-btn" title="居中对齐" data-md-table-action="align-center" @click="tableFormat('align','center')">▣</button>
+      <button type="button" class="md-row-btn" title="右对齐" data-md-table-action="align-right" @click="tableFormat('align','right')">◨</button>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn" title="合并单元格" :disabled="tableSel.count < 2" data-md-table-action="merge" @click="tableAction('merge')">▣</button>
+      <button type="button" class="md-row-btn" title="拆分单元格" data-md-table-action="split" @click="tableAction('split')">▢</button>
+      <button type="button" class="md-row-btn" title="清除格式" data-md-table-action="clear" @click="tableFormat('clear')">⌫</button>
+      <button type="button" class="md-row-btn" title="首行设为表头" data-md-table-action="header" @click="tableAction('header')">H</button>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn" title="增加一行" data-md-table-action="row-add" @click="tableAction('row-add')">＋行</button>
+      <button type="button" class="md-row-btn" title="删除当前行" data-md-table-action="row-del" @click="tableAction('row-del')">−行</button>
+      <button type="button" class="md-row-btn" title="增加一列" data-md-table-action="col-add" @click="tableAction('col-add')">＋列</button>
+      <button type="button" class="md-row-btn" title="删除当前列" data-md-table-action="col-del" @click="tableAction('col-del')">−列</button>
+      <button type="button" class="md-row-btn" title="均分列宽" data-md-table-action="equal" @click="tableAction('equal')">⇔</button>
+      <label class="md-row-btn md-table-size-btn" title="调整单元格宽高">
+        ⤢
+        <input type="range" min="40" max="240" step="4" value="100" class="md-table-size-range" data-md-table-size @input="tableCellSize($event.target.value)" />
+      </label>
+      <button type="button" class="md-row-btn" title="在单元格插入图片" data-md-table-action="image" @click="tableAction('image')">🖼</button>
+      <span
+        v-if="tableFeedback"
+        class="md-row-feedback"
+        data-md-table-feedback
+      >{{ tableFeedback }}</span>
+    </div>
+
+    <!-- 文档表格右键菜单：复制 / 剪切 / 删除整表 -->
+    <div
+      v-if="currentFile && tableCellMenu.visible"
+      class="md-row-bar md-table-ctx"
+      :style="{ top: tableCellMenu.top + 'px', left: tableCellMenu.left + 'px' }"
+      data-md-table-ctx
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <button type="button" class="md-row-btn !px-2 text-[11px]" title="复制表格" data-md-table-action="copy" @click="tableAction('copy')">⧉ 复制表格</button>
+      <button type="button" class="md-row-btn !px-2 text-[11px]" title="剪切表格" data-md-table-action="cut" @click="tableAction('cut')">✂ 剪切表格</button>
+      <span class="md-row-sep"></span>
+      <button type="button" class="md-row-btn !px-2 text-[11px] !text-red-600" title="删除表格" data-md-table-action="delete" @click="tableAction('delete')">🗑 删除表格</button>
+    </div>
+
+    <!-- 文档表格：行列分隔线蓝色加号插入按钮 -->
+    <template v-if="currentFile && tableMenu.visible && tableMenu.table">
+      <button
+        v-for="p in tableInserts.col" :key="'mdic' + p.index"
+        type="button" class="md-table-insert md-table-insert-col"
+        :style="{ left: p.x + 'px', top: p.y + 'px' }"
+        :title="`插入列（第 ${p.index + 1} 列位置）`"
+        :data-md-insert-col="p.index"
+        @mousedown.stop @click.stop="openTableInsertMenu('col', p.index, $event)"
+      >＋</button>
+      <button
+        v-for="p in tableInserts.row" :key="'mdir' + p.index"
+        type="button" class="md-table-insert md-table-insert-row"
+        :style="{ left: p.x + 'px', top: p.y + 'px' }"
+        :title="`插入行（第 ${p.index + 1} 行位置）`"
+        :data-md-insert-row="p.index"
+        @mousedown.stop @click.stop="openTableInsertMenu('row', p.index, $event)"
+      >＋</button>
+    </template>
+    <!-- 文档表格插入行列小菜单 -->
+    <div
+      v-if="tableInsertMenu.visible"
+      class="md-row-bar md-table-insert-menu"
+      :style="{ top: tableInsertMenu.y + 'px', left: tableInsertMenu.x + 'px' }"
+      data-md-table-insert-menu
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <button type="button" class="md-row-btn !px-2 text-[11px]" data-md-insert-confirm @click="confirmTableInsert">{{ tableInsertMenu.axis === 'col' ? '插入列' : '插入行' }}</button>
+      <label v-if="tableInsertMenu.axis === 'col'" class="flex items-center gap-0.5 text-[10px] text-gray-600"><input type="checkbox" data-md-fitwidth /> 自适应页宽</label>
+      <label v-if="tableInsertMenu.axis === 'col'" class="flex items-center gap-0.5 text-[10px] text-gray-600"><input type="checkbox" data-md-headerrow /> 标题行</label>
+      <label class="flex items-center gap-0.5 text-[10px] text-gray-600"><input type="checkbox" checked data-md-equal /> 均分</label>
     </div>
 
     <!-- 画板块操作菜单：首次点击画板显示，包含进入画板 / 复制 / 剪切 / 删除 -->
@@ -784,7 +889,7 @@ import { useRouter } from 'vue-router'
 import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
 import { escapeHtml, htmlToMarkdown, normalizeImportedMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
-import { buildDocxBytes, DOCX_MIME, docxToMarkdown, readZipEntries } from '../../utils/docx'
+import { buildDocxBytes, DOCX_MIME, docxToMarkdown, readZipEntries, scanMarkdownImages, parseImageDataUrl } from '../../utils/docx'
 import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
 import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeBoardsInMarkdown, rasterizeSvg, safeName } from '../../utils/exportDirectory'
 import { parseBoard, serializeBoard, boardSvg } from '../../utils/board'
@@ -862,6 +967,14 @@ const rowMode = ref('line')
 const rowFeedback = ref('')
 let rowSelection = null
 const imageMenu = reactive({ visible: false, top: 0, left: 0, img: null })
+/** 文档表格：悬浮菜单 + 行/列/单元格选中态 */
+const tableMenu = reactive({ visible: false, top: 0, left: 0, table: null, rows: 0, cols: 0 })
+const tableSel = reactive({ type: '', r: -1, c: -1, count: 0, multi: [] })
+// 文档表格插入行/列按钮位置
+const tableInserts = reactive({ col: [], row: [] })
+const tableInsertMenu = reactive({ visible: false, axis: '', index: 0, x: 0, y: 0 })
+const tableCellMenu = reactive({ visible: false, top: 0, left: 0 })
+const tableFeedback = ref('')
 const imageZoom = reactive({ open: false, src: '', alt: '', targetImg: null, scale: 1, rotate: 0 })
 const selectedImage = ref(null)
 const crop = reactive({ open: false, src: '', alt: '', targetImg: null, applying: false })
@@ -1327,10 +1440,29 @@ function syncEditorEmptyState(ed) {
   ed.classList.toggle('is-empty', empty)
 }
 
+/** 画板是不可编辑块：保证其前后都有可编辑段落，避免文档仅有画板时无法再输入内容 */
+function ensureEditableAroundBoards(ed) {
+  if (!ed) return
+  const blankP = () => {
+    const p = document.createElement('p')
+    p.innerHTML = '<br>'
+    return p
+  }
+  // 画板位于最前：前面补空段落
+  const first = ed.firstElementChild
+  if (first?.classList?.contains('md-board')) ed.insertBefore(blankP(), first)
+  // 画板位于最后：后面补空段落
+  const last = ed.lastElementChild
+  if (last?.classList?.contains('md-board')) ed.appendChild(blankP())
+  // 编辑器完全为空：补一个空段落
+  if (!ed.firstElementChild) ed.appendChild(blankP())
+}
+
 function renderEditor() {
   const ed = editorRef.value
   if (!ed) return
   ed.innerHTML = renderMarkdown(draftContent.value) || '<p><br></p>'
+  ensureEditableAroundBoards(ed)
   ensureBlockIds(ed)
   clearSelectedImage()
   syncEditorEmptyState(ed)
@@ -1384,6 +1516,7 @@ function applyHistorySnapshot(html, action) {
   historyRestoring = true
   try {
     ed.innerHTML = html && String(html).trim() ? html : '<p><br></p>'
+    ensureEditableAroundBoards(ed)
     ensureBlockIds(ed)
     clearSelectedImage()
     clearSelectedBoard()
@@ -1707,12 +1840,336 @@ function insertLink() {
   handleEditorInput()
 }
 
-function insertTable() {
+function insertTable(rows = 2, cols = 2) {
   if (!editorRef.value) return
-  insertHtmlAtCaret(
-    '<table><thead><tr><th>列 1</th><th>列 2</th></tr></thead><tbody><tr><td>内容</td><td>内容</td></tr></tbody></table><p><br></p>'
-  )
+  const r = Math.min(20, Math.max(1, Math.round(Number(rows) || 2)))
+  const c = Math.min(12, Math.max(1, Math.round(Number(cols) || 2)))
+  const head = `<thead><tr>${Array.from({ length: c }, () => '<th>列</th>').join('')}</tr></thead>`
+  const body = `<tbody>${Array.from({ length: Math.max(1, r - 1) }, () => `<tr>${Array.from({ length: c }, () => '<td><br></td>').join('')}</tr>`).join('')}</tbody>`
+  insertHtmlAtCaret(`<div class="md-table-wrap"><table class="md-table">${head}${body}</table></div><p><br></p>`)
   handleEditorInput()
+}
+
+/* ---------- 文档表格：悬浮菜单 / 行列选中 / 合并拆分 / 背景色 / 表头 / 宽高 / 插图 ---------- */
+function tableRows(table) {
+  if (!table) return []
+  return Array.from(table.querySelectorAll('tr'))
+}
+function tableCellEls(table) {
+  if (!table) return []
+  return Array.from(table.querySelectorAll('tr > th, tr > td'))
+}
+function clearTableSelection() {
+  tableCellEls(tableMenu.table).forEach((cell) => cell.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
+  tableSel.type = ''
+  tableSel.r = -1
+  tableSel.c = -1
+}
+function hideTableMenu() {
+  tableMenu.visible = false
+  tableMenu.table = null
+  tableCellMenu.visible = false
+  tableFeedback.value = ''
+  clearTableSelection()
+}
+/** 点击表格单元格：定位行列、显示悬浮菜单 */
+function activateTable(table, cell, event, keepSelection = false) {
+  if (!editorRef.value || !table || !editorRef.value.contains(table)) return
+  if (!keepSelection) clearTableSelection()
+  tableMenu.table = table
+  const rows = tableRows(table)
+  const r = rows.indexOf(cell.parentElement)
+  const rowCells = cell.parentElement ? Array.from(cell.parentElement.children) : []
+  const c = rowCells.indexOf(cell)
+  tableSel.r = r
+  tableSel.c = c
+  if (!keepSelection && r >= 0) {
+    rows.forEach((tr) => { if (tr === cell.parentElement) Array.from(tr.children).forEach((td) => td.classList.add('md-row-sel')) })
+    tableSel.type = 'row'
+  }
+  tableMenu.rows = rows.length
+  tableMenu.cols = Math.max(...rows.map((tr) => tr.children.length), 0)
+  const rect = table.getBoundingClientRect()
+  tableMenu.top = Math.max(8, rect.top - 44)
+  tableMenu.left = Math.max(8, Math.min(rect.left, window.innerWidth - 470))
+  tableMenu.visible = true
+  refreshTableInserts()
+  if (event) {
+    tableCellMenu.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
+    tableCellMenu.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
+  }
+}
+/** 计算文档表格插入按钮的位置（各列分隔线 + 边界） */
+function refreshTableInserts() {
+  const table = tableMenu.table
+  if (!table || !editorRef.value?.contains(table)) { tableInserts.col = []; tableInserts.row = []; return }
+  const rows = tableRows(table)
+  const firstRow = rows[0]
+  if (!firstRow) return
+  const cells = Array.from(firstRow.children)
+  const cols = cells.length
+  const tc = table.getBoundingClientRect()
+  const col = []
+  for (let i = 0; i <= cols; i++) {
+    const edge = i === 0 ? cells[0]?.getBoundingClientRect() : i === cols ? cells[cols - 1]?.getBoundingClientRect() : null
+    let x
+    if (i === 0) x = edge ? edge.left : tc.left
+    else if (i === cols) x = edge ? edge.right : tc.right
+    else x = cells[i]?.getBoundingClientRect().left || tc.left
+    col.push({ index: i, x: Math.round(x), y: Math.round(tc.top - 8) })
+  }
+  const row = []
+  rows.forEach((tr, i) => {
+    const rc = tr.getBoundingClientRect()
+    row.push({ index: i, x: Math.round(tc.left - 8), y: Math.round(rc.top) })
+  })
+  const lastRow = rows[rows.length - 1]?.getBoundingClientRect()
+  if (lastRow) row.push({ index: rows.length, x: Math.round(tc.left - 8), y: Math.round(lastRow.bottom) })
+  tableInserts.col = col
+  tableInserts.row = row
+}
+function openTableInsertMenu(axis, index, event) {
+  tableInsertMenu.visible = true
+  tableInsertMenu.axis = axis
+  tableInsertMenu.index = index
+  tableInsertMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
+  tableInsertMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
+}
+function confirmTableInsert() {
+  const table = tableMenu.table
+  const menu = document.querySelector('[data-md-table-insert-menu]')
+  tableInsertMenu.visible = false
+  if (!table || !editorRef.value?.contains(table)) return
+  const equal = menu?.querySelector('[data-md-equal]')?.checked !== false
+  const rows = tableRows(table)
+  if (tableInsertMenu.axis === 'col') {
+    const cols = rows[0]?.children.length || 1
+    rows.forEach((tr) => {
+      const ref = tr.children[Math.min(tableInsertMenu.index, tr.children.length - 1)] || tr.lastElementChild
+      const td = document.createElement(tr.parentElement?.tagName === 'THEAD' ? 'th' : 'td')
+      td.innerHTML = '<br>'
+      if (ref) ref.insertAdjacentElement('beforebegin', td)
+      else tr.appendChild(td)
+    })
+    if (equal) {
+      table.style.tableLayout = 'fixed'
+      rows.forEach((tr) => Array.from(tr.children).forEach((td) => { td.style.width = `${100 / (cols + 1)}%` }))
+    }
+    if (menu?.querySelector('[data-md-headerrow]')?.checked && !table.tHead) {
+      const first = rows[0]
+      const thead = document.createElement('thead')
+      const tr = document.createElement('tr')
+      Array.from(first.children).forEach((td) => { const th = document.createElement('th'); th.innerHTML = td.innerHTML; tr.appendChild(th) })
+      thead.appendChild(tr)
+      table.insertBefore(thead, table.firstChild)
+      first.remove()
+    }
+    tableFeedbackMsg('已插入列')
+  } else {
+    const cols = rows[0]?.children.length || 1
+    const ref = rows[Math.min(tableInsertMenu.index, rows.length - 1)] || rows[rows.length - 1]
+    const tr = document.createElement('tr')
+    for (let i = 0; i < cols; i++) { const td = document.createElement('td'); td.innerHTML = '<br>'; tr.appendChild(td) }
+    if (ref) ref.insertAdjacentElement('beforebegin', tr)
+    else table.appendChild(tr)
+    tableFeedbackMsg('已插入行')
+  }
+  handleEditorInput()
+  if (tableMenu.table?.isConnected) { activateTable(tableMenu.table, tableMenu.table.querySelector('td,th'), null, true) }
+}
+function tableFeedbackMsg(text) {
+  tableFeedback.value = text
+  window.setTimeout(() => { if (tableFeedback.value === text) tableFeedback.value = '' }, 1600)
+}
+function tableAction(action) {
+  const table = tableMenu.table
+  if (!table || !editorRef.value?.contains(table)) { hideTableMenu(); return }
+  const selCells = getTableSelectedCells(table)
+  const cell = selCells[0] || table.querySelector('td,th')
+  if (!cell) { hideTableMenu(); return }
+  const row = cell.parentElement
+  const rows = tableRows(table)
+  const r = rows.indexOf(row)
+  const c = Array.from(row.children).indexOf(cell)
+  if (action === 'merge') {
+    if (selCells.length < 2) { tableFeedbackMsg('请先选中多个单元格'); return }
+    const rMin = Math.min(...selCells.map((x) => rows.indexOf(x.parentElement)))
+    const rMax = Math.max(...selCells.map((x) => rows.indexOf(x.parentElement)))
+    const first = selCells.find((x) => rows.indexOf(x.parentElement) === rMin && Array.from(x.parentElement.children).indexOf(x) === Math.min(...selCells.filter((y) => rows.indexOf(y.parentElement) === rMin).map((y) => Array.from(y.parentElement.children).indexOf(y))))
+    const target = first || selCells[0]
+    const span = selCells.length
+    target.setAttribute('rowspan', String(Math.max(1, rMax - rMin + 1)))
+    target.setAttribute('colspan', String(Math.max(1, span / Math.max(1, rMax - rMin + 1))))
+    selCells.forEach((x) => { if (x !== target) x.remove() })
+    clearTableSelection()
+    tableFeedbackMsg('已合并')
+  } else if (action === 'split') {
+    const cs = Math.max(1, Number(cell.getAttribute('colspan') || 1))
+    const rs = Math.max(1, Number(cell.getAttribute('rowspan') || 1))
+    if (cs === 1 && rs === 1) { tableFeedbackMsg('该单元格未合并'); return }
+    cell.removeAttribute('colspan'); cell.removeAttribute('rowspan')
+    for (let i = 1; i < cs; i++) {
+      const td = document.createElement('td'); td.innerHTML = '<br>'
+      row.insertBefore(td, cell.nextSibling)
+    }
+    for (let i = 1; i < rs; i++) {
+      const tr = document.createElement('tr')
+      for (let j = 0; j < Math.max(1, cs); j++) { const td = document.createElement('td'); td.innerHTML = '<br>'; tr.appendChild(td) }
+      row.parentElement.insertBefore(tr, row.nextSibling)
+    }
+    tableFeedbackMsg('已拆分')
+  } else if (action === 'header') {
+    if (table.tHead) {
+      const firstRow = table.tHead.rows[0]
+      if (firstRow) {
+        const tbody = table.tBodies[0] || document.createElement('tbody')
+        const tr = document.createElement('tr')
+        Array.from(firstRow.children).forEach((th) => {
+          const td = document.createElement('td'); td.innerHTML = th.innerHTML; tr.appendChild(td)
+        })
+        tbody.insertBefore(tr, tbody.firstChild)
+        if (!table.contains(tbody)) table.appendChild(tbody)
+        table.removeChild(table.tHead)
+      }
+    } else {
+      const firstRow = table.querySelector('tbody tr') || table.querySelector('tr')
+      if (firstRow) {
+        const thead = document.createElement('thead')
+        const tr = document.createElement('tr')
+        Array.from(firstRow.children).forEach((td) => {
+          const th = document.createElement('th'); th.innerHTML = td.innerHTML; tr.appendChild(th)
+        })
+        thead.appendChild(tr)
+        table.insertBefore(thead, table.firstChild)
+        if (firstRow.parentElement.children.length === 1) firstRow.parentElement.remove()
+        else firstRow.remove()
+      }
+    }
+    tableFeedbackMsg('已切换表头')
+  } else if (action === 'row-add') {
+    const tr = document.createElement('tr')
+    const cols = rows[0]?.children.length || 1
+    for (let i = 0; i < cols; i++) { const td = document.createElement('td'); td.innerHTML = '<br>'; tr.appendChild(td) }
+    ;(table.tBodies[0] || table).appendChild(tr)
+    tableFeedbackMsg('已增加一行')
+  } else if (action === 'row-del') {
+    if (r >= 0 && row) { row.remove(); tableFeedbackMsg('已删除行') }
+    if (!table.querySelector('tr')) { table.remove(); hideTableMenu(); return }
+  } else if (action === 'col-add') {
+    rows.forEach((tr) => { const td = document.createElement(tr === rows[0] && rows[0].parentElement?.tagName === 'THEAD' ? 'th' : 'td'); td.innerHTML = '<br>'; tr.appendChild(td) })
+    tableFeedbackMsg('已增加一列')
+  } else if (action === 'col-del') {
+    if (c >= 0) { rows.forEach((tr) => { if (tr.children[c]) tr.children[c].remove() }); tableFeedbackMsg('已删除列') }
+  } else if (action === 'equal') {
+    const cols = table.querySelectorAll('tr')[0]?.children.length || 1
+    table.style.tableLayout = 'fixed'
+    table.querySelectorAll('tr').forEach((tr) => {
+      Array.from(tr.children).forEach((td) => { td.style.width = `${100 / cols}%` })
+    })
+    tableFeedbackMsg('已均分列宽')
+  } else if (action === 'image') {
+    tableCellImageInput(table, cell)
+    return
+  } else if (action === 'copy' || action === 'cut') {
+    const ok = copyTextToClipboard(table.outerHTML)
+    if (action === 'cut') {
+      const wrap = table.closest('.md-table-wrap') || table
+      wrap.remove()
+      hideTableMenu()
+      handleEditorInput()
+    }
+    flashNotice(action === 'copy' ? (ok ? '表格已复制' : '复制失败') : '表格已剪切')
+    return
+  } else if (action === 'delete') {
+    const wrap = table.closest('.md-table-wrap') || table
+    wrap.remove()
+    hideTableMenu()
+    handleEditorInput()
+    flashNotice('表格已删除')
+    return
+  }
+  handleEditorInput()
+  if (tableMenu.table?.isConnected) activateTable(tableMenu.table, tableMenu.table.querySelector('td,th'))
+}
+function getTableSelectedCells(table) {
+  return tableCellEls(table).filter((cell) => cell.classList.contains('md-cell-sel'))
+}
+/** 文档表格文字格式：作用于选中单元格 */
+function tableFormat(kind, value) {
+  const table = tableMenu.table
+  if (!table) return
+  const cells = getTableSelectedCells(table)
+  if (!cells.length) return
+  if (kind === 'clear') {
+    cells.forEach((cell) => {
+      cell.style.fontFamily = ''
+      cell.style.fontSize = ''
+      cell.style.fontWeight = ''
+      cell.style.fontStyle = ''
+      cell.style.textDecoration = ''
+      cell.style.color = ''
+      cell.style.backgroundColor = ''
+      cell.style.textAlign = ''
+    })
+  } else {
+    cells.forEach((cell) => {
+      if (kind === 'bold') cell.style.fontWeight = cell.style.fontWeight === 'bold' ? '' : 'bold'
+      else if (kind === 'italic') cell.style.fontStyle = cell.style.fontStyle === 'italic' ? '' : 'italic'
+      else if (kind === 'underline' || kind === 'strike') {
+        const cur = cell.style.textDecoration || ''
+        cell.style.textDecoration = cur.includes(kind) ? cur.replace(kind, '').trim() : (cur ? cur + ' ' + kind : kind)
+      } else if (kind === 'color') cell.style.color = value
+      else if (kind === 'fontName') cell.style.fontFamily = value
+      else if (kind === 'fontSize') cell.style.fontSize = value ? `${value}px` : ''
+      else if (kind === 'align') cell.style.textAlign = value
+    })
+  }
+  handleEditorInput()
+}
+function tableBgColor(value) {
+  const table = tableMenu.table
+  if (!table) return
+  const cells = getTableSelectedCells(table)
+  const targets = cells.length ? cells : tableCellEls(table).slice(0, 1)
+  targets.forEach((cell) => { cell.style.backgroundColor = value })
+}
+function tableCellSize(value) {
+  const table = tableMenu.table
+  if (!table) return
+  const cells = getTableSelectedCells(table)
+  const targets = cells.length ? cells : tableCellEls(table).slice(0, 1)
+  targets.forEach((cell) => {
+    cell.style.minWidth = `${value}px`
+    cell.style.height = `${Math.round(Number(value) * 0.5)}px`
+  })
+}
+function tableInputDone() {
+  if (tableMenu.table) handleEditorInput()
+}
+function tableCellImageInput(table, cell) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/*'
+  input.style.display = 'none'
+  input.addEventListener('change', () => {
+    const file = input.files?.[0]
+    if (file && editorRef.value?.contains(table)) {
+      const reader = new FileReader()
+      reader.onload = () => {
+        const img = document.createElement('img')
+        img.src = String(reader.result || '')
+        img.alt = ''
+        img.className = 'md-cell-img'
+        cell.appendChild(img)
+        handleEditorInput()
+        tableFeedbackMsg('已插入图片')
+      }
+      reader.readAsDataURL(file)
+    }
+    input.remove()
+  })
+  document.body.appendChild(input)
+  input.click()
 }
 
 function insertHr() {
@@ -2193,7 +2650,16 @@ function buildBoardElement(board) {
   el.className = 'md-board'
   el.setAttribute('contenteditable', 'false')
   el.setAttribute('data-board', serializeBoard(board))
-  el.innerHTML = boardSvg(board, { markerId: `b${Math.random().toString(36).slice(2, 7)}` })
+  // 单一容器内渲染 SVG：显式给内层 svg 设宽高与块级显示，避免内容与容器分离/错位
+  el.innerHTML = boardSvg(board, { exactSize: true, scale: 1, markerId: `b${Math.random().toString(36).slice(2, 7)}` })
+  const svg = el.querySelector('svg')
+  if (svg) {
+    svg.setAttribute('width', '100%')
+    svg.removeAttribute('height')
+    svg.style.display = 'block'
+    svg.style.maxWidth = '100%'
+    svg.style.height = 'auto'
+  }
   return el
 }
 
@@ -2209,7 +2675,18 @@ function applyBoard(board) {
   const target = boardEditor.target
   let focusEl = null
   if (target && ed.contains(target)) {
-    target.replaceWith(buildBoardElement(board))
+    const next = buildBoardElement(board)
+    target.replaceWith(next)
+    // 保证画板后始终有一个可编辑段落，避免正文无法继续输入
+    let after = next.nextElementSibling
+    if (!after || after.classList.contains('md-board')) {
+      const spacer = document.createElement('p')
+      spacer.innerHTML = '<br>'
+      next.insertAdjacentElement('afterend', spacer)
+      focusEl = spacer
+    } else {
+      focusEl = after
+    }
     flashNotice('画板已更新')
   } else {
     const el = buildBoardElement(board)
@@ -2426,6 +2903,19 @@ function onEditorContextMenu(event) {
     return
   }
   hideImageMenu()
+
+  // 表格右键：显示表格悬浮菜单 + 复制/剪切/删除整表菜单
+  const tableCell = target.nodeType === 1 && (target.tagName === 'TD' || target.tagName === 'TH') ? target : target.closest?.('td, th')
+  const table = tableCell?.closest?.('table')
+  if (tableCell && table && ed.contains(table)) {
+    hideRowBar()
+    activateTable(table, tableCell, event)
+    tableCellMenu.visible = true
+    tableCellMenu.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
+    tableCellMenu.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
+    return
+  }
+  if (tableCellMenu.visible) tableCellMenu.visible = false
 
   const saveSel = window.getSelection()
   // 先记录右键前选区（右键未改变选区时保留）
@@ -3064,20 +3554,104 @@ function exportDocument(kind) {
   }
 }
 
+/** 生成"图片加载失败"友好占位图 PNG（打开导出文档直接可见，不输出源码） */
+function buildImageFallbackPng() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 480
+  canvas.height = 320
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = '#f1f5f9'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.strokeStyle = '#e2e8f0'
+  ctx.lineWidth = 2
+  ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2)
+  ctx.fillStyle = '#94a3b8'
+  ctx.font = '14px "Microsoft YaHei", sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('图片加载失败', canvas.width / 2, canvas.height / 2 - 8)
+  ctx.font = '11px "Microsoft YaHei", sans-serif'
+  ctx.fillText('原资源不可访问', canvas.width / 2, canvas.height / 2 + 14)
+  return new Promise((resolve) => {
+    canvas.toBlob(async (blob) => {
+      if (!blob) { resolve(null); return }
+      resolve(new Uint8Array(await blob.arrayBuffer()))
+    }, 'image/png')
+  })
+}
+
+/** 读取图片自然尺寸（失败返回默认） */
+function readImageSize(src) {
+  return new Promise((resolve) => {
+    const img = new Image()
+    const done = (w, h) => resolve({ w: w || 480, h: h || 320 })
+    img.onload = () => done(img.naturalWidth, img.naturalHeight)
+    img.onerror = () => done(480, 320)
+    window.setTimeout(() => done(480, 320), 5000)
+    img.src = src
+  })
+}
+
 /**
- * 导出 Word(.docx)：画板代码块先栅格化为 PNG 图片再嵌入 Word，其余 Markdown 正常转换。
+ * 收集正文图片资源：本地上传（dataURL）直接打包嵌入保证离线可用；
+ * 远程链接先校验可访问性；加载失败用友好占位图并计数提示，绝不输出图片源码。
+ */
+async function collectDocImages(md) {
+  const items = scanMarkdownImages(md)
+  const unique = [...new Map(items.map((it) => [it.src, it])).values()]
+  const fallback = await buildImageFallbackPng()
+  let failedCount = 0
+  const docImages = []
+  for (const item of unique) {
+    const src = item.src
+    try {
+      if (src.startsWith('data:')) {
+        const parsed = parseImageDataUrl(src)
+        if (!parsed?.kind) {
+          failedCount += 1
+          if (fallback) docImages.push({ src, bytes: fallback, kind: 'png' })
+          continue
+        }
+        const size = await readImageSize(src)
+        docImages.push({ src, bytes: parsed.bytes, kind: parsed.kind, width: size.w, height: size.h })
+      } else if (/^https?:\/\//i.test(src) || src.startsWith('/')) {
+        const fetched = await fetchImageBytes(src)
+        if (!fetched?.bytes?.length) {
+          failedCount += 1
+          if (fallback) docImages.push({ src, bytes: fallback, kind: 'png' })
+          continue
+        }
+        const size = await readImageSize(src)
+        docImages.push({ src, bytes: fetched.bytes, kind: fetched.kind, width: size.w, height: size.h })
+      } else {
+        failedCount += 1
+        if (fallback) docImages.push({ src, bytes: fallback, kind: 'png' })
+      }
+    } catch (_) {
+      failedCount += 1
+      if (fallback) docImages.push({ src, bytes: fallback, kind: 'png' })
+    }
+  }
+  return { docImages, failedCount, total: unique.length }
+}
+
+/**
+ * 导出 Word(.docx)：画板代码块与正文图片（粘贴上传/本地文件/远程链接）全部作为嵌入式图片进入 Word，
+ * 尺寸、比例、旋转、对齐跟随编辑器预览；图片加载异常时给出提示，不输出图片源码。
  */
 async function exportWordDocument(base, md, ed) {
   flashNotice('正在生成 Word…')
   try {
     const boardImages = await rasterizeBoardsInMarkdown(md, (svg) => rasterizeSvg(svg))
-    const bytes = buildDocxBytes({ title: base, markdown: md, boardImages })
+    const { docImages, failedCount, total } = await collectDocImages(md)
+    const bytes = buildDocxBytes({ title: base, markdown: md, boardImages, docImages })
     triggerBlobDownload(new Blob([bytes], { type: DOCX_MIME }), `${base}.docx`)
     if (ed) {
       ed.dataset.lastExport = 'word'
       ed.dataset.lastExportFile = `${base}.docx`
     }
-    flashNotice('已导出 Word(.docx)')
+    if (failedCount > 0) flashNotice(`已导出 Word(.docx)，${failedCount}/${total} 张远程图片加载失败，已用占位图替代`)
+    else flashNotice('已导出 Word(.docx)')
   } catch (err) {
     flashNotice('Word 导出失败：' + (err?.message || '未知错误'), true)
   }
@@ -3089,15 +3663,23 @@ async function exportWordDocument(base, md, ed) {
  */
 async function exportPdfDocument(base, md, ed) {
   flashNotice('正在生成 PDF…')
+  let failedCount = 0
   try {
     const font = await loadPdfFont()
-    const bytes = await markdownToPdfBytes(md, { title: base, font, loadImage: fetchImageBytes, rasterize: rasterizeSvg })
+    const bytes = await markdownToPdfBytes(md, {
+      title: base,
+      font,
+      loadImage: fetchImageBytes,
+      rasterize: rasterizeSvg,
+      onImageError: () => { failedCount += 1 },
+    })
     triggerBlobDownload(new Blob([bytes], { type: 'application/pdf' }), `${base}.pdf`)
     if (ed) {
       ed.dataset.lastExport = 'pdf'
       ed.dataset.lastExportFile = `${base}.pdf`
     }
-    flashNotice('已导出 PDF')
+    if (failedCount > 0) flashNotice(`已导出 PDF，${failedCount} 张图片加载失败，已用占位框替代`)
+    else flashNotice('已导出 PDF')
   } catch (_) {
     openPrintPreviewPdf(base, buildExportHtml(base, renderMarkdown(md)), ed)
   }
@@ -3558,6 +4140,21 @@ async function rowAction(action) {
     else openBoardEditor(null, anchor)
     return
   }
+  if (action === 'table') {
+    const anchor = rowBlock.value && ed.contains(rowBlock.value) ? rowBlock.value : null
+    hideRowBar()
+    if (anchor) {
+      const sel = window.getSelection()
+      const range = document.createRange()
+      range.setStartAfter(anchor)
+      range.collapse(true)
+      sel?.removeAllRanges()
+      sel?.addRange(range)
+    }
+    insertTable(2, 2)
+    flashNotice('已插入表格')
+    return
+  }
   // ---------- 有文字选中：只对选中文字生效 ----------
   if (rowMode.value === 'selection' && rowSelection && !rowSelection.collapsed) {
     try {
@@ -3777,6 +4374,55 @@ function onEditorClick(event) {
   const ed = editorRef.value
   const target = event.target
   if (!ed || !target) return
+  // 表格单元格：激活表格悬浮菜单，行首/列头选中整行/整列
+  const cell = target.closest?.('td, th')
+  const table = cell?.closest?.('table')
+  if (cell && table && ed.contains(table)) {
+    const tr = cell.parentElement
+    const cIndex = Array.from(tr.children).indexOf(cell)
+    const isRowHead = cIndex === 0 && event.offsetX < 14
+    const isColHead = tr.parentElement?.tagName === 'THEAD' || event.offsetY < 12
+    if (isRowHead || isColHead) {
+      const axis = isColHead ? 'col' : 'row'
+      const index = isColHead ? cIndex : tableRows(table).indexOf(tr)
+      const add = event.ctrlKey || event.metaKey
+      const range = event.shiftKey
+      if (!add && !range) {
+        tableCellEls(table).forEach((td) => td.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
+        tableSel.multi = []
+        tableSel.type = axis
+        tableSel.multi = [index]
+      } else if (range && tableSel.multi.length) {
+        tableCellEls(table).forEach((td) => td.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
+        const start = tableSel.multi[0]
+        const lo = Math.min(start, index), hi = Math.max(start, index)
+        tableSel.multi = Array.from({ length: axis === 'col' ? (tr.children.length) : tableRows(table).length }, (_, i) => i).filter((i) => i >= lo && i <= hi)
+      } else if (add) {
+        const i = tableSel.multi.indexOf(index)
+        if (i >= 0) tableSel.multi.splice(i, 1)
+        else tableSel.multi.push(index)
+      }
+      tableSel.type = axis
+      if (axis === 'col') tableSel.c = index
+      else tableSel.r = index
+      tableSel.count = tableSel.multi.length
+      tableCellEls(table).forEach((td) => {
+        const ci = Array.from(td.parentElement.children).indexOf(td)
+        const ri = tableRows(table).indexOf(td.parentElement)
+        const hit = axis === 'col' ? tableSel.multi.includes(ci) : tableSel.multi.includes(ri)
+        if (hit) td.classList.add('md-cell-sel', axis === 'col' ? 'md-col-sel' : 'md-row-sel')
+      })
+    } else {
+      tableSel.count = tableCellEls(table).filter((td) => td.classList.contains('md-cell-sel')).length
+    }
+    hideRowBar()
+    hideImageMenu()
+    clearSelectedBoard()
+    tableMenu.table = table
+    activateTable(table, cell, event, true)
+    return
+  }
+  if (tableMenu.visible) hideTableMenu()
   // 首次点击画板：仅选中并显示操作菜单（进入画板 / 复制 / 剪切 / 删除），双击或菜单进入编辑
   const boardEl = target.closest?.('.md-board')
   if (boardEl && ed.contains(boardEl)) {
@@ -4326,6 +4972,8 @@ function onGlobalKeydown(event) {
 function onGlobalMouseDown(event) {
   const target = event.target
   if (!target?.closest?.('[data-md-row-actions]')) hideRowBar()
+  if (!target?.closest?.('[data-md-table-bar]')) tableMenu.visible = false
+  if (!target?.closest?.('[data-md-table-ctx]')) tableCellMenu.visible = false
   if (!target?.closest?.('[data-md-image-menu]')) hideImageMenu()
   if (!target?.closest?.('[data-md-board-menu]') && !target?.closest?.('.md-board')) clearSelectedBoard()
   if (!target?.closest?.('[data-md-import]')) importMenuOpen.value = false
@@ -4339,10 +4987,25 @@ watch(query, () => {
   folderDeleteArmedId.value = ''
 })
 
+/** 表格选中区域滚动出视口时隐藏悬浮工具栏与插入按钮 */
+function onEditorScroll() {
+  if (!tableMenu.visible || !tableMenu.table?.isConnected) return
+  const r = tableMenu.table.getBoundingClientRect()
+  if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
+    hideTableMenu()
+    tableInserts.col = []
+    tableInserts.row = []
+    tableInsertMenu.visible = false
+  } else {
+    refreshTableInserts()
+  }
+}
+
 onMounted(() => {
   loadAll()
   window.addEventListener('keydown', onGlobalKeydown)
   document.addEventListener('mousedown', onGlobalMouseDown)
+  window.addEventListener('scroll', onEditorScroll, true)
 })
 
 onUnmounted(() => {
@@ -4354,6 +5017,7 @@ onUnmounted(() => {
   clearTimeout(rowFeedbackTimer)
   window.removeEventListener('keydown', onGlobalKeydown)
   document.removeEventListener('mousedown', onGlobalMouseDown)
+  window.removeEventListener('scroll', onEditorScroll, true)
 })
 </script>
 
@@ -4473,11 +5137,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 1px;
-  padding: 3px 5px;
-  border-radius: 8px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 3px 6px;
+  border-radius: 10px;
+  border: 1px solid #e8eef6;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.06);
   white-space: nowrap;
 }
 .md-row-heading {
@@ -4794,6 +5459,96 @@ onUnmounted(() => {
 }
 .md-doc-editor :deep(table) { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
 .md-doc-editor :deep(th),
-.md-doc-editor :deep(td) { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+.md-doc-editor :deep(td) { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; position: relative; }
 .md-doc-editor :deep(th) { background: #f8fafc; font-weight: 600; }
+.md-doc-editor :deep(td.md-cell-sel),
+.md-doc-editor :deep(th.md-cell-sel) { background: #dbeafe !important; box-shadow: inset 0 0 0 1.5px #3b82f6; }
+.md-doc-editor :deep(td.md-row-sel),
+.md-doc-editor :deep(th.md-row-sel) { background: #eff6ff !important; }
+.md-doc-editor :deep(td.md-col-sel),
+.md-doc-editor :deep(th.md-col-sel) { background: #eff6ff !important; }
+.md-doc-editor :deep(.md-cell-img) { max-width: 100%; height: auto; border-radius: 6px; display: block; margin: 4px 0; }
+.md-table-bar { gap: 2px; }
+.md-table-color-btn,
+.md-table-size-btn { position: relative; overflow: hidden; cursor: pointer; }
+.md-table-color-input,
+.md-table-size-range { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.md-table-color-input { width: 1px; height: 1px; left: 2px; top: 2px; }
+.md-table-ctx { gap: 2px; }
+/* 文档表格：行列选中热区视觉提示（顶/左细条） */
+.md-doc-editor :deep(td::before),
+.md-doc-editor :deep(th::before) {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  cursor: copy;
+  background: transparent;
+  z-index: 2;
+  transition: background-color 0.12s ease;
+}
+.md-doc-editor :deep(td::after),
+.md-doc-editor :deep(th::after) {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: copy;
+  background: transparent;
+  z-index: 2;
+  transition: background-color 0.12s ease;
+}
+.md-doc-editor :deep(td:hover::before),
+.md-doc-editor :deep(th:hover::before) {
+  background: rgba(59, 130, 246, 0.32);
+}
+.md-doc-editor :deep(td:hover::after),
+.md-doc-editor :deep(th:hover::after) {
+  background: rgba(59, 130, 246, 0.32);
+}
+.md-doc-editor :deep(td.md-col-sel::before),
+.md-doc-editor :deep(th.md-col-sel::before),
+.md-doc-editor :deep(td.md-row-sel::after),
+.md-doc-editor :deep(th.md-row-sel::after) {
+  background: rgba(59, 130, 246, 0.55);
+}
+/* 文档表格插入行列按钮：悬停到分界线附近才显示，移走隐藏 */
+.md-table-insert {
+  position: fixed;
+  z-index: 82;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #3b82f6;
+  background: #fff;
+  color: #2563eb;
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease, transform 0.12s ease;
+}
+.md-table-insert::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: -9px;
+  right: -9px;
+}
+.md-table-insert:hover { opacity: 1; }
+.md-table-insert-col { transform: translate(-50%, -50%); }
+.md-table-insert-row { transform: translate(-50%, -50%); }
+.md-table-insert:hover { background: #3b82f6; color: #fff; }
+.md-table-insert-col:hover, .md-table-insert-row:hover { transform: translate(-50%, -50%) scale(1.12); }
+.md-table-insert-menu { gap: 3px; }
 </style>

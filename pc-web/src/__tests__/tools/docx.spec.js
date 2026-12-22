@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest'
-import { buildDocxBytes, buildDocxBlob, buildZip, docxToMarkdown, readZipEntries, DOCX_MIME } from '../../utils/docx'
+import { buildDocxBytes, buildDocxBlob, buildZip, docxToMarkdown, readZipEntries, DOCX_MIME, scanMarkdownImages } from '../../utils/docx'
 
 describe('Word(.docx) 零依赖导出 / 导入', () => {
   it('导出为合法 ZIP（PK 头、docx MIME、包含核心 XML 条目）', async () => {
@@ -109,5 +109,42 @@ describe('Word(.docx) 零依赖导出 / 导入', () => {
     expect(read).toHaveLength(1)
     expect(read[0].name).toBe('目录/文件.md')
     expect(new TextDecoder().decode(read[0].data)).toBe('# 内容')
+  })
+
+  it('正文图片作为嵌入式图片导出：dataURL 打包进 media，正文不输出图片源码', () => {
+    // 1x1 PNG（透明像素）
+    const png1px = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
+    const dataUrl = `data:image/png;base64,${btoa(String.fromCharCode(...png1px))}`
+    const md = `# 标题\n\n![截图](${dataUrl} "w=320 h=160 align=center rot=90")\n\n正文段落\n\n行内图片 ![内图](${dataUrl}) 结束`
+    const bytes = buildDocxBytes({ title: '图片导出', markdown: md })
+    const raw = new TextDecoder('latin1').decode(bytes)
+    // 图片以 media 资源进入 ZIP，document.xml 里是 drawing 引用而非 base64 文本
+    expect(raw).toContain('word/media/img1.png')
+    expect(raw).toContain('rIdImg1')
+    expect(raw).toContain('<w:drawing>')
+    expect(raw).not.toContain('iVBORw0KGgo')
+    expect(raw).not.toContain('data:image/png')
+    expect(raw).not.toContain('![截图]')
+    // 尺寸/旋转/对齐参数生效（320px→EMU、旋转 90°=5400000、居中 jc）
+    expect(raw).toContain('rot="5400000"')
+    expect(raw).toContain('<w:jc w:val="center"/>')
+  })
+
+  it('scanMarkdownImages 识别独立行与行内图片并解析样式参数', () => {
+    const md = '前文 ![a](http://x/1.png) 中\n\n![b](https://y/2.jpg "w=200 align=left")\n\n尾文'
+    const imgs = scanMarkdownImages(md)
+    expect(imgs).toHaveLength(2)
+    expect(imgs[0].standalone).toBe(false)
+    expect(imgs[1].standalone).toBe(true)
+    expect(imgs[1].params).toMatchObject({ w: 200, align: 'left' })
+  })
+
+  it('远程图片加载失败时用占位图占位，不输出源码', () => {
+    const md = '![远程图](http://127.0.0.1:1/broken.png)'
+    const bytes = buildDocxBytes({ title: '占位', markdown: md })
+    // document.xml 区域是 UTF-8 文本，用 utf8 解码检查中文占位
+    const utf8 = new TextDecoder('utf-8').decode(bytes)
+    expect(utf8).toContain('图片：远程图')
+    expect(utf8).not.toContain('http://127.0.0.1:1/broken.png')
   })
 })

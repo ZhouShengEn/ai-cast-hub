@@ -212,7 +212,38 @@
           </div>
         </div>
 
-        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" data-archive-message-list>
+        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" :style="chatBgStyle" :data-chat-dark="CHAT_BACKGROUNDS.find(t=>t.id===bgId)?.dark ? 'true' : undefined" data-archive-message-list>
+          <!-- 背景样式选择 -->
+          <div class="relative float-right ml-2 -mt-1" data-chat-bg-menu>
+            <button
+              type="button"
+              class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-primary-600 hover:bg-white/80 border border-surface-100"
+              title="对话背景"
+              data-chat-bg-toggle
+              @click="bgMenuOpen = !bgMenuOpen"
+            >🎨</button>
+            <div
+              v-if="bgMenuOpen"
+              class="absolute right-0 top-8 z-40 w-36 rounded-xl border border-surface-200 bg-white shadow-lg p-1.5"
+              data-chat-bg-picker
+            >
+              <div class="px-2 py-1 text-[10px] text-gray-400">对话背景样式</div>
+              <button
+                v-for="t in CHAT_BACKGROUNDS"
+                :key="t.id"
+                type="button"
+                class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-50 text-left"
+                :class="t.id === bgId ? 'bg-primary-50' : ''"
+                :data-chat-bg-option="t.id"
+                @click="pickBackground(t.id)"
+              >
+                <span class="w-4 h-4 rounded border border-gray-200 shrink-0" :style="{ background: t.css }"></span>
+                <span class="text-xs text-gray-700">{{ t.label }}</span>
+                <span v-if="t.id === bgId" class="ml-auto text-primary-600 text-xs">✓</span>
+              </button>
+            </div>
+          </div>
+          <div class="clear-both"></div>
           <div v-if="!messages.length && !outgoing.length" class="archive-empty">
             <span class="archive-empty-icon">
               <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -485,7 +516,7 @@
             <textarea
               v-model="draft"
               rows="2"
-              :placeholder="isMobile ? '输入消息，可粘贴图片/文件' : '输入消息，Enter 发送，Shift / Ctrl + Enter 换行，可粘贴图片/文件'"
+              :placeholder="isMobile ? '输入消息，可粘贴图片/文件' : '输入消息，Enter 发送，可粘贴图片/文件'"
               data-archive-input
               @input="autoGrow"
               @keydown="onInputKeydown"
@@ -680,6 +711,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import archiveApi from '../api/messageArchive'
+import { CHAT_BACKGROUNDS, getChatBackgroundId, setChatBackgroundId, chatBackgroundStyle } from '../utils/chatBackground'
 import FileTypeIcon from '../components/common/FileTypeIcon.vue'
 import ImagePreviewModal from '../components/common/ImagePreviewModal.vue'
 import FilePreviewModal from '../components/common/FilePreviewModal.vue'
@@ -743,6 +775,20 @@ const status = ref({ text: '', error: false })
 const menu = ref({ open: false, x: 0, y: 0, message: null })
 const fileInputEl = ref(null)
 const listEl = ref(null)
+
+// 对话背景样式（与 AI 对话共用主题与持久化）
+const bgMenuOpen = ref(false)
+const bgId = ref(getChatBackgroundId())
+const chatBgStyle = computed(() => chatBackgroundStyle(bgId.value))
+function pickBackground(id) {
+  bgId.value = id
+  setChatBackgroundId(id)
+  bgMenuOpen.value = false
+}
+function onBgDocClick(event) {
+  if (!bgMenuOpen.value) return
+  if (!event.target?.closest?.('[data-chat-bg-menu]')) bgMenuOpen.value = false
+}
 const columnsEl = ref(null)
 const convWidth = ref(240)
 const fileWidth = ref(260)
@@ -1787,12 +1833,14 @@ function formatSize(bytes) {
 onMounted(() => {
   loadConversations()
   window.addEventListener('mousedown', onGlobalDown)
+  document.addEventListener('click', onBgDocClick)
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('paste', onWindowPaste)
 })
 onUnmounted(() => {
   stopResize()
   window.removeEventListener('mousedown', onGlobalDown)
+  document.removeEventListener('click', onBgDocClick)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('paste', onWindowPaste)
   for (const id of Object.keys(previewUrls)) revokePreview(id)
@@ -1821,6 +1869,11 @@ onUnmounted(() => {
 /* ================= 聊天区 ================= */
 .archive-chat {
   background-color: #f5f7fc;
+}
+/* 深色背景主题下保持可读性（气泡仍为白底） */
+.archive-chat[data-chat-dark="true"] .archive-empty .text-gray-500,
+.archive-chat[data-chat-dark="true"] .archive-empty .text-gray-400 {
+  color: #cbd5e1;
 }
 .archive-empty {
   height: 100%;
