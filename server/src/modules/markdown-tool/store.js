@@ -231,9 +231,38 @@ function reorder(kind, orderedIds) {
   return { ok: true };
 }
 
+/**
+ * 目录与文档同层混排：按传入的显式 sortOrder 同时写两类集合，
+ * 保证跨类型共享同一排序序号（拖到目录下方不会跳回最上、目录也不会沉底）。
+ * entries: [{ kind: 'folder'|'file', id, sortOrder }]
+ */
+function reorderMixed(entries) {
+  if (!Array.isArray(entries)) return { error: '排序参数无效' };
+  const maps = { folder: new Map(), file: new Map() };
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const kind = entry.kind === 'folder' ? 'folder' : 'file';
+    const id = String(entry.id ?? '');
+    const order = Number(entry.sortOrder);
+    if (!id || !Number.isFinite(order)) continue;
+    maps[kind].set(id, order);
+  }
+  for (const kind of ['folder', 'file']) {
+    const orders = maps[kind];
+    if (!orders.size) continue;
+    const list = kind === 'folder' ? readFolders() : readFiles();
+    const next = list.map((item) => ({
+      ...item,
+      sort_order: orders.has(String(item.id)) ? orders.get(String(item.id)) : Number(item.sort_order) || 0,
+    }));
+    dataStore.set(kind === 'folder' ? KEY_FOLDERS : KEY_FILES, next);
+  }
+  return { ok: true };
+}
+
 module.exports = {
   listFiles, listFolders, findFile, getFile, findFolder,
   createFile, updateFile, deleteFile,
   createFolder, updateFolder, deleteFolder,
-  reorder,
+  reorder, reorderMixed,
 };

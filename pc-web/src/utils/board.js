@@ -111,7 +111,7 @@ export function isUmlStructuredKind(nodeOrKind) {
 }
 export function isMindKind(nodeOrKind) {
   const kind = typeof nodeOrKind === 'string' ? nodeOrKind : nodeOrKind?.kind
-  return ['mindmap', 'tree'].includes(shapeKindOf(kind))
+  return ['mindmap', 'mindmap_v', 'tree'].includes(shapeKindOf(kind))
 }
 export const CHART_KINDS = ['chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
 export const CHART_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444']
@@ -337,7 +337,7 @@ export function getShapeMeta(kind) {
 
 /* ---------- 归一化图形路径（0..100 视图，编辑器与图标共用） ---------- */
 
-const CSS_BOX_SHAPES = new Set(['rect', 'round', 'root', 'step', 'start', 'end', 'ellipse', 'circle', 'frame', 'text', 'mindmap', 'tree'])
+const CSS_BOX_SHAPES = new Set(['rect', 'round', 'root', 'step', 'start', 'end', 'ellipse', 'circle', 'frame', 'text', 'mindmap', 'mindmap_v', 'tree'])
 
 const P = (d, fill = 'fill', opacity = 1) => ({ d, fill, opacity })
 
@@ -1397,29 +1397,38 @@ export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
       ? `M${x1} ${y1} L${mx + offX} ${my + offY} L${x2} ${y2}`
       : `M${x1} ${y1} L${x2} ${y2}`
   } else if (route === 'elbow') {
-    // 纯正交折线：所有段水平或垂直，末段严格垂直于目标图形接入边，箭头不斜插；不自交、不回折
+    // 纯正交折线：始段严格垂直于起点边、末段严格垂直于目标边（箭头从外部指向图形内部），所有段水平或垂直
     const fromH = fromSide === 'left' || fromSide === 'right'
     const toH = toSide === 'left' || toSide === 'right'
     const signH = (side) => (side === 'right' || side === 'bottom' ? 1 : -1)
-    const startDir = fromH ? signH(fromSide) : signH(fromSide)
-    const endDir = toH ? signH(toSide) : signH(toSide)
     const stub = Math.max(18, Math.min(48, Math.abs(toH ? x2 - x1 : y2 - y1) * 0.25))
-    const sx = fromH ? x1 + startDir * stub : x1
-    const sy = fromH ? y1 : y1 + startDir * stub
-    const ex = toH ? x2 + endDir * stub : x2
-    const ey = toH ? y2 : y2 + endDir * stub
+    const p1x = x1 + (fromH ? signH(fromSide) * stub : 0)
+    const p1y = y1 + (fromH ? 0 : signH(fromSide) * stub)
+    const p2x = x2 + (toH ? signH(toSide) * stub : 0)
+    const p2y = y2 + (toH ? 0 : signH(toSide) * stub)
     if (fromH && toH) {
-      const bx = Math.round((sx + ex) / 2 + offX)
-      d = `M${x1} ${y1} L${bx} ${y1} L${bx} ${y2} L${x2} ${y2}`
+      if (Math.abs(y1 - y2) < 0.5 && !offX && !offY) {
+        // 同向水平且已对齐：直接一条水平线，避免生成重复拐点
+        d = `M${x1} ${y1} L${x2} ${y2}`
+      } else {
+        const bx = Math.round((p1x + p2x) / 2 + offX)
+        d = `M${x1} ${y1} L${p1x} ${y1} L${bx} ${y1} L${bx} ${y2} L${p2x} ${y2} L${x2} ${y2}`
+      }
     } else if (!fromH && !toH) {
-      const by = Math.round((sy + ey) / 2 + offY)
-      d = `M${x1} ${y1} L${x1} ${by} L${x2} ${by} L${x2} ${y2}`
+      if (Math.abs(x1 - x2) < 0.5 && !offX && !offY) {
+        d = `M${x1} ${y1} L${x2} ${y2}`
+      } else {
+        const by = Math.round((p1y + p2y) / 2 + offY)
+        d = `M${x1} ${y1} L${x1} ${p1y} L${x1} ${by} L${x2} ${by} L${x2} ${p2y} L${x2} ${y2}`
+      }
     } else if (fromH && !toH) {
-      const hy = Math.round((y1 + ey) / 2 + offY)
-      d = `M${x1} ${y1} L${ex} ${y1} L${ex} ${hy} L${x2} ${hy} L${x2} ${y2}`
+      // 起点水平出、终点竖直入（末段从外部垂直指向目标边框）
+      const bx = Math.round((p1x + x2) / 2 + offX)
+      d = `M${x1} ${y1} L${p1x} ${y1} L${bx} ${y1} L${bx} ${p2y} L${x2} ${p2y} L${x2} ${y2}`
     } else {
-      const vx = Math.round((sx + x2) / 2 + offX)
-      d = `M${x1} ${y1} L${x1} ${ey} L${vx} ${ey} L${vx} ${y2} L${x2} ${y2}`
+      // 起点竖直出、终点水平入
+      const by = Math.round((p1y + p2y) / 2 + offY)
+      d = `M${x1} ${y1} L${x1} ${p1y} L${x1} ${by} L${p2x} ${by} L${p2x} ${y2} L${x2} ${y2}`
     }
   } else if (hasAnchor) {
     // 曲线：按锚点所在边的法线方向出/入，保证箭头始终垂直指向目标图形边缘
@@ -1471,21 +1480,31 @@ export function lifelineSvgInner(node, w, h) {
   const stroke = safeColor(node?.stroke) || '#475569'
   const fill = safeColor(node?.fill) || '#ffffff'
   const cx = w / 2
-  const topH = kind === 'uml_actor_lifeline' ? 42 : 32
-  const lineTop = topH
   const parts = []
+  let topH = 32
+  const r2 = (v) => Math.round(v * 100) / 100
   if (kind === 'uml_lifeline') {
-    parts.push(`<rect x="${Math.max(4, cx - 42)}" y="2" width="${Math.min(84, w - 8)}" height="${topH - 4}" rx="3" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="1.4"></rect>`)
+    // 顶部对象框宽度随图形宽度一起伸缩（拉宽节点时一起变宽）
+    const boxW = Math.max(48, w - 8)
+    const boxH = 28
+    topH = boxH + 4
+    parts.push(`<rect x="${r2(Math.max(4, cx - boxW / 2))}" y="2" width="${r2(boxW)}" height="${boxH}" rx="3" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="1.4"></rect>`)
     const label = String(node?.label || node?.uml?.name || '').slice(0, 30)
-    if (label) parts.push(`<text x="${cx}" y="${topH / 2 + 4}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(label, Math.min(84, w - 8) - 8, 11))}</text>`)
+    if (label) parts.push(`<text x="${r2(cx)}" y="${boxH / 2 + 6}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(label, boxW - 12, 11))}</text>`)
   } else {
-    // 小人：固定尺寸，头部圆 + 身体/手臂/腿
-    const cy = topH / 2
-    parts.push(`<circle cx="${cx}" cy="${cy - 11}" r="5" fill="none" stroke="${esc(stroke)}" stroke-width="1.4"></circle>`)
-    parts.push(`<path d="M${cx} ${cy - 6} V${cy + 6} M${cx - 10} ${cy - 1} H${cx + 10} M${cx} ${cy + 6} L${cx - 8} ${cy + 16} M${cx} ${cy + 6} L${cx + 8} ${cy + 16}" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
+    // 角色小人：随图形宽度等比放大并保持居中，顶部高度同步；名称显示在小人下方
+    const k = Math.max(0.85, Math.min(2.8, (w - 8) / 72))
+    const figH = Math.round(40 * k)
+    topH = figH + 18
+    parts.push(`<g transform="translate(${r2(cx)} 2) scale(${r2(k)})">`)
+    parts.push('<circle cx="0" cy="9" r="5" fill="none" stroke="' + esc(stroke) + '" stroke-width="1.4"></circle>')
+    parts.push(`<path d="M0 14 V26 M-10 18 H10 M0 26 L-8 37 M0 26 L8 37" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
+    parts.push('</g>')
+    const label = String(node?.label || node?.uml?.name || '').slice(0, 30)
+    if (label) parts.push(`<text x="${r2(cx)}" y="${figH + 12}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(label, w - 12, 11))}</text>`)
   }
   // 下方虚线：随 h 变化，顶部固定
-  const dash = dashedSegments(cx, lineTop, cx, Math.max(lineTop + 4, h - 6))
+  const dash = dashedSegments(cx, topH, cx, Math.max(topH + 4, h - 6))
   parts.push(`<path d="${dash}" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
   return parts.join('')
 }
@@ -2648,7 +2667,7 @@ export function layoutMindTree(board, rootId) {
   const byId = new Map(nodes.map((n) => [String(n.id), n]))
   const root = byId.get(String(rootId))
   if (!root) return []
-  const dir = root.dir === 'v' || root.dir === 'h' ? root.dir : (shapeKindOf(root) === 'tree' ? 'v' : 'h')
+  const dir = root.dir === 'v' || root.dir === 'h' ? root.dir : (shapeKindOf(root) === 'tree' || shapeKindOf(root) === 'mindmap_v' ? 'v' : 'h')
   const kids = new Map()
   for (const e of edges) {
     const f = String(e.from)
@@ -2801,6 +2820,7 @@ export function createBoardShape(kind, x = 0, y = 0, label = '') {
   else if (isSwimlaneKind(shape)) node.pools = defaultPools()
   else if (UML_STRUCTURED_KINDS.includes(shape)) node.uml = defaultUmlData(shape)
   else if (shape === 'mindmap') node.dir = 'h'
+  else if (shape === 'mindmap_v') node.dir = 'v'
   else if (shape === 'tree') node.dir = 'v'
   else if (shape === 'note') { node.fill = '#fef9c3'; node.stroke = '#eab308' }
   return node

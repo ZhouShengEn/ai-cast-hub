@@ -113,7 +113,7 @@
         class="flex-1 min-h-0 overflow-y-auto px-1.5 py-1.5 space-y-0.5"
         data-md-tree-body
         @dragover.prevent
-        @drop.self.prevent="onRootDrop"
+        @drop.prevent="onRootDrop"
       >
         <!-- 检索结果 -->
         <template v-if="query.trim()">
@@ -420,6 +420,34 @@
           <option value="pre">代码块</option>
         </select>
         <span class="md-tool-sep"></span>
+        <select
+          class="md-block-select"
+          :value="docToolFont.family"
+          title="字体"
+          aria-label="字体"
+          data-md-tool-font
+          @change="applyDocToolFont('family', $event.target.value)"
+        >
+          <option value="">字体</option>
+          <option v-for="f in BOARD_FONT_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
+        </select>
+        <select
+          class="md-block-select"
+          :value="docToolFont.size"
+          title="字号"
+          aria-label="字号"
+          data-md-tool-fontsize
+          @change="applyDocToolFont('size', $event.target.value)"
+        >
+          <option value="">字号</option>
+          <option v-for="s in LEAD_FONT_SIZES" :key="s" :value="String(s)">{{ s }}</option>
+        </select>
+        <label
+          class="md-tool-btn md-tool-color"
+          title="字体颜色"
+          :style="{ color: docToolFont.color || '' }"
+        >A<input type="color" data-md-tool-fontcolor :value="docColorInputValue(docToolFont.color || '#1e293b', '#1e293b')" @input="applyDocToolFont('color', $event.target.value)" /></label>
+        <span class="md-tool-sep"></span>
         <button type="button" class="md-tool-btn font-bold" title="加粗 (Ctrl/⌘ + B)" data-md-cmd="bold" @click="execCmd('bold')">B</button>
         <button type="button" class="md-tool-btn italic" title="斜体 (Ctrl/⌘ + I)" data-md-cmd="italic" @click="execCmd('italic')">I</button>
         <button type="button" class="md-tool-btn line-through" title="删除线" data-md-cmd="strike" @click="execCmd('strikeThrough')">S</button>
@@ -626,9 +654,11 @@
       v-if="currentFile && rowPlus.visible && leadIcon.mode === 'insert'"
       type="button"
       class="md-row-plus"
+      :class="{ 'is-active': rowInsertMenu.visible }"
       :style="{ top: rowPlus.top + 'px', left: rowPlus.left + 'px' }"
       title="在下方插入内容"
       aria-label="插入内容"
+      :data-md-row-plus-active="rowInsertMenu.visible ? '1' : '0'"
       data-md-row-plus
       @mousedown.stop.prevent
       @mouseenter="cancelRowPlusHide"
@@ -640,13 +670,15 @@
       v-else-if="currentFile && rowPlus.visible && leadIcon.mode === 'block'"
       type="button"
       class="md-row-lead"
-      :class="{ 'is-dragging': leadDrag.active, 'is-board': leadIcon.kind === 'board', 'is-table': leadIcon.kind === 'table' }"
+      :class="{ 'is-dragging': leadDrag.active, 'is-active': leadMenu.visible, 'is-board': leadIcon.kind === 'board', 'is-table': leadIcon.kind === 'table', 'is-textdraw': leadIcon.kind === 'textdraw' }"
       :style="{ top: rowPlus.top + 'px', left: rowPlus.left + 'px' }"
-      :title="leadIcon.title"
+      :title="leadIcon.title + '（单击打开操作栏，长按/右击拖动调整位置）'"
       :aria-label="leadIcon.title"
       :data-md-row-lead-kind="leadIcon.kind"
+      :data-md-row-lead-active="leadMenu.visible ? '1' : '0'"
       data-md-row-lead-icon
-      @mousedown.stop.prevent="onLeadIconPointerDown"
+      @mousedown.stop.prevent="onLeadIconPointerDown($event)"
+      @contextmenu.stop.prevent
       @mouseenter="cancelRowPlusHide"
       @mouseleave="scheduleRowPlusHide"
     >
@@ -660,7 +692,11 @@
         <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5-9 9" />
       </svg>
       <svg v-else-if="leadIcon.kind === 'textdraw'" class="md-row-lead-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="4" width="7" height="5" rx="1" /><rect x="14" y="15" width="7" height="5" rx="1" /><path d="M10 6.5h5.5v8.5M8.5 9v4.5H14" />
+        <rect x="3" y="4" width="18" height="16" rx="2.5" />
+        <path d="M7 15.5l3.2-4 2.8 2.2 4-5.2" />
+        <circle cx="7" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="10.2" cy="11.5" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="13" cy="13.7" r="1.1" fill="currentColor" stroke="none" />
       </svg>
       <span v-else class="md-row-lead-text">{{ leadIcon.text }}</span>
     </button>
@@ -927,6 +963,33 @@
         <option value="h5">标题 5</option>
         <option value="h6">标题 6</option>
       </select>
+      <select
+        class="md-row-heading md-row-font"
+        :value="rowFont.family"
+        title="字体"
+        aria-label="字体"
+        data-md-row-font
+        @change="onRowFontChange('family', $event.target.value)"
+      >
+        <option value="">字体</option>
+        <option v-for="f in BOARD_FONT_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
+      </select>
+      <select
+        class="md-row-heading md-row-font"
+        :value="rowFont.size"
+        title="字号"
+        aria-label="字号"
+        data-md-row-fontsize
+        @change="onRowFontChange('size', $event.target.value)"
+      >
+        <option value="">字号</option>
+        <option v-for="s in LEAD_FONT_SIZES" :key="s" :value="String(s)">{{ s }}</option>
+      </select>
+      <label
+        class="md-row-btn md-tool-color"
+        title="字体颜色"
+        :style="{ color: rowFont.color || '' }"
+      >A<input type="color" data-md-row-fontcolor :value="docColorInputValue(rowFont.color || '#1e293b', '#1e293b')" @input="onRowFontChange('color', $event.target.value)" /></label>
       <span class="md-row-sep"></span>
       <button type="button" class="md-row-btn" title="无序列表" data-md-row-action="list-ul" @click="rowAction('list-ul')">•≡</button>
       <button type="button" class="md-row-btn" title="有序列表" data-md-row-action="list-ol" @click="rowAction('list-ol')">1≡</button>
@@ -1152,7 +1215,7 @@
           <div
             class="md-mermaid-zoom-content"
             data-md-mermaid-zoom-content
-            :style="{ transform: `translate(${mermaidZoom.tx}px, ${mermaidZoom.ty}px) scale(${mermaidZoom.scale})` }"
+            :style="{ transform: `translate(-50%, -50%) translate(${mermaidZoom.tx}px, ${mermaidZoom.ty}px) scale(${mermaidZoom.scale})` }"
             v-html="mermaidZoom.svg"
           ></div>
         </div>
@@ -1290,6 +1353,118 @@ const leadMenu = reactive({
   fontSize: '14', fontFamily: '', fontColor: '', heading: 'h1', align: '',
   bold: false, italic: false, underline: false, strike: false, tableHeader: false,
 })
+/** 顶部工具栏 / 行右键菜单的字体、字号、字体颜色状态（与块上 data-md-font-* 同步） */
+const docToolFont = reactive({ family: '', size: '', color: '' })
+const rowFont = reactive({ family: '', size: '', color: '' })
+const FONT_FIELD_ATTRS = {
+  family: 'data-md-font-family',
+  size: 'data-md-font-size',
+  color: 'data-md-font-color',
+}
+/** 把块上的字体属性同步为可在编辑器实时看到的内联样式（此前只写 data 属性不生效） */
+function applyBlockFontStyle(block) {
+  if (!block?.style) return
+  const family = block.getAttribute('data-md-font-family') || ''
+  const size = block.getAttribute('data-md-font-size') || ''
+  const color = block.getAttribute('data-md-font-color') || ''
+  block.style.fontFamily = family ? `'${family}'` : ''
+  block.style.fontSize = size ? `${Math.max(10, Math.min(72, Number(size) || 14))}px` : ''
+  block.style.color = color || ''
+}
+function readBlockFontState(block) {
+  return {
+    family: block?.getAttribute?.('data-md-font-family') || '',
+    size: block?.getAttribute?.('data-md-font-size') || '',
+    color: block?.getAttribute?.('data-md-font-color') || '',
+  }
+}
+function setBlockFontField(block, field, value) {
+  const attr = FONT_FIELD_ATTRS[field]
+  if (!block || !attr) return
+  const text = String(value ?? '').trim()
+  if (!text) block.removeAttribute(attr)
+  else if (field === 'size') block.setAttribute(attr, String(Math.max(10, Math.min(72, Number(text) || 14))))
+  else block.setAttribute(attr, text)
+  applyBlockFontStyle(block)
+}
+function applyFocusedBlockFont(block, field, value) {
+  setBlockFontField(block, field, value)
+  handleEditorInput()
+}
+/** 当前光标/选区所在的顶层块（工具栏字体控件作用对象） */
+function currentFontTargetBlocks() {
+  const ed = editorRef.value
+  if (!ed) return []
+  const out = []
+  const sel = window.getSelection()
+  if (sel && sel.rangeCount) {
+    const range = sel.getRangeAt(0)
+    if (ed.contains(range.startContainer) || ed.contains(range.endContainer)) {
+      if (!range.collapsed) {
+        ed.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div').forEach((el) => {
+          if (el.closest('.md-doc-table, .md-board, .md-mermaid')) return
+          try {
+            if (range.intersectsNode(el)) {
+              const top = topLevelBlockOf(ed, el) || el
+              if (!out.includes(top) && ed.contains(top)) out.push(top)
+            }
+          } catch (_) { /* 忽略节点相交异常 */ }
+        })
+      }
+      if (!out.length) {
+        let node = range.startContainer
+        if (node.nodeType === 3) node = node.parentElement
+        const block = node?.closest?.('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre')
+        const top = block ? topLevelBlockOf(ed, block) || block : null
+        if (top && ed.contains(top)) out.push(top)
+      }
+    }
+  }
+  return out
+}
+/** 顶部工具栏：字体 / 字号 / 字体颜色 */
+function applyDocToolFont(field, value) {
+  const blocks = currentFontTargetBlocks()
+  if (!blocks.length) {
+    flashNotice('请先在正文中定位光标', true)
+    return
+  }
+  blocks.forEach((b) => setBlockFontField(b, field, value))
+  const st = readBlockFontState(blocks[0])
+  docToolFont.family = st.family
+  docToolFont.size = st.size
+  docToolFont.color = st.color
+  handleEditorInput()
+  if (field === 'family') flashNotice(value ? '字体已更新' : '已恢复默认字体')
+  else if (field === 'size') flashNotice(value ? `字号已设为 ${value}` : '已恢复默认字号')
+  else flashNotice('字体颜色已更新')
+}
+/** 行右键菜单：字体 / 字号 / 字体颜色（有选区作用到选区覆盖块，无选区作用于当前行） */
+function onRowFontChange(field, value) {
+  const ed = editorRef.value
+  if (!ed) return
+  let blocks = []
+  if (rowMode.value === 'selection' && rowSelection) {
+    ed.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div').forEach((el) => {
+      if (el.closest('.md-doc-table, .md-board, .md-mermaid')) return
+      try {
+        if (rowSelection.intersectsNode(el)) {
+          const top = topLevelBlockOf(ed, el) || el
+          if (!blocks.includes(top) && ed.contains(top)) blocks.push(top)
+        }
+      } catch (_) { /* 忽略节点相交异常 */ }
+    })
+  }
+  if (!blocks.length && rowBlock.value && ed.contains(rowBlock.value)) blocks = [rowBlock.value]
+  if (!blocks.length) return
+  blocks.forEach((b) => setBlockFontField(b, field, value))
+  const st = readBlockFontState(rowBlock.value && ed.contains(rowBlock.value) ? rowBlock.value : blocks[0])
+  rowFont.family = st.family
+  rowFont.size = st.size
+  rowFont.color = st.color
+  handleEditorInput()
+  flashNotice(field === 'family' ? '字体已更新' : field === 'size' ? '字号已更新' : '字体颜色已更新')
+}
 /** 行首长按拖拽：active 拖拽中，block 被拖块，lineTop/lineLeft/lineWidth 落位指示线 */
 const leadDrag = reactive({ active: false, block: null, lineTop: 0, lineLeft: 0, lineWidth: 0, dropTarget: null, dropAfter: false })
 let leadDragTimer = null
@@ -2056,6 +2231,10 @@ function updateBlockValue() {
     if (!block) return
     const tag = block.tagName.toLowerCase()
     blockValue.value = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre'].includes(tag) ? tag : 'p'
+    const st = readBlockFontState(block)
+    docToolFont.family = st.family
+    docToolFont.size = st.size
+    docToolFont.color = st.color
   } catch (_) {
     /* 忽略选择异常 */
   }
@@ -2641,6 +2820,7 @@ function positionDocTableToolbar() {
 }
 function hideTableMenu() {
   if (docTableCellEdit.active) cancelDocCellEdit()
+  resetDocTableLineMove()
   clearTableSelectionState()
   const prev = tableMenu.wrap
   tableMenu.visible = false
@@ -2885,6 +3065,7 @@ function onEditorPointerDown(event) {
     if (docTableCellEdit.active) commitDocCellEdit()
     ed.focus({ preventScroll: true })
     onDocTableHot(wrap, 'col', Number(colHot.dataset.docColHot), event)
+    beginDocTableLinePress(wrap, 'col', Number(colHot.dataset.docColHot), event)
     return
   }
   const rowHot = target.closest?.('[data-doc-row-hot]')
@@ -2894,6 +3075,7 @@ function onEditorPointerDown(event) {
     if (docTableCellEdit.active) commitDocCellEdit()
     ed.focus({ preventScroll: true })
     onDocTableHot(wrap, 'row', Number(rowHot.dataset.docRowHot), event)
+    beginDocTableLinePress(wrap, 'row', Number(rowHot.dataset.docRowHot), event)
     return
   }
   const cellEl = target.closest?.('[data-doc-cell]')
@@ -3202,33 +3384,314 @@ function tableQuickInsertRow(index) {
 function tableInputDone() {
   if (tableMenu.wrap) handleEditorInput()
 }
+/** 表格选区对应的子表格（用于复制 / 剪切选中列、行、单元格区域） */
+function docTableSubsetMarkdown(t, sel) {
+  const rows = Math.max(1, sel.r2 - sel.r1 + 1)
+  const cols = Math.max(1, sel.c2 - sel.c1 + 1)
+  const cells = []
+  for (let r = sel.r1; r <= sel.r2; r++) {
+    const row = []
+    for (let c = sel.c1; c <= sel.c2; c++) row.push(String(t.cells?.[r]?.[c] ?? ''))
+    cells.push(row)
+  }
+  return docTableToMarkdown(normalizeTable({
+    rows,
+    cols,
+    cells,
+    header: sel.r1 === 0 && t.header,
+    colWidths: Array(cols).fill(1),
+    rowHeights: Array(rows).fill(1),
+  }))
+}
+function remapMergesForLineDelete(merges, axis, a, b) {
+  const cnt = b - a + 1
+  const out = []
+  for (const m of merges || []) {
+    if (axis === 'row') {
+      const start = m.r
+      const end = m.r + m.rs - 1
+      if (end < a) { out.push({ ...m }); continue }
+      if (start > b) { out.push({ ...m, r: m.r - cnt }); continue }
+      if (start >= a && end <= b) continue
+      const removed = Math.min(end, b) - Math.max(start, a) + 1
+      if (start < a) out.push({ ...m, rs: Math.max(1, m.rs - removed) })
+      else out.push({ ...m, r: a, rs: Math.max(1, m.rs - removed) })
+    } else {
+      const start = m.c
+      const end = m.c + m.cs - 1
+      if (end < a) { out.push({ ...m }); continue }
+      if (start > b) { out.push({ ...m, c: m.c - cnt }); continue }
+      if (start >= a && end <= b) continue
+      const removed = Math.min(end, b) - Math.max(start, a) + 1
+      if (start < a) out.push({ ...m, cs: Math.max(1, m.cs - removed) })
+      else out.push({ ...m, c: a, cs: Math.max(1, m.cs - removed) })
+    }
+  }
+  return out
+}
+function filterCellStylesAfterDelete(styles, axis, a, b) {
+  const cnt = b - a + 1
+  const out = {}
+  for (const [key, val] of Object.entries(styles || {})) {
+    let [r, c] = key.split('-').map(Number)
+    if (axis === 'row') {
+      if (r >= a && r <= b) continue
+      if (r > b) r -= cnt
+    } else {
+      if (c >= a && c <= b) continue
+      if (c > b) c -= cnt
+    }
+    out[`${r}-${c}`] = val
+  }
+  return out
+}
+/** 按选区删除：整行删除行、整列删除列、单元格区域清空内容；返回 null 表示表格已被删空 */
+function docTableDeleteSelection(t, sel) {
+  const mode = tableSel.mode
+  let rows = t.cells.map((row) => [...row])
+  let cols = t.cols
+  let colWidths = [...t.colWidths]
+  let rowHeights = [...t.rowHeights]
+  let merges = (t.merges || []).map((m) => ({ ...m }))
+  let cellStyles = t.cellStyles || {}
+  if (mode === 'row') {
+    const cnt = sel.r2 - sel.r1 + 1
+    rows.splice(sel.r1, cnt)
+    rowHeights.splice(sel.r1, cnt)
+    if (!rows.length) return null
+    merges = remapMergesForLineDelete(merges, 'row', sel.r1, sel.r2)
+    cellStyles = filterCellStylesAfterDelete(cellStyles, 'row', sel.r1, sel.r2)
+  } else if (mode === 'col') {
+    const cnt = sel.c2 - sel.c1 + 1
+    if (cols - cnt < 1) return null
+    for (const row of rows) row.splice(sel.c1, cnt)
+    cols -= cnt
+    colWidths.splice(sel.c1, cnt)
+    merges = remapMergesForLineDelete(merges, 'col', sel.c1, sel.c2)
+    cellStyles = filterCellStylesAfterDelete(cellStyles, 'col', sel.c1, sel.c2)
+  } else {
+    for (let r = sel.r1; r <= sel.r2; r++) {
+      for (let c = sel.c1; c <= sel.c2; c++) {
+        if (rows[r]) rows[r][c] = ''
+      }
+    }
+  }
+  return normalizeTable({
+    rows: rows.length,
+    cols,
+    cells: rows,
+    colWidths,
+    rowHeights,
+    header: t.header,
+    merges,
+    cellStyles,
+  })
+}
+/** 在换行/换列时同步移动合并单元格、单元格样式 */
+function remapMergesForLineMove(merges, order, axis) {
+  const inv = []
+  order.forEach((oldIdx, newIdx) => { inv[oldIdx] = newIdx })
+  return (merges || []).map((m) => (axis === 'row' ? { ...m, r: inv[m.r] ?? m.r } : { ...m, c: inv[m.c] ?? m.c }))
+}
+function remapCellStylesForLineMove(styles, order, axis) {
+  const inv = []
+  order.forEach((oldIdx, newIdx) => { inv[oldIdx] = newIdx })
+  const out = {}
+  for (const [key, val] of Object.entries(styles || {})) {
+    let [r, c] = key.split('-').map(Number)
+    if (axis === 'row') r = inv[r] ?? r
+    else c = inv[c] ?? c
+    out[`${r}-${c}`] = val
+  }
+  return out
+}
+/** 把整行/整列从 from 移动到 to（保持其他行列顺序） */
+function tableMoveLine(t, axis, from, to) {
+  const count = axis === 'row' ? t.rows : t.cols
+  const order = Array.from({ length: count }, (_, i) => i)
+  if (from < 0 || from >= count || to < 0 || to >= count || from === to) return null
+  const [moved] = order.splice(from, 1)
+  order.splice(to, 0, moved)
+  const cells = axis === 'row'
+    ? order.map((oldIdx) => [...(t.cells[oldIdx] || [])])
+    : t.cells.map((row) => order.map((oldIdx) => String(row?.[oldIdx] ?? '')))
+  const widths = axis === 'col' ? order.map((oldIdx) => t.colWidths[oldIdx]) : t.colWidths
+  const heights = axis === 'row' ? order.map((oldIdx) => t.rowHeights[oldIdx]) : t.rowHeights
+  return normalizeTable({
+    rows: t.rows,
+    cols: t.cols,
+    cells,
+    colWidths: widths,
+    rowHeights: heights,
+    header: t.header,
+    merges: remapMergesForLineMove(t.merges, order, axis),
+    cellStyles: remapCellStylesForLineMove(t.cellStyles, order, axis),
+  })
+}
+/** 行/列长按拖动排序状态 */
+const docTableLineMove = reactive({ armed: false, active: false, wrap: null, axis: '', from: -1, to: -1, startX: 0, startY: 0, timer: null })
+function resetDocTableLineMove() {
+  if (docTableLineMove.timer) {
+    clearTimeout(docTableLineMove.timer)
+    docTableLineMove.timer = null
+  }
+  const wrap = docTableLineMove.wrap
+  if (wrap?.querySelectorAll) {
+    wrap.classList.remove('is-line-moving')
+    wrap.querySelectorAll('.is-line-drop').forEach((el) => el.classList.remove('is-line-drop'))
+  }
+  docTableLineMove.armed = false
+  docTableLineMove.active = false
+  docTableLineMove.wrap = null
+  docTableLineMove.axis = ''
+  docTableLineMove.from = -1
+  docTableLineMove.to = -1
+}
+function beginDocTableLinePress(wrap, axis, index, event) {
+  resetDocTableLineMove()
+  docTableLineMove.wrap = wrap
+  docTableLineMove.axis = axis
+  docTableLineMove.from = index
+  docTableLineMove.to = index
+  docTableLineMove.startX = event.clientX
+  docTableLineMove.startY = event.clientY
+  docTableLineMove.active = true
+  docTableLineMove.armed = false
+  // 长按约 360ms 后进入整行/整列拖动排序（期间移动鼠标会取消，避免误触）
+  docTableLineMove.timer = window.setTimeout(() => {
+    docTableLineMove.timer = null
+    if (!docTableLineMove.active) return
+    docTableLineMove.armed = true
+    docTableLineMove.wrap?.classList.add('is-line-moving')
+  }, 360)
+  window.addEventListener('pointermove', onDocTableLinePressMove)
+  window.addEventListener('pointerup', onDocTableLinePressUp, { once: true })
+  window.addEventListener('pointercancel', onDocTableLinePressUp, { once: true })
+}
+function docTableLineIndexAt(wrap, t, axis, x, y) {
+  const grid = wrap.querySelector('.board-table-grid') || wrap
+  const rect = grid.getBoundingClientRect()
+  const weights = axis === 'col' ? t.colWidths : t.rowHeights
+  const sum = weights.reduce((a, b) => a + b, 0) || 1
+  const ratio = axis === 'col'
+    ? (x - rect.left) / Math.max(rect.width, 1)
+    : (y - rect.top) / Math.max(rect.height, 1)
+  let acc = 0
+  for (let i = 0; i < weights.length; i++) {
+    acc += weights[i] / sum
+    if (ratio <= acc) return i
+  }
+  return weights.length - 1
+}
+function onDocTableLinePressMove(event) {
+  if (!docTableLineMove.active || !docTableLineMove.wrap) return
+  const dx = event.clientX - docTableLineMove.startX
+  const dy = event.clientY - docTableLineMove.startY
+  const dist = docTableLineMove.axis === 'col' ? Math.abs(dx) : Math.abs(dy)
+  if (!docTableLineMove.armed) {
+    // 长按计时未完成前移动超过阈值 → 视为普通滑动，取消长按
+    if (Math.hypot(dx, dy) > 8) {
+      clearTimeout(docTableLineMove.timer)
+      docTableLineMove.timer = null
+      docTableLineMove.active = false
+    }
+    return
+  }
+  event.preventDefault()
+  const wrap = docTableLineMove.wrap
+  if (!wrap.isConnected) { resetDocTableLineMove(); return }
+  const t = readDocTableModel(wrap)
+  const index = docTableLineIndexAt(wrap, t, docTableLineMove.axis, event.clientX, event.clientY)
+  docTableLineMove.to = Math.max(0, Math.min((docTableLineMove.axis === 'col' ? t.cols : t.rows) - 1, index))
+  const sel = docTableLineMove.axis === 'col' ? '[data-doc-col-hot]' : '[data-doc-row-hot]'
+  wrap.querySelectorAll(`${sel}.is-line-drop`).forEach((el) => el.classList.remove('is-line-drop'))
+  const targetEl = wrap.querySelector(`${sel}[data-doc-${docTableLineMove.axis === 'col' ? 'col' : 'row'}-hot="${docTableLineMove.to}"]`)
+  targetEl?.classList.add('is-line-drop')
+}
+function onDocTableLinePressUp() {
+  window.removeEventListener('pointermove', onDocTableLinePressMove)
+  if (docTableLineMove.armed) {
+    const { wrap, axis, from, to } = docTableLineMove
+    if (wrap?.isConnected && from >= 0 && to >= 0 && from !== to) {
+      const t = readDocTableModel(wrap)
+      const next = tableMoveLine(t, axis, from, to)
+      if (next) {
+        clearTableSelectionState()
+        const edited = writeDocTableModel(wrap, next)
+        docTableModel.value = edited
+        tableSel.active = true
+        tableSel.mode = axis
+        tableSel.multi = [to]
+        tableSel.anchorR = axis === 'row' ? to : 0
+        tableSel.focusR = axis === 'row' ? to : 0
+        tableSel.anchorC = axis === 'col' ? to : 0
+        tableSel.focusC = axis === 'col' ? to : 0
+        updateDocTableSelectionVisual(wrap)
+        positionDocTableToolbar()
+        flashNotice(axis === 'col' ? '已调整列顺序' : '已调整行顺序')
+      }
+    }
+  }
+  resetDocTableLineMove()
+}
 async function tableAction(action) {
   const wrap = tableCellMenu.wrap && tableCellMenu.wrap.isConnected ? tableCellMenu.wrap : tableMenu.wrap
   if (!wrap || !editorRef.value?.contains(wrap)) {
     hideTableMenu()
     return
   }
+  const t = readDocTableModel(wrap)
+  const sel = tableSel.active ? docTableSelectionRect() : null
+  const selMode = sel ? tableSel.mode : ''
+  const selectionOnly = !!sel
   if (action === 'copy' || action === 'cut') {
-    const md = docTableToMarkdown(readDocTableModel(wrap))
+    const md = selectionOnly ? docTableSubsetMarkdown(t, sel) : docTableToMarkdown(t)
     const ok = await copyTextToClipboard(md)
     if (action === 'cut') {
-      hideTableMenu()
-      wrap.remove()
-      const ed = editorRef.value
-      if (ed && !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid')) ed.innerHTML = '<p><br></p>'
-      handleEditorInput()
+      if (selectionOnly) {
+        const next = docTableDeleteSelection(t, sel)
+        if (next) {
+          clearTableSelectionState()
+          writeDocTableModel(wrap, next)
+          positionDocTableToolbar()
+        } else {
+          removeDocTableWrap(wrap)
+        }
+      } else {
+        removeDocTableWrap(wrap)
+      }
     }
-    flashNotice(action === 'copy' ? (ok ? '表格已复制' : '复制失败') : '表格已剪切')
+    flashNotice(action === 'copy'
+      ? (ok ? (selectionOnly ? '已复制选中区域' : '表格已复制') : '复制失败')
+      : (selectionOnly ? '已剪切选中区域' : '表格已剪切'))
     return
   }
   if (action === 'delete') {
-    hideTableMenu()
-    wrap.remove()
-    const ed = editorRef.value
-    if (ed && !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid')) ed.innerHTML = '<p><br></p>'
-    handleEditorInput()
-    flashNotice('表格已删除')
+    if (selectionOnly) {
+      const next = docTableDeleteSelection(t, sel)
+      if (next) {
+        clearTableSelectionState()
+        writeDocTableModel(wrap, next)
+        positionDocTableToolbar()
+        flashNotice(selMode === 'col' ? '已删除选中列' : selMode === 'row' ? '已删除选中行' : '已清空选中单元格')
+      } else {
+        removeDocTableWrap(wrap)
+        flashNotice('表格已删除')
+      }
+    } else {
+      removeDocTableWrap(wrap)
+      flashNotice('表格已删除')
+    }
   }
+}
+/** 删除整个表格容器并保持编辑器至少有一个空段落 */
+function removeDocTableWrap(wrap) {
+  if (!wrap) return
+  hideTableMenu()
+  wrap.remove()
+  const ed = editorRef.value
+  if (ed && !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid')) ed.innerHTML = '<p><br></p>'
+  handleEditorInput()
 }
 /** 文档表格键盘操作：Esc 取消选区 / Enter 编辑 / Delete 清空 / Tab 与方向键移动选区 / 直接输入文字开始编辑 */
 function docTableKeyNav(event) {
@@ -3653,16 +4116,19 @@ function autoRenderInline(root) {
 
 function onMermaidEditorInput(event) {
   const ta = event.target?.closest?.('[data-mermaid-editor]')
-  if (!ta) return
-  const block = ta.closest('.md-mermaid')
-  if (!block) return
-  const src = ta.value
-  block.setAttribute('data-mermaid', src)
-  const chart = block.querySelector('.md-mermaid-chart')
-  if (chart) {
-    const svg = renderMermaidSvg(src)
-    if (svg) chart.innerHTML = svg
+  if (ta) {
+    const block = ta.closest('.md-mermaid')
+    if (block) {
+      const src = ta.value
+      block.setAttribute('data-mermaid', src)
+      const chart = block.querySelector('.md-mermaid-chart')
+      if (chart) {
+        const svg = renderMermaidSvg(src)
+        if (svg) chart.innerHTML = svg
+      }
+    }
   }
+  // 普通正文输入与文本绘图源码输入都同步草稿 / 表格 / 大纲并触发自动保存
   handleEditorInput()
 }
 
@@ -4110,6 +4576,7 @@ function hideRowPlusMenu(hideLead = true) {
   hideRowInsertMenu()
   rowPlus.visible = false
   rowPlus.block = null
+  editorRef.value?.querySelectorAll?.('.is-lead-selected').forEach((el) => el.classList.remove('is-lead-selected'))
   if (hideLead) hideLeadMenu()
 }
 
@@ -4234,16 +4701,25 @@ function detectLeadInlineState(block) {
   return state
 }
 
+function clearLeadBlockHighlight() {
+  const ed = editorRef.value
+  if (leadMenu.block) leadMenu.block.classList?.remove('is-lead-selected')
+  ed?.querySelectorAll?.('.is-lead-selected').forEach((el) => el.classList.remove('is-lead-selected'))
+}
+
 function openLeadMenu(mode, block, kind, kindLabel) {
   const ed = editorRef.value
   if (!ed || !block) return
+  clearLeadBlockHighlight()
   hideRowBar()
   hideImageMenu()
   leadMenu.mode = mode
   leadMenu.block = block
   leadMenu.kindLabel = kindLabel || ''
   leadMenu.visible = true
-  leadMenu.fontSize = detectLeadFontSize(block) || '14'
+  block.classList?.add('is-lead-selected')
+  applyBlockFontStyle(block)
+  leadMenu.fontSize = block.getAttribute('data-md-font-size') || detectLeadFontSize(block) || '14'
   leadMenu.fontFamily = block.getAttribute('data-md-font-family') || ''
   leadMenu.fontColor = block.getAttribute('data-md-font-color') || ''
   leadMenu.heading = /^H[1-6]$/.test(block.tagName) ? block.tagName.toLowerCase() : ''
@@ -4265,6 +4741,7 @@ function openLeadMenu(mode, block, kind, kindLabel) {
 }
 
 function hideLeadMenu() {
+  clearLeadBlockHighlight()
   leadMenu.visible = false
   leadMenu.block = null
 }
@@ -4288,40 +4765,34 @@ function detectLeadFontSize(block) {
   return ''
 }
 
-/** 文本操作栏：字体 —— 以 data-md-font-family 记录到块上，渲染与序列化都保留 */
+/** 文本操作栏：字体 —— 同时写入 data-md-font-family 与内联样式，立刻生效且序列化保留 */
 function onLeadFontFamily(family) {
   const block = leadMenu.block
   const ed = editorRef.value
   if (!ed || !block || !ed.contains(block)) return
-  if (family) block.setAttribute('data-md-font-family', family)
-  else block.removeAttribute('data-md-font-family')
+  applyFocusedBlockFont(block, 'family', family)
   leadMenu.fontFamily = family || ''
-  syncAfterRowChange(block)
-  flashNotice('字体已更新')
-  hideLeadMenu()
+  flashNotice(family ? '字体已更新' : '已恢复默认字体')
 }
 
-/** 文本操作栏：字号 —— 以 data-md-font-size 记录到块上，渲染与序列化都保留，保证刷新后仍生效 */
+/** 文本操作栏：字号 —— 同时写入 data-md-font-size 与内联样式，立刻生效且刷新后仍保留 */
 function onLeadFontSize(size) {
   const block = leadMenu.block
   const ed = editorRef.value
   if (!ed || !block || !ed.contains(block)) return
   const n = Math.max(10, Math.min(72, Number(size) || 14))
-  block.setAttribute('data-md-font-size', String(n))
+  applyFocusedBlockFont(block, 'size', n)
   leadMenu.fontSize = String(n)
-  syncAfterRowChange(block)
   flashNotice(`字号已设为 ${n}`)
-  hideLeadMenu()
 }
 
-/** 文本操作栏：字体颜色 —— 写入块级 data-md-font-color，渲染与序列化都保留 */
+/** 文本操作栏：字体颜色 —— 同时写入 data-md-font-color 与内联样式，立刻生效且刷新后仍保留 */
 function onLeadColor(color) {
   const block = leadMenu.block
   const ed = editorRef.value
   if (!ed || !block || !ed.contains(block)) return
-  block.setAttribute('data-md-font-color', color)
+  applyFocusedBlockFont(block, 'color', color)
   leadMenu.fontColor = color
-  syncAfterRowChange(block)
   flashNotice('字体颜色已更新')
 }
 
@@ -4368,8 +4839,15 @@ async function onLeadAction(action) {
       case 'heading-h6': {
         const tag = action.replace('heading-', '')
         const next = replaceBlockTag(block, tag)
-        if (next) syncAfterRowChange(next)
-        hideLeadMenu()
+        if (next) {
+          syncAfterRowChange(next)
+          leadMenu.block = next
+          leadMenu.heading = tag
+          clearLeadBlockHighlight()
+          next.classList?.add('is-lead-selected')
+          applyBlockFontStyle(next)
+          onRowFeedback(`已切换为${tag === 'p' ? '正文' : '标题 ' + tag.slice(1)}`)
+        }
         return
       }
       case 'bold':
@@ -4377,36 +4855,60 @@ async function onLeadAction(action) {
       case 'underline':
       case 'strike': {
         applyLeadInlineFormat(block, action)
-        hideLeadMenu()
+        onRowFeedback('文字样式已更新')
         return
       }
       case 'clear-format': {
         clearLeadBlockFormat(block)
-        hideLeadMenu()
+        leadMenu.fontSize = detectLeadFontSize(block) || '14'
+        leadMenu.fontFamily = ''
+        leadMenu.fontColor = ''
+        leadMenu.align = ''
+        leadMenu.bold = false
+        leadMenu.italic = false
+        leadMenu.underline = false
+        leadMenu.strike = false
+        onRowFeedback('已清除格式')
         return
       }
       case 'list-ul':
       case 'list-ol': {
         const next = toggleList(block, action === 'list-ol' ? 'ol' : 'ul')
-        if (next) syncAfterRowChange(next)
-        hideLeadMenu()
+        if (next) {
+          syncAfterRowChange(next)
+          leadMenu.block = next
+          clearLeadBlockHighlight()
+          next.classList?.add('is-lead-selected')
+        }
+        onRowFeedback('列表已更新')
         return
       }
       case 'indent': {
         applyLeadIndent(block, 1)
-        hideLeadMenu()
+        onRowFeedback('已增加缩进')
         return
       }
       case 'outdent': {
         applyLeadIndent(block, -1)
-        hideLeadMenu()
+        onRowFeedback('已减少缩进')
         return
       }
       case 'align-left':
       case 'align-center':
       case 'align-right': {
         applyLeadAlign(block, action.replace('align-', ''))
+        leadMenu.align = block.getAttribute('data-md-align') || ''
+        onRowFeedback('对齐已更新')
+        return
+      }
+      case 'insert-above':
+      case 'insert-below': {
+        const top = topLevelBlockOf(ed, block) || block
+        const node = action === 'insert-above' ? insertParagraphBeforeBlock(top) : insertParagraphAfterBlock(top)
         hideLeadMenu()
+        syncAfterRowChange(node)
+        scrollAndCaretAtBlock(node)
+        flashNotice('已插入段落')
         return
       }
       case 'copy': {
@@ -4443,27 +4945,25 @@ async function onLeadAction(action) {
       case 'row-add': {
         tableMenu.wrap = block
         tableAddRow()
-        hideLeadMenu()
-        flashNotice('已增加一行')
+        onRowFeedback('已增加一行')
         return
       }
       case 'row-del': {
         tableMenu.wrap = block
         tableDelRow()
-        hideLeadMenu()
+        onRowFeedback('已删除一行')
         return
       }
       case 'col-add': {
         tableMenu.wrap = block
         tableAddCol()
-        hideLeadMenu()
-        flashNotice('已增加一列')
+        onRowFeedback('已增加一列')
         return
       }
       case 'col-del': {
         tableMenu.wrap = block
         tableDelCol()
-        hideLeadMenu()
+        onRowFeedback('已删除一列')
         return
       }
       case 'merge': {
@@ -4478,25 +4978,26 @@ async function onLeadAction(action) {
           tableSel.focusC = Math.min(1, readDocTableModel(block).cols - 1)
         }
         tableMergeCells()
-        hideLeadMenu()
+        onRowFeedback('已合并单元格')
         return
       }
       case 'split': {
         tableMenu.wrap = block
         tableSplitCell()
-        hideLeadMenu()
+        onRowFeedback('已拆分单元格')
         return
       }
       case 'header': {
         tableMenu.wrap = block
         tableToggleHeader()
-        hideLeadMenu()
+        leadMenu.tableHeader = !!readDocTableModel(block).header
+        onRowFeedback('表头设置已更新')
         return
       }
       case 'equal': {
         tableMenu.wrap = block
         tableEqualizeSelected()
-        hideLeadMenu()
+        onRowFeedback('已均分列宽')
         return
       }
       case 'copy': {
@@ -4520,6 +5021,16 @@ async function onLeadAction(action) {
         removeRowBlock(block)
         hideLeadMenu()
         flashNotice('已删除该表格')
+        return
+      }
+      case 'insert-above':
+      case 'insert-below': {
+        const top = topLevelBlockOf(ed, block) || block
+        const node = action === 'insert-above' ? insertParagraphBeforeBlock(top) : insertParagraphAfterBlock(top)
+        hideLeadMenu()
+        syncAfterRowChange(node)
+        scrollAndCaretAtBlock(node)
+        flashNotice('已插入段落')
         return
       }
       default:
@@ -4625,12 +5136,15 @@ function applyLeadInlineFormat(block, action) {
 function clearLeadBlockFormat(block) {
   if (!block) return
   ;['data-md-font-size', 'data-md-font-color', 'data-md-font-family', 'data-md-align', 'data-md-indent'].forEach((attr) => block.removeAttribute(attr))
+  applyBlockFontStyle(block)
+  block.style.textAlign = ''
+  block.style.marginLeft = ''
   block.querySelectorAll('strong,b,em,i,u,del,s,strike').forEach((el) => el.replaceWith(...Array.from(el.childNodes)))
   syncAfterRowChange(block)
   flashNotice('已清除格式')
 }
 
-/** 缩进：以 data-md-indent 记录层级（1-3），渲染/序列化均保留 */
+/** 缩进：以 data-md-indent 记录层级（1-3），同时写内联 margin-left，渲染/序列化均保留 */
 function applyLeadIndent(block, delta) {
   if (!block) return
   const target = block.tagName === 'LI' ? (block.closest('ul,ol') || block) : block
@@ -4638,17 +5152,19 @@ function applyLeadIndent(block, delta) {
   const next = Math.min(3, Math.max(0, cur + delta))
   if (next === 0) target.removeAttribute('data-md-indent')
   else target.setAttribute('data-md-indent', String(next))
+  if (target.style) target.style.marginLeft = next > 0 ? `${next * 24}px` : ''
   syncAfterRowChange(block)
   flashNotice(next > 0 ? `缩进 ${next} 级` : '已取消缩进')
 }
 
-/** 对齐：以 data-md-align 记录（left/center/right），渲染/序列化均保留 */
+/** 对齐：以 data-md-align 记录（left/center/right），同时写内联 text-align，渲染/序列化均保留 */
 function applyLeadAlign(block, align) {
   if (!block) return
   const cur = block.getAttribute('data-md-align')
   const next = cur === align ? 'left' : align
   if (next === 'left') block.removeAttribute('data-md-align')
   else block.setAttribute('data-md-align', next)
+  if (block.style) block.style.textAlign = next === 'left' ? '' : next
   syncAfterRowChange(block)
   flashNotice('对齐已更新')
 }
@@ -4806,6 +5322,9 @@ function openRowInsertMenu() {
   }
   hideRowBar()
   hideImageMenu()
+  const insertTop = topLevelBlockOf(ed, block) || block
+  ed.querySelectorAll('.is-lead-selected').forEach((el) => el.classList.remove('is-lead-selected'))
+  insertTop.classList?.add('is-lead-selected')
   const menuW = 292
   const menuH = 380
   const pickerW = 216
@@ -5099,8 +5618,13 @@ function onEditorContextMenu(event) {
     hideImageMenu()
     clearSelectedBoard()
     const cellEl = target.closest?.('[data-doc-cell]')
-    activateDocTable(docTableEl, { reset: !cellEl })
-    if (cellEl) {
+    const keepLineSelection = tableMenu.wrap === docTableEl && tableSel.active && (tableSel.mode === 'row' || tableSel.mode === 'col')
+    activateDocTable(docTableEl, { reset: !cellEl && !keepLineSelection })
+    if (keepLineSelection) {
+      // 已选中整行/整列时右击：保留行列选区，菜单仅作用于选中区域
+      updateDocTableSelectionVisual(docTableEl)
+      positionDocTableToolbar()
+    } else if (cellEl) {
       const [r, c] = (cellEl.dataset.docCell || '').split('-').map(Number)
       if (Number.isFinite(r) && Number.isFinite(c)) {
         tableSel.active = true
@@ -5186,6 +5710,10 @@ function onEditorContextMenu(event) {
   void prevSel
   rowBlock.value = block
   rowBlockTag.value = tagToRowValue(block)
+  const rfState = readBlockFontState(block.classList?.contains('md-doc-table') ? block.querySelector('p,h1,h2,h3,h4,h5,h6') || block : block)
+  rowFont.family = rfState.family
+  rowFont.size = rfState.size
+  rowFont.color = rfState.color
   rowFeedback.value = ''
   rowMode.value = mode
   rowSelection = mode === 'selection' ? activeRange : null
@@ -5844,6 +6372,13 @@ function insertParagraphAfterBlock(block) {
   if (!block || !block.parentNode) return node
   block.insertAdjacentElement('afterend', node)
   return node
+}
+
+/** 插入段落后的统一落位：滚动到可见居中并放置光标到段末 */
+function scrollAndCaretAtBlock(node) {
+  if (!node?.isConnected) return
+  try { node.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch (_) {}
+  placeCaretAtEnd(node)
 }
 
 // ---------- 文档导出：PDF / MD / Word ----------
@@ -6545,6 +7080,7 @@ async function rowAction(action) {
         ed.dataset.lastCopiedScope = 'selection'
         onRowFeedback(ok ? '已复制选中文字' : '复制失败')
         flashNotice(ok ? '已复制选中文字' : '复制失败，请检查剪贴板权限', !ok)
+        hideRowBar()
         return
       }
       if (action === 'cut') {
@@ -6609,7 +7145,7 @@ async function rowAction(action) {
         if (replacement) {
           ed.dataset.lastRowScope = 'selection'
           syncAfterRowChange(replacement)
-          hideRowBar()
+          onRowFeedback('已对选中文字应用操作')
           flashNotice('已对选中文字应用操作')
           return
         }
@@ -6628,7 +7164,7 @@ async function rowAction(action) {
         }
         ed.dataset.lastRowScope = 'selection'
         syncFromEditorImmediate()
-        hideRowBar()
+        onRowFeedback('已对选中文字应用操作')
         flashNotice('已对选中文字应用操作')
         return
       }
@@ -6653,26 +7189,31 @@ async function rowAction(action) {
     if (action === 'list-ul' || action === 'list-ol') {
       const next = toggleList(block, action === 'list-ol' ? 'ol' : 'ul')
       if (next) syncAfterRowChange(next)
+      onRowFeedback('列表已更新')
       return
     }
     if (action === 'task') {
       const next = toggleTask(block)
       if (next) syncAfterRowChange(next)
+      onRowFeedback('待办列表已更新')
       return
     }
     if (action === 'quote') {
       const next = toggleBlockquote(block)
       if (next) syncAfterRowChange(next)
+      onRowFeedback('引用已更新')
       return
     }
     if (action === 'code') {
       const next = toggleCodeBlock(block)
       if (next) syncAfterRowChange(next)
+      onRowFeedback('代码块已更新')
       return
     }
     if (action === 'highlight') {
       const next = toggleHighlightBlock(block)
       if (next) syncAfterRowChange(next)
+      onRowFeedback('高亮块已更新')
       return
     }
     if (action === 'copy') {
@@ -6682,6 +7223,7 @@ async function rowAction(action) {
       ed.dataset.lastCopiedScope = 'line'
       onRowFeedback(ok ? '已复制' : '复制失败')
       flashNotice(ok ? '已复制该行内容' : '复制失败，请检查剪贴板权限', !ok)
+      hideRowBar()
       return
     }
     if (action === 'cut') {
@@ -6792,7 +7334,10 @@ function onEditorClick(event) {
       openMermaidZoom(mermaidEl)
       return
     }
-    openMermaidZoom(mermaidEl)
+    // 仅点击图表区域（或图表内的 svg）才打开放大预览；点击标题栏/非图表区域不触发
+    if (target.closest?.('.md-mermaid-chart, .md-mermaid-svg')) {
+      openMermaidZoom(mermaidEl)
+    }
     return
   }
   // 首次点击画板：仅选中并显示操作菜单（进入画板 / 复制 / 剪切 / 删除），双击或菜单进入编辑
@@ -7363,43 +7908,60 @@ async function moveDraggedTo(drag, target, position) {
 
   const parentKey = isFolder ? 'parentId' : 'folderId'
   const currentParent = dragged[parentKey] || null
-  const siblingsIn = (parentId) => collection
-    .filter((item) => String(item.id) !== drag.id && (item[parentKey] || null) === (parentId || null))
-    .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
+  /** 同层目录 + 文档混合排序列表（排除被拖拽项），保证跨类型共享统一顺序 */
+  const mixedSiblings = (parentId) => {
+    const list = []
+    for (const f of folders.value) {
+      if ((f.parentId || null) !== (parentId || null)) continue
+      if (isFolder && String(f.id) === drag.id) continue
+      list.push({ kind: 'folder', id: String(f.id), sortOrder: Number(f.sortOrder) || 0, item: f })
+    }
+    for (const f of files.value) {
+      if ((f.folderId || null) !== (parentId || null)) continue
+      if (!isFolder && String(f.id) === drag.id) continue
+      list.push({ kind: 'file', id: String(f.id), sortOrder: Number(f.sortOrder) || 0, item: f })
+    }
+    return list.sort((a, b) => {
+      if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
+      if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1
+      return a.id.localeCompare(b.id)
+    })
+  }
 
   let newParent = currentParent
-  let orderedIds = []
+  let insertAt = 0
+  let siblings = []
 
   if (target.type === 'root') {
     newParent = null
-    const siblings = siblingsIn(null).map((s) => String(s.id))
-    orderedIds = [...siblings, drag.id]
+    siblings = mixedSiblings(null)
+    insertAt = siblings.length
   } else if (target.type === 'folder') {
     if (isFolder && (target.id === drag.id || isFolderDescendant(target.id, drag.id))) return
     if (position === 'inside') {
       newParent = target.id
-      const siblings = siblingsIn(target.id).map((s) => String(s.id))
-      orderedIds = [...siblings, drag.id]
+      siblings = mixedSiblings(target.id)
+      insertAt = siblings.length
     } else {
       newParent = target.parentId || null
-      const siblings = siblingsIn(newParent).map((s) => String(s.id))
-      const idx = siblings.indexOf(target.id)
-      const insertAt = idx === -1 ? siblings.length : position === 'before' ? idx : idx + 1
-      orderedIds = [...siblings.slice(0, insertAt), drag.id, ...siblings.slice(insertAt)]
+      siblings = mixedSiblings(newParent)
+      const idx = siblings.findIndex((s) => s.kind === 'folder' && s.id === String(target.id))
+      insertAt = idx === -1 ? siblings.length : position === 'before' ? idx : idx + 1
     }
   } else {
     newParent = target.folderId || null
-    const siblings = siblingsIn(newParent).map((s) => String(s.id))
+    siblings = mixedSiblings(newParent)
     if (isFolder) {
-      orderedIds = [...siblings, drag.id]
+      insertAt = siblings.length
     } else {
-      const idx = siblings.indexOf(target.id)
-      const insertAt = idx === -1 ? siblings.length : position === 'before' ? idx : idx + 1
-      orderedIds = [...siblings.slice(0, insertAt), drag.id, ...siblings.slice(insertAt)]
+      const idx = siblings.findIndex((s) => s.kind === 'file' && s.id === String(target.id))
+      insertAt = idx === -1 ? siblings.length : position === 'before' ? idx : idx + 1
     }
   }
 
-  if (!orderedIds.length) orderedIds = [drag.id]
+  const draggedEntry = { kind: drag.kind, id: String(drag.id), item: dragged }
+  const ordered = [...siblings.slice(0, insertAt), draggedEntry, ...siblings.slice(insertAt)]
+  if (!ordered.length) ordered.push(draggedEntry)
 
   try {
     if (String(currentParent || '') !== String(newParent || '')) {
@@ -7407,32 +7969,14 @@ async function moveDraggedTo(drag, target, position) {
       else await markdownApi.moveFile(drag.id, newParent)
       dragged[parentKey] = newParent
     }
-    await markdownApi.reorder(drag.kind, orderedIds)
-    orderedIds.forEach((id, index) => {
-      const item = collection.find((x) => String(x.id) === String(id))
-      if (item) item.sortOrder = index
+    const entries = ordered.map((entry, index) => ({ kind: entry.kind, id: entry.id, sortOrder: index }))
+    await markdownApi.reorderMixed(entries)
+    // 本地同步：同层目录与文档统一写共享序号，避免刷新/重排后跳位
+    entries.forEach((entry) => {
+      const list = entry.kind === 'folder' ? folders.value : files.value
+      const item = list.find((x) => String(x.id) === entry.id)
+      if (item) item.sortOrder = entry.sortOrder
     })
-    // 与同层另一类型（目录/文档）共享统一 sortOrder 序列，避免目录总被置顶
-    try {
-      const otherKind = isFolder ? 'file' : 'folder'
-      const otherCollection = isFolder ? files.value : folders.value
-      const otherKey = isFolder ? 'folderId' : 'parentId'
-      const others = otherCollection
-        .filter((item) => (item[otherKey] || null) === (newParent || null))
-        .map((item) => ({ kind: otherKind, id: String(item.id), order: Number(item.sortOrder) || 0 }))
-      const entries = [
-        ...orderedIds.map((id, idx) => ({ kind: drag.kind, id: String(id), order: idx })),
-        ...others,
-      ].sort((a, b) => a.order - b.order)
-      const otherIds = []
-      entries.forEach((entry, idx) => {
-        if (entry.kind === otherKind) otherIds.push(entry.id)
-        const coll = entry.kind === otherKind ? otherCollection : collection
-        const item = coll.find((x) => String(x.id) === String(entry.id))
-        if (item) item.sortOrder = idx
-      })
-      if (otherIds.length) await markdownApi.reorder(otherKind, otherIds)
-    } catch (_) { /* 次序列同步失败不影响主移动 */ }
     if (isFolder && newParent) collapsedFolders.delete(String(newParent))
   } catch (err) {
     flashNotice('移动失败：' + err.message, true)
@@ -7817,6 +8361,12 @@ onUnmounted(() => {
   background: #eff6ff;
   color: #2563eb;
 }
+.md-row-plus.is-active {
+  border-color: #60a5fa;
+  background: #dbeafe;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
 /* 行首块类型图标（与 ＋ 同尺寸，T / H1 / 图 / ▦ 等） */
 .md-row-lead {
   position: fixed;
@@ -8090,9 +8640,10 @@ onUnmounted(() => {
   color: #111827;
 }
 .md-row-insert-chip-label {
-  max-width: 44px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  max-width: none;
 }
 .md-row-insert-divider {
   height: 1px;
@@ -8561,8 +9112,6 @@ onUnmounted(() => {
   position: absolute;
   left: 50%;
   top: 50%;
-  margin-left: -120px;
-  margin-top: -60px;
   transform-origin: center center;
   will-change: transform;
   pointer-events: none;
@@ -8737,6 +9286,37 @@ onUnmounted(() => {
 }
 .md-doc-editor :deep(.md-doc-table .bt-row-hot.is-active) {
   background: rgba(59, 130, 246, 0.55);
+}
+/* 行列长按拖动排序：目标行列高亮提示 */
+.md-doc-editor :deep(.md-doc-table.is-line-moving .bt-col-hot),
+.md-doc-editor :deep(.md-doc-table.is-line-moving .bt-row-hot) {
+  cursor: grabbing;
+}
+.md-doc-editor :deep(.md-doc-table .bt-col-hot.is-line-drop) {
+  background: rgba(37, 99, 235, 0.85);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+}
+.md-doc-editor :deep(.md-doc-table .bt-row-hot.is-line-drop) {
+  background: rgba(37, 99, 235, 0.85);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+}
+.md-doc-editor :deep(.md-row-lead.is-active),
+.md-doc-editor :deep(.md-row-lead.is-active:hover) {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
+.md-row-lead.is-active {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
+.md-doc-editor :deep(.is-lead-selected) {
+  outline: 2px solid rgba(59, 130, 246, 0.45);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .md-doc-editor :deep(.md-doc-table .table-col-resizer),
 .md-doc-editor :deep(.md-doc-table .table-row-resizer) {

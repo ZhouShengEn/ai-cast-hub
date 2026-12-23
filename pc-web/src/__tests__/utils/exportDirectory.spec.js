@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildDirectoryArchive, collectExportEntries, rasterizeBoardsInMarkdown, safeName, scanBoardFences } from '../../utils/exportDirectory'
+import { buildDocxBytes } from '../../utils/docx'
 
 const folders = [
   { id: 1, name: '周报', parentId: null },
@@ -125,5 +126,32 @@ describe('目录导出：生成压缩包', () => {
     expect(images[0].bytes.byteLength).toBe(png.byteLength)
     expect(images[0].width).toBe(1)
     expect(images[0].height).toBe(1)
+  })
+
+  it('文本绘图（mermaid）导出为图片：与画板按出现顺序栅格化并以图片嵌入 Word', async () => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2UZkAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))
+    const md = '```mermaid\nflowchart TD\n  A[开始] --> B[结束]\n```\n\n正文'
+    const calls = []
+    const images = await rasterizeBoardsInMarkdown(md, async (svg) => {
+      calls.push(svg)
+      return png
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('<svg')
+    expect(calls[0]).toContain('开始')
+    expect(images).toHaveLength(1)
+    const board = { type: 'flow', nodes: [{ id: 'a', label: '节点A', kind: 'rect', x: 10, y: 10, w: 100, h: 60 }], edges: [] }
+    const mixed = `\`\`\`aicast-board\n${JSON.stringify(board)}\n\`\`\`\n\n${md}`
+    const mixCalls = []
+    const mixImages = await rasterizeBoardsInMarkdown(mixed, async (svg) => {
+      mixCalls.push(svg)
+      return png
+    })
+    expect(mixCalls).toHaveLength(2)
+    expect(mixImages.filter(Boolean)).toHaveLength(2)
+    const docBytes = buildDocxBytes({ title: '文本绘图导出', markdown: md, boardImages: images })
+    const docText = decodeLatin1(docBytes)
+    expect(docText).toContain('word/media/board1.png')
+    expect(docText).not.toContain('flowchart TD')
   })
 })

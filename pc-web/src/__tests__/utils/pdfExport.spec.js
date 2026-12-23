@@ -127,4 +127,24 @@ describe('PDF 导出：生成文件', () => {
     expect(rasterized).toContain('<svg')
     expect(/\/Subtype\s*\/Image/.test(text)).toBe(true)
   })
+
+  it('PDF 导出时将文本绘图（mermaid）块渲染为 SVG 并栅格化为图片嵌入，不输出源码', async () => {
+    const md = '```mermaid\nflowchart TD\n  A[开始] --> B[结束]\n```\n\n后续正文'
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'), (c) => c.charCodeAt(0))
+    const svgs = []
+    const bytes = await markdownToPdfBytes(md, {
+      title: '文本绘图 PDF',
+      font,
+      rasterize: async (svg) => {
+        svgs.push(svg)
+        return png
+      },
+    })
+    const text = Buffer.from(bytes).toString('latin1')
+    expect(svgs).toHaveLength(1)
+    expect(svgs[0]).toContain('<svg')
+    expect(svgs[0]).toContain('开始')
+    expect(/\/Subtype\s*\/Image/.test(text)).toBe(true)
+    expect(text).not.toContain('flowchart')
+  })
 })

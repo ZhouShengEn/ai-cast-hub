@@ -7,6 +7,7 @@
 import { buildDocxBytes, buildZip } from './docx'
 import { markdownToPdfBytes } from './pdfExport'
 import { boardSvg, parseBoard } from './board'
+import { renderMermaidSvg } from './mermaidLite'
 
 export const EXPORT_KINDS = {
   pdf: { label: 'PDF', ext: 'pdf', mime: 'application/pdf' },
@@ -150,17 +151,48 @@ function pngDimensions(bytes) {
   return width > 0 && height > 0 ? { width, height } : null
 }
 /**
- * 将 Markdown 中的画板块逐个栅格化为 PNG（供 Word/PDF 以图片形式嵌入）。
- * 返回数组按画板代码块出现顺序一一对应，无法解析或栅格化失败时为 null。
+ * 将 Markdown 中的画板块与文本绘图（mermaid）块逐个栅格化为 PNG（供 Word/PDF 以图片形式嵌入）。
+ * 返回数组按代码块出现顺序一一对应（与 docx.js 的 BOARD_FENCE_LANGS 顺序一致），无法解析或栅格化失败时为 null。
  */
 export async function rasterizeBoardsInMarkdown(markdown, rasterize = null) {
-  const blocks = scanBoardFences(markdown)
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
   const out = []
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i]
-    if (!block.board || typeof rasterize !== 'function') { out.push(null); continue }
+  let seq = 0
+  for (let i = 0; i < lines.length; i++) {
+    const fence = lines[i].trim().match(/^```([\w+-]*)\s*$/)
+    if (!fence) continue
+    const lang = String(fence[1] || '').toLowerCase()
+    const buf = []
+    i++
+    while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+      buf.push(lines[i])
+      i++
+    }
+    const isBoard = DOCX_BOARD_LANGS.has(lang)
+    const isMermaid = lang === 'mermaid' || lang === 'mmd'
+    if (!isBoard && !isMermaid) continue
+    const idx = seq++
+    if (isMermaid) {
+      if (typeof rasterize !== 'function') { out.push(null); continue }
+      try {
+        const svg = renderMermaidSvg(buf.join('\n'))
+        if (!svg) { out.push(null); continue }
+        const bytes = await rasterize(svg)
+        if (!bytes) { out.push(null); continue }
+        const dim = pngDimensions(bytes)
+        out.push({ bytes, width: dim?.width || 720, height: dim?.height || 420 })
+      } catch (_) {
+        out.push(null)
+      }
+      continue
+    }
+    const json = decodeHtmlEntities(buf.join('\n')).trim()
+    let board = null
+    try { board = parseBoard(json) } catch (_) { board = null }
+    if (!board && !json.trim().startsWith('{')) { out.push(null); continue }
+    if (!board || typeof rasterize !== 'function') { out.push(null); continue }
     try {
-      const svg = boardSvg(block.board, { markerId: `wordboard${i}`, exactSize: true, scale: 1 })
+      const svg = boardSvg(board, { markerId: `wordboard${idx}`, exactSize: true, scale: 1 })
       const bytes = await rasterize(svg)
       if (!bytes) { out.push(null); continue }
       const dim = pngDimensions(bytes)

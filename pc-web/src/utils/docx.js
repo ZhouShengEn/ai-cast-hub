@@ -496,7 +496,7 @@ function splitTableRow(line) {
 }
 
 // ---------------- 画板图片（Word 中以图片形式导出） ----------------
-const BOARD_FENCE_LANGS = new Set(['aicast-board', 'aicast_board', 'board'])
+const BOARD_FENCE_LANGS = new Set(['aicast-board', 'aicast_board', 'board', 'mermaid', 'mmd'])
 const EMU_PER_PIXEL = 9525
 const DOCX_MAX_IMAGE_WIDTH = 5700000
 const DOCX_MAX_IMAGE_HEIGHT = 7200000

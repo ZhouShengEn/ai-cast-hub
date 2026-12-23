@@ -543,6 +543,19 @@
                   aria-hidden="true"
                 >
                   <g v-for="ev in layer.edges" :key="ev.idx">
+                    <!-- 思维导图/竖列/树形图固定连线：随布局自动生成，不可选中、不可编辑、不可拖拽 -->
+                    <path
+                      v-if="ev.mindEdge"
+                      :d="ev.geo.d"
+                      class="board-mind-edge"
+                      fill="none"
+                      :stroke="ev.mindColor || '#94a3b8'"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      data-board-mind-edge
+                    />
+                    <template v-else>
                     <path
                       :d="ev.geo.d"
                       fill="none"
@@ -551,7 +564,6 @@
                       :stroke-dasharray="ev.dasharray || undefined"
                       :stroke-linecap="ev.lineStyle.id === 'dotted' ? 'round' : undefined"
                       :filter="ev.lineStyle.hand ? 'url(#board-editor-hand)' : undefined"
-                      :marker-start="ev.arrowStart ? 'url(#board-editor-arrow)' : undefined"
                       :marker-end="ev.arrowEnd ? `url(#${ev.umlMarker || 'board-editor-arrow'})` : undefined"
                       :data-board-edge="ev.idx"
                     />
@@ -582,9 +594,9 @@
                       <text text-anchor="middle" y="4" font-size="11" fill="#475569">{{ ev.edge.label }}</text>
                     </g>
                     <template v-if="ev.selected && !editingNodeId">
-                      <!-- 连接点锁定：仅显示端点提示，不再支持拖动换边/换目标 -->
-                      <circle :cx="ev.geo.x1" :cy="ev.geo.y1" r="4.5" class="edge-endpoint" data-board-edge-endpoint="from" @pointerdown.stop="startReconnect(ev.idx, 'from', $event)"></circle>
-                      <circle :cx="ev.geo.x2" :cy="ev.geo.y2" r="4.5" class="edge-endpoint" data-board-edge-endpoint="to" @pointerdown.stop="startReconnect(ev.idx, 'to', $event)"></circle>
+                      <circle :cx="ev.geo.x1" :cy="ev.geo.y1" r="5.5" class="edge-endpoint" data-board-edge-endpoint="from" @pointerdown.stop="startReconnect(ev.idx, 'from', $event)"></circle>
+                      <circle :cx="ev.geo.x2" :cy="ev.geo.y2" r="5.5" class="edge-endpoint" data-board-edge-endpoint="to" @pointerdown.stop="startReconnect(ev.idx, 'to', $event)"></circle>
+                    </template>
                     </template>
                   </g>
                 </svg>
@@ -610,6 +622,7 @@
                     },
                   ]"
                   :style="nodeStyle(n, nodeIndex)"
+                  v-show="!hiddenMindIds.has(n.id)"
                   :data-board-node="n.id"
                   :data-node-kind="n.kind"
                   :data-node-label="n.label"
@@ -758,8 +771,9 @@
                         :fill="pathFill(n, p)"
                         :opacity="p.opacity ?? 1"
                         :stroke="nodeResolvedStyle(n).stroke"
-                        :stroke-dasharray="shapeKindOf(n) === 'line' && n.uml ? (BOARD_UML_STYLES.find((u) => u.id === n.uml)?.dash || undefined) : (NODE_LINE_STYLE_KINDS.includes(shapeKindOf(n)) ? (BOARD_LINE_STYLES.find((l) => l.id === n.lineStyle)?.dash || (n.lineStyle === 'dashed' ? '6 4' : undefined)) : undefined)"
-                        :marker-end="shapeKindOf(n) === 'line' && n.uml ? `url(#board-editor-uml-${BOARD_UML_STYLES.find((u) => u.id === n.uml)?.marker || 'arrow-open'})` : undefined"
+                        :stroke-dasharray="lineNodeDash(n)"
+                        :marker-start="shapeKindOf(n) === 'line' && n.arrowStart ? 'url(#board-editor-arrow)' : undefined"
+                        :marker-end="shapeKindOf(n) === 'line' && n.arrowEnd !== false ? `url(#${lineNodeMarker(n)})` : undefined"
                         stroke-width="1.5"
                         vector-effect="non-scaling-stroke"
                         stroke-linejoin="round"
@@ -786,7 +800,7 @@
                       @keydown.shift.enter.prevent
                       @blur="commitLabelEdit(n)"
                     ></textarea>
-                    <div v-else-if="!isDescOnlyKind(n)" class="node-label" :style="nodeLabelStyle(n)">
+                    <div v-else-if="!isDescOnlyKind(n) && !isLifelineKind(n)" class="node-label" :style="nodeLabelStyle(n)">
                       <span class="node-label-text" :style="nodeLabelTextStyle(n)" data-board-node-label>{{ n.label }}</span>
                     </div>
                   </template>
@@ -922,8 +936,8 @@
                     >✕</button>
                   </template>
 
-                  <!-- 四边 + 号：新建图形并自动连接 -->
-                  <template v-if="!n.locked && editingNodeId !== n.id && (hoverNodeId === n.id || isNodeSelected(n.id))">
+                  <!-- 四边 + 号：新建图形并自动连接（思维导图/竖列思维导图/树形图不显示） -->
+                  <template v-if="!n.locked && !isMindKind(n) && editingNodeId !== n.id && (hoverNodeId === n.id || isNodeSelected(n.id))">
                     <button
                       v-for="side in ['top', 'right', 'bottom', 'left']"
                       :key="side"
@@ -1507,12 +1521,12 @@
                         </label>
                       </div>
 
-                      <!-- 水平/垂直分割线与独立线条：虚线 / 实线切换 -->
+                      <!-- 水平/垂直分割线与独立连接线：线条样式 / 线条类型 / 起止箭头 -->
                       <div v-if="NODE_LINE_STYLE_KINDS.includes(shapeKindOf(selectedNode))">
-                        <span class="board-field-label">线条类型</span>
-                        <div class="grid grid-cols-2 gap-1.5 mt-1">
+                        <span class="board-field-label">线条样式</span>
+                        <div class="grid grid-cols-3 gap-1.5 mt-1">
                           <button
-                            v-for="ls in [{ id: 'solid', label: '实线' }, { id: 'dashed', label: '虚线' }]"
+                            v-for="ls in BOARD_LINE_STYLES"
                             :key="'nl-' + ls.id"
                             type="button"
                             class="board-mini-btn justify-center"
@@ -1533,6 +1547,16 @@
                           <option value="">UML 样式（无）</option>
                           <option v-for="us in BOARD_UML_STYLES" :key="'lnu-' + us.id" :value="us.id">{{ us.label }} — {{ us.hint }}</option>
                         </select>
+                        <div v-if="shapeKindOf(selectedNode) === 'line'" class="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-gray-600">
+                          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" class="accent-primary-600" :checked="selectedNode.arrowStart === true" :disabled="selectedNode.locked" data-board-line-arrow-start @change="selectedNode.arrowStart = $event.target.checked || undefined; pushHistory()" />
+                            起点箭头
+                          </label>
+                          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" class="accent-primary-600" :checked="selectedNode.arrowEnd !== false" :disabled="selectedNode.locked" data-board-line-arrow-end @change="selectedNode.arrowEnd = $event.target.checked ? undefined : false; pushHistory()" />
+                            终点箭头
+                          </label>
+                        </div>
                       </div>
 
                       <div>
@@ -1650,10 +1674,7 @@
                         <input type="checkbox" class="accent-primary-600" :checked="selectedEdge.arrowEnd !== false" data-board-edge-arrow-end @change="onEdgeFlagChange('arrowEnd', $event.target.checked)" />
                         终点箭头
                       </label>
-                      <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                        <input type="checkbox" class="accent-primary-600" :checked="selectedEdge.arrowStart === true" data-board-edge-arrow-start @change="onEdgeFlagChange('arrowStart', $event.target.checked)" />
-                        起点箭头
-                      </label>
+                      <span class="text-[10px] text-gray-400">连接线箭头固定从外部指向图形内部</span>
                     </div>
                     <p class="text-[10px] text-gray-400 leading-4">双击画布中的连线可在双击位置编辑文字；拖动连线上的文字标签可调整位置。</p>
                     <div class="pt-1">
@@ -2578,14 +2599,6 @@ function labelEditorStyle(n) {
   const maxH = Math.max(22, n.h - 4)
   const height = Math.max(Math.ceil(linePx) + padY, Math.min(maxH, Math.ceil(lines.length * linePx) + padY))
   const isTextShape = shape === 'text'
-  // 生命线对象框：编辑框固定在顶部方框内，不随整图高度居中
-  if (isLifelineKind(n) && shape === 'uml_lifeline') {
-    style.top = '2px'
-    style.left = `${Math.max(4, (n.w - 84) / 2)}px`
-    style.width = `${Math.min(84, n.w - 8)}px`
-    style.height = '28px'
-    return style
-  }
   const style = {
     width: `${width}px`,
     height: `${height}px`,
@@ -2602,6 +2615,18 @@ function labelEditorStyle(n) {
     background: st.textBg || (st.fill === 'transparent' ? 'rgba(255,255,255,0.92)' : st.fill),
   }
   if (st.textDir === 'vertical') style.writingMode = 'vertical-rl'
+  // 生命线：编辑框固定在顶部对象框 / 角色区域内，不随整图高度居中
+  if (isLifelineKind(n)) {
+    const k = Math.max(0.85, Math.min(2.8, (n.w - 8) / 72))
+    const figH = shape === 'uml_lifeline' ? 26 : Math.round(40 * k)
+    style.left = '4px'
+    style.top = '2px'
+    style.width = `${Math.max(48, n.w - 8)}px`
+    style.height = `${figH}px`
+    style.textAlign = 'center'
+    style.transform = 'none'
+    return style
+  }
   // 编辑框尺寸与文字实际显示尺寸一致：文本图形按文字对齐贴边，其余图形居中
   if (isTextShape && st.textAlign === 'left') {
     style.left = '5px'
@@ -2623,6 +2648,27 @@ function edgeLabelBoxWidth(text) {
   for (const ch of String(text || '')) units += ch.charCodeAt(0) > 0x2e7f ? 2 : 1
   return Math.max(28, units * 6.5 + 18)
 }
+/** 独立连接线 / 分割线：线条样式与 UML 样式的虚线 */
+function lineNodeDash(n) {
+  const kind = shapeKindOf(n)
+  if (kind === 'line' && n.uml) {
+    const u = BOARD_UML_STYLES.find((x) => x.id === n.uml)
+    if (u) return u.dash || undefined
+  }
+  if (NODE_LINE_STYLE_KINDS.includes(kind)) {
+    const ls = BOARD_LINE_STYLES.find((l) => l.id === n.lineStyle)
+    if (ls) return ls.dash || undefined
+    if (n.lineStyle === 'dashed') return '6 4'
+  }
+  return undefined
+}
+function lineNodeMarker(n) {
+  if (shapeKindOf(n) === 'line' && n.uml) {
+    const u = BOARD_UML_STYLES.find((x) => x.id === n.uml)
+    if (u) return `board-editor-uml-${u.marker || 'arrow-open'}`
+  }
+  return 'board-editor-arrow'
+}
 function colorInputValue(color, fallback) {
   const c = String(color || '').trim()
   if (/^#[0-9a-fA-F]{6}$/.test(c)) return c
@@ -2632,13 +2678,39 @@ function colorInputValue(color, fallback) {
 
 /* ---------- 边视图 ---------- */
 
+/** 思维导图/树形图中被折叠隐藏的后代节点集合 */
+const hiddenMindIds = computed(() => {
+  const set = new Set()
+  const byId = new Map(local.nodes.map((n) => [n.id, n]))
+  const kids = new Map()
+  for (const e of local.edges) {
+    const f = byId.get(e.from)
+    const t = byId.get(e.to)
+    if (!f || !t || !isMindKind(f) || !isMindKind(t)) continue
+    if (!kids.has(e.from)) kids.set(e.from, [])
+    kids.get(e.from).push(e.to)
+  }
+  const walk = (id) => {
+    for (const k of kids.get(id) || []) {
+      if (!set.has(k)) { set.add(k); walk(k) }
+    }
+  }
+  for (const n of local.nodes) {
+    if (isMindKind(n) && n.collapsed === true) walk(n.id)
+  }
+  return set
+})
+
 const edgeViews = computed(() => {
   const byId = new Map(local.nodes.map((n) => [n.id, n]))
+  const hidden = hiddenMindIds.value
   const out = []
   local.edges.forEach((edge, idx) => {
     const from = byId.get(edge.from)
     const to = byId.get(edge.to)
     if (!from || !to) return
+    const mindEdge = isMindKind(from) && isMindKind(to)
+    if (mindEdge && (hidden.has(from.id) || hidden.has(to.id))) return
     const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
     const offX = Number(edge.labelOffset?.x) || 0
     const offY = Number(edge.labelOffset?.y) || 0
@@ -2649,13 +2721,16 @@ const edgeViews = computed(() => {
       idx,
       edge,
       geo,
+      mindEdge,
+      mindColor: mindEdge ? (from.stroke || '#94a3b8') : '',
       selected: selectedEdgeIdx.value === idx,
       color: edge.color || boardDefaults.value.edgeColor,
       lineStyle: ls,
       umlMarker: uml ? `board-editor-uml-${uml.marker}` : '',
       dasharray: umlDash !== undefined ? umlDash : ls.dash,
+      // 箭头强制从外部指向目标图形内部：仅在终点显示箭头，不显示起点箭头
       arrowEnd: edge.arrowEnd !== false,
-      arrowStart: edge.arrowStart === true,
+      arrowStart: false,
       labelX: geo.mx + offX,
       labelY: geo.my + offY,
     })
@@ -3236,7 +3311,7 @@ function clearEdgeHover() {
 }
 function onNodeEdgeHoverMove(n, event) {
   if (!props.open) return
-  if (n.locked || editingNodeId.value === n.id) { clearEdgeHover(); return }
+  if (n.locked || editingNodeId.value === n.id || isMindKind(n)) { clearEdgeHover(); return }
   // 从边缘＋号拖出连线期间保持锚点/＋号显示，避免鼠标移到＋号上或开始拖动时闪烁消失
   if (plusDrag.active && plusDrag.hoverMode) return
   if (dragging.active || resizing.active || rotating.active || panning.active || marquee.active || plusDrag.active || connecting.active || edgePathDrag.active || edgeLabelDrag.active || titleLineDrag.active || subLineDrag.active || laneResize.active || labelResize.active || tableResize.active || cellDrag.active) {
@@ -3454,13 +3529,16 @@ function updateAutoConnect(primaryId) {
     return
   }
   const NO_AUTO_CONNECT = new Set(['lane_divider_h', 'lane_divider_v', 'line'])
-  if (NO_AUTO_CONNECT.has(shapeKindOf(from))) { if (autoConnect.active) clearAutoConnect(); return }
+  if (NO_AUTO_CONNECT.has(shapeKindOf(from)) || isMindKind(from)) { if (autoConnect.active) clearAutoConnect(); return }
+  // 仅当当前拖拽图形尚无任何连接线时才允许靠近自动连线；已有连接线不触发自动靠连
+  const hasAnyEdge = local.edges.some((e) => e.from === from.id || e.to === from.id)
+  if (hasAnyEdge) { if (autoConnect.active) clearAutoConnect(); return }
   const maxDist = Math.min(240, Math.max(8, Number(local.settings.autoConnectDist) || AUTO_CONNECT_DIST))
   let best = null
   const vpRect = viewportEl.value?.getBoundingClientRect()
   for (const target of local.nodes) {
     if (target.id === from.id) continue
-    if (NO_AUTO_CONNECT.has(shapeKindOf(target))) continue
+    if (NO_AUTO_CONNECT.has(shapeKindOf(target)) || isMindKind(target)) continue
     if (target.locked) continue
     if (dragging.originIds.includes(target.id)) continue
     const linked = local.edges.some((e) => (e.from === from.id && e.to === target.id) || (e.from === target.id && e.to === from.id))
@@ -4901,6 +4979,39 @@ function onWindowPointerMove(event) {
     const dy = (event.clientY - edgePathDrag.startY) / view.zoom
     if (!edgePathDrag.moved && Math.hypot(dx, dy) < 3) return
     edgePathDrag.moved = true
+    const axis = edgePathDrag.axis || 'free'
+    if (axis === 'x' || axis === 'y') {
+      const delta = axis === 'x' ? dx : dy
+      const moveCoord = (Number(edgePathDrag.startCoord) || 0) + delta
+      const threshold = 6 / view.zoom
+      const others = local.nodes.filter((n) => n.id !== edge.from && n.id !== edge.to)
+      let bestDiff = null
+      let snapped = moveCoord
+      for (const n of others) {
+        const cands = axis === 'x' ? [n.x, n.x + n.w / 2, n.x + n.w] : [n.y, n.y + n.h / 2, n.y + n.h]
+        for (const c of cands) {
+          const diff = Math.abs(c - moveCoord)
+          if (diff <= threshold && (bestDiff === null || diff < bestDiff)) { bestDiff = diff; snapped = c }
+        }
+      }
+      const orig = axis === 'x' ? edgePathDrag.origX : edgePathDrag.origY
+      const nextOff = Math.round(orig + (snapped - (Number(edgePathDrag.startCoord) || 0)))
+      edge.pathOffset = axis === 'x'
+        ? { x: nextOff, y: edgePathDrag.origY }
+        : { x: edgePathDrag.origX, y: nextOff }
+      // 对齐参考虚线：贯穿全部图形范围
+      if (local.nodes.length) {
+        const minX = Math.min(...local.nodes.map((n) => n.x)) - 28
+        const maxX = Math.max(...local.nodes.map((n) => n.x + n.w)) + 28
+        const minY = Math.min(...local.nodes.map((n) => n.y)) - 28
+        const maxY = Math.max(...local.nodes.map((n) => n.y + n.h)) + 28
+        const coord = Math.round(snapped)
+        guides.value = axis === 'x'
+          ? [{ x1: coord, y1: minY, x2: coord, y2: maxY }]
+          : [{ x1: minX, y1: coord, x2: maxX, y2: coord }]
+      }
+      return
+    }
     const w = toWorld(event.clientX, event.clientY)
     const gs = computeAlignmentGuides(w.x, w.y, [edge.from, edge.to])
     guides.value = gs.lines
@@ -5259,9 +5370,22 @@ function onWindowPointerUp(event) {
       && w.x >= n.x - 8 && w.x <= n.x + n.w + 8 && w.y >= n.y - 8 && w.y <= n.y + n.h + 8
       && !['lane_divider_h', 'lane_divider_v', 'line'].includes(shapeKindOf(n)))
     if (edge && target && !cancelled) {
-      const side = Math.abs(w.x - target.x) < Math.abs(w.x - (target.x + target.w)) ? 'left' : 'right'
-      const t = Math.min(0.9, Math.max(0.1, (w.y - target.y) / Math.max(1, target.h)))
-      const anchor = { side, t: Math.round(t * 1000) / 1000 }
+      // 优先用指针落在目标图形边缘/内部的真实位置计算最近锚点（四边 + t），否则回退最近边
+      const hit = hoverEdgeAnchorAt(target, event.clientX, event.clientY, 48)
+      let anchor = hit
+      if (!anchor) {
+        const dists = [
+          { side: 'left', d: Math.abs(w.x - target.x) },
+          { side: 'right', d: Math.abs(w.x - (target.x + target.w)) },
+          { side: 'top', d: Math.abs(w.y - target.y) },
+          { side: 'bottom', d: Math.abs(w.y - (target.y + target.h)) },
+        ].sort((a, b) => a.d - b.d)
+        const side = dists[0].side
+        const t = side === 'top' || side === 'bottom'
+          ? Math.min(0.98, Math.max(0.02, (w.x - target.x) / Math.max(1, target.w)))
+          : Math.min(0.98, Math.max(0.02, (w.y - target.y) / Math.max(1, target.h)))
+        anchor = { side, t: Math.round(t * 1000) / 1000 }
+      }
       if (reconnect.end === 'from') { edge.from = target.id; edge.fromAnchor = anchor }
       else { edge.to = target.id; edge.toAnchor = anchor }
       pushHistory()
@@ -5421,7 +5545,7 @@ function onEdgeHitPointerDown(idx, event) {
   event.preventDefault()
   selectEdge(idx, event)
   const edge = local.edges[idx]
-  if (!edge) return
+  if (!edge || isMindEdge(edge)) return
   edgePathDrag.active = true
   edgePathDrag.edgeIdx = Number(idx)
   edgePathDrag.startX = event.clientX
@@ -5430,6 +5554,19 @@ function onEdgeHitPointerDown(idx, event) {
   edgePathDrag.origY = Number(edge.pathOffset?.y) || 0
   edgePathDrag.had = !!edge.pathOffset
   edgePathDrag.moved = false
+  // 折线按 ProcessOn 交互：每次只沿一个轴拖动当前中段（水平段上下拖 / 竖直段左右拖），带对齐吸附与参考虚线
+  const geo = edgeMidGeometry(edge)
+  const routing = edge.routing || 'elbow'
+  const axis = routing === 'elbow' && geo ? (['left', 'right'].includes(geo.fromSide) ? 'x' : 'y') : 'free'
+  edgePathDrag.axis = axis
+  const w = toWorld(event.clientX, event.clientY)
+  edgePathDrag.startCoord = axis === 'x' ? w.x : axis === 'y' ? w.y : 0
+}
+function isMindEdge(edge) {
+  if (!edge) return false
+  const f = local.nodes.find((n) => n.id === edge.from)
+  const t = local.nodes.find((n) => n.id === edge.to)
+  return !!(f && t && isMindKind(f) && isMindKind(t))
 }
 function startEditLabel(n) {
   if (n.locked) return
@@ -5683,7 +5820,11 @@ function insertKind(kind) {
 }
 function createEdge(from, to, extra = {}) {
   if (!from || !to || from === to) return null
-  if (!local.nodes.some((n) => n.id === from) || !local.nodes.some((n) => n.id === to)) return null
+  const fromNode = local.nodes.find((n) => n.id === from)
+  const toNode = local.nodes.find((n) => n.id === to)
+  if (!fromNode || !toNode) return null
+  // 思维导图 / 竖列思维导图 / 树形图不提供手动连线（子节点使用布局固定连线）
+  if (isMindKind(fromNode) || isMindKind(toNode)) return null
   const existingIdx = local.edges.findIndex((e) => e.from === from && e.to === to)
   if (existingIdx >= 0) {
     selectEdge(existingIdx)
@@ -5961,6 +6102,7 @@ function applyEdgeUml(id) {
       e.lineStyle = spec.dash ? 'dashed' : 'solid'
       if (spec.dash) e.dashed = true
       else delete e.dashed
+      delete e.arrowStart
       e.arrowEnd = true
     }
   }
@@ -6013,8 +6155,8 @@ function onEdgeFlagChange(field, value) {
     if (value) delete selectedEdge.value.arrowEnd
     else selectedEdge.value.arrowEnd = false
   } else if (field === 'arrowStart') {
-    if (value) selectedEdge.value.arrowStart = true
-    else delete selectedEdge.value.arrowStart
+    // 连接线箭头固定从外部指向目标图形内部，不允许启用起点箭头
+    delete selectedEdge.value.arrowStart
   } else {
     if (value) selectedEdge.value[field] = true
     else delete selectedEdge.value[field]
@@ -6406,71 +6548,89 @@ function mindRelayout(rootId = null) {
   const childrenOf = new Map()
   const hasParent = new Set()
   for (const e of local.edges) {
-    if (byId.has(e.from) && byId.has(e.to) && isMindKind(byId.get(e.to))) {
-      if (!childrenOf.has(e.from)) childrenOf.set(e.from, [])
-      childrenOf.get(e.from).push(e.to)
-      hasParent.add(e.to)
-    }
+    const f = byId.get(e.from)
+    const t = byId.get(e.to)
+    if (!f || !t || !isMindKind(f) || !isMindKind(t)) continue
+    if (!childrenOf.has(e.from)) childrenOf.set(e.from, [])
+    childrenOf.get(e.from).push(e.to)
+    hasParent.add(e.to)
   }
   const roots = mindNodes.filter((n) => !hasParent.has(n.id))
   if (!roots.length) return
-  const root = roots.find((n) => String(n.id) === String(rootId)) || roots[0]
-  const vertical = root.dir === 'v' || root.dir === 'vertical'
+  const target = rootId ? roots.find((n) => String(n.id) === String(rootId)) : null
+  const layoutRoots = target ? [target] : roots
   const NODE_W = 150
   const NODE_H = 46
-  const GAP_X = 52
-  const GAP_Y = 18
-  // 计算子树高度（叶子占一行），折叠节点视为叶子
-  const spanOf = (id, memo = new Map()) => {
-    if (memo.has(id)) return memo.get(id)
-    const n = byId.get(id)
-    const kids = n?.collapsed ? [] : (childrenOf.get(id) || [])
-    const span = kids.length ? kids.reduce((sum, k) => sum + spanOf(k, memo), 0) : 1
-    memo.set(id, span)
-    return span
-  }
-  const baseX = root.x
-  const baseY = root.y
-  root.w = NODE_W
-  root.h = NODE_H
-  const place = (id, depth, rowStart, memo) => {
-    const n = byId.get(id)
-    if (!n) return
-    const span = memo.get(id) || 1
-    if (depth === 0) {
-      n.x = baseX
-      n.y = baseY
-    } else if (vertical) {
-      n.x = baseX + (rowStart - spanOf(root.id, memo) / 2) * (NODE_W + GAP_X)
-      n.y = baseY + depth * (NODE_H + 52)
-    } else {
-      n.x = baseX + depth * (NODE_W + GAP_X)
-      n.y = baseY + (rowStart - spanOf(root.id, memo) / 2) * (NODE_H + GAP_Y)
+  for (const root of layoutRoots) {
+    const vertical = root.dir === 'v' || root.dir === 'vertical' || root.kind === 'tree' || root.kind === 'mindmap_v'
+    const GAP_X = vertical ? 34 : 64
+    const GAP_Y = vertical ? 56 : 16
+    const spanMemo = new Map()
+    // 计算子树跨度（叶子占 1 行，折叠节点视为叶子）
+    const spanOf = (id) => {
+      if (spanMemo.has(id)) return spanMemo.get(id)
+      const n = byId.get(id)
+      const kids = n?.collapsed ? [] : (childrenOf.get(id) || [])
+      const span = kids.length ? kids.reduce((sum, k) => sum + spanOf(k), 0) : 1
+      spanMemo.set(id, span)
+      return span
     }
-    n.w = NODE_W
-    n.h = NODE_H
-    const kids = n.collapsed ? [] : (childrenOf.get(id) || [])
-    let cursor = rowStart
-    for (const kid of kids) {
-      const kspan = memo.get(kid) || 1
-      place(kid, depth + 1, cursor, memo)
-      cursor += kspan
+    const totalSpan = spanOf(root.id) || 1
+    const baseX = root.x
+    const baseY = root.y
+    const depthMap = new Map()
+    const placedIds = new Set()
+    const place = (id, depth, rowStart) => {
+      const n = byId.get(id)
+      if (!n) return
+      const span = spanMemo.get(id) || 1
+      n.w = NODE_W
+      n.h = NODE_H
+      depthMap.set(n.id, depth)
+      placedIds.add(n.id)
+      if (depth === 0) {
+        n.x = baseX
+        n.y = baseY
+      } else if (vertical) {
+        n.x = Math.round(baseX + (rowStart + span / 2 - totalSpan / 2) * (NODE_W + GAP_X))
+        n.y = Math.round(baseY + depth * (NODE_H + GAP_Y))
+      } else {
+        n.x = Math.round(baseX + depth * (NODE_W + GAP_X))
+        n.y = Math.round(baseY + (rowStart + span / 2 - totalSpan / 2) * (NODE_H + GAP_Y))
+      }
+      const kids = n.collapsed ? [] : (childrenOf.get(id) || [])
+      let cursor = rowStart
+      for (const kid of kids) {
+        place(kid, depth + 1, cursor)
+        cursor += spanMemo.get(kid) || 1
+      }
     }
-  }
-  const memo = new Map()
-  spanOf(root.id, memo)
-  place(root.id, 0, 0, memo)
-  // 思维导图/树形图连线固定为曲线，并差异化节点样式
-  const mindIds = new Set(mindNodes.map((n) => n.id))
-  for (const e of local.edges) {
-    if (mindIds.has(e.from) && mindIds.has(e.to)) e.routing = 'curve'
-  }
-  for (const n of mindNodes) {
-    const isRoot = n.id === root.id
-    const depth = mindDepth(n.id, root.id, childrenOf, new Set())
-    if (isRoot) { n.fill = '#4f46e5'; n.stroke = '#4338ca'; n.textColor = '#ffffff'; n.fontWeight = 700 }
-    else if (depth === 1) { n.fill = '#eef2ff'; n.stroke = '#818cf8'; n.textColor = '#312e81'; n.fontWeight = 600 }
-    else { n.fill = '#ffffff'; n.stroke = '#cbd5e1'; n.textColor = '#334155'; n.fontWeight = 500 }
+    place(root.id, 0, 0)
+    // 固定连线：思维导图（横向）用曲线，竖列思维导图 / 树形图用正交固定连线；锚点固定在父子相对边
+    for (const e of local.edges) {
+      if (!placedIds.has(e.from) || !placedIds.has(e.to)) continue
+      if (!(childrenOf.get(e.from) || []).includes(e.to)) continue
+      if (vertical) {
+        e.routing = 'elbow'
+        e.fromAnchor = { side: 'bottom', t: 0.5 }
+        e.toAnchor = { side: 'top', t: 0.5 }
+        delete e.pathOffset
+      } else {
+        e.routing = 'curve'
+        e.fromAnchor = { side: 'right', t: 0.5 }
+        e.toAnchor = { side: 'left', t: 0.5 }
+        delete e.pathOffset
+      }
+    }
+    // 差异化节点样式
+    for (const id of placedIds) {
+      const n = byId.get(id)
+      if (!n) continue
+      const depth = depthMap.get(id) || 0
+      if (depth === 0) { n.fill = '#4f46e5'; n.stroke = '#4338ca'; n.textColor = '#ffffff'; n.fontWeight = 700 }
+      else if (depth === 1) { n.fill = '#eef2ff'; n.stroke = '#818cf8'; n.textColor = '#312e81'; n.fontWeight = 600 }
+      else { n.fill = '#ffffff'; n.stroke = '#cbd5e1'; n.textColor = '#334155'; n.fontWeight = 500 }
+    }
   }
 }
 function mindDepth(id, rootId, childrenOf, seen) {
@@ -6484,9 +6644,9 @@ function mindDepth(id, rootId, childrenOf, seen) {
 function mindAddChild(parent) {
   if (!parent || parent.locked) return
   const root = mindRootNode(parent)
-  const vertical = root.dir === 'v' || root.dir === 'vertical' || parent.kind === 'tree'
+  const vertical = root.dir === 'v' || root.dir === 'vertical' || parent.kind === 'tree' || parent.kind === 'mindmap_v'
   const child = createBoardShape(parent.kind, parent.x + (vertical ? 0 : parent.w + 52), parent.y + (vertical ? parent.h + 52 : 0), '')
-  child.dir = root.dir || (parent.kind === 'tree' ? 'v' : 'h')
+  child.dir = root.dir || (vertical ? 'v' : 'h')
   ensureKindData(child)
   local.nodes.push(child)
   local.edges.push({ from: parent.id, to: child.id, label: '' })
@@ -6500,6 +6660,10 @@ function mindToggleCollapse(n) {
   if (n.collapsed) delete n.collapsed
   else n.collapsed = true
   mindRelayout(mindRootNode(n).id)
+  if (n.collapsed) {
+    const hidden = hiddenMindIds.value
+    if ([...selectedIds.value].some((id) => hidden.has(id))) selectedIds.value = new Set([n.id])
+  }
   pushHistory()
 }
 function mindDelNode(n) {
@@ -7029,8 +7193,18 @@ onUnmounted(() => {
   fill: #ffffff;
   stroke: #2563eb;
   stroke-width: 2;
+  pointer-events: all;
+  cursor: grab;
+}
+.board-edges .edge-endpoint:hover {
+  fill: #dbeafe;
+  stroke-width: 2.4;
+}
+.board-edges .edge-endpoint:active {
+  cursor: grabbing;
+}
+.board-edges .board-mind-edge {
   pointer-events: none;
-  cursor: default;
 }
 .board-edges .edge-endpoint.is-locked {
   fill: #eff6ff;

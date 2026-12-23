@@ -39,4 +39,8 @@ export default {
   async reorder(kind, ids) {
     return client.post('/markdown-tool/reorder', { kind, ids })
   },
+  /** 目录/文档同层混排：entries = [{ kind, id, sortOrder }] */
+  async reorderMixed(entries) {
+    return client.post('/markdown-tool/reorder', { entries })
+  },
 }

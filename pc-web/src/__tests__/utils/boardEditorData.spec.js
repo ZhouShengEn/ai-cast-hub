@@ -761,7 +761,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     })
     expect(old.edges[0].routing).toBeUndefined()
     const svg = boardSvg(old)
-    expect(svg).toContain('<path d="M124 54 L204 54 L204 54 L284 54"')
+    expect(svg).toContain('<path d="M124 54 L284 54"')
     expect(svg).not.toContain(' C')
     const locked = normalizeBoard({
       nodes: [

@@ -82,6 +82,12 @@ router.delete('/folders/:id', (req, res) => {
 // ---------- 排序 ----------
 router.post('/reorder', (req, res) => {
   const body = req.body || {};
+  // 目录/文档混排：entries = [{ kind, id, sortOrder }]，两类共享统一排序序号
+  if (Array.isArray(body.entries)) {
+    const result = store.reorderMixed(body.entries);
+    if (result.error) return fail(res, 400, result.error);
+    return ok(res, result, '排序已保存');
+  }
   const kind = body.kind === 'folder' ? 'folder' : 'file';
   const ids = Array.isArray(body.ids) ? body.ids : body.order;
   if (!Array.isArray(ids)) return fail(res, 400, '排序参数无效');

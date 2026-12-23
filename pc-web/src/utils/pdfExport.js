@@ -799,6 +799,14 @@ export async function markdownToPdfBytes(markdown, options = {}) {
       await drawTable(el.querySelector('table'))
     } else if (is('md-board')) {
       await drawImage('', el.querySelector('svg')?.outerHTML || '')
+    } else if (is('md-mermaid')) {
+      // 文本绘图（Mermaid）：以渲染后的 SVG 栅格化为图片嵌入 PDF
+      const svg = el.querySelector('.md-mermaid-chart svg')?.outerHTML || el.querySelector('svg')?.outerHTML || ''
+      if (svg) await drawImage('', svg)
+      else {
+        const src = el.getAttribute('data-mermaid') || ''
+        if (src) drawCodeBlock(src)
+      }
     } else if (!isBlank(inlineRuns(el))) {
       drawRuns(inlineRuns(el, { size: BODY_SIZE }), MARGIN.left, doc.y, contentWidth, { paginate: true })
       doc.y += 6
