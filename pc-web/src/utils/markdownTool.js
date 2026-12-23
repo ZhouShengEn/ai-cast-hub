@@ -93,6 +93,8 @@ function renderInline(escaped) {
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
     .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
+    .replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/g, '<u>$1</u>')
+    .replace(/&lt;ins&gt;([\s\S]*?)&lt;\/ins&gt;/g, '<u>$1</u>')
 
   return text.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeSpans[Number(i)] || '')
 }
@@ -106,8 +108,70 @@ function splitTableRow(line) {
 }
 
 import { BOARD_LANG, boardSvg, parseBoard, serializeBoard } from './board'
+import { isMermaidSource, renderMermaidSvg } from './mermaidLite'
 
 const BOARD_FENCE_LANGS = new Set([BOARD_LANG, 'aicast_board', 'board'])
+const MERMAID_LANGS = new Set(['mermaid', 'mmd'])
+const MERMAID_START_RE = /^(?:sequenceDiagram\b|(?:flowchart|graph)\s+(?:TD|TB|LR|RL|BT)\b)/
+
+/** Mermaid 源码 → 左代码右图双栏文本绘图块（顶部支持视图切换与放大；失败返回空串回退源码代码块） */
+function mermaidToHtml(source) {
+  const src = String(source ?? '').replace(/\r\n?/g, '\n')
+  const svg = renderMermaidSvg(src)
+  if (!svg) return ''
+  const lines = src.split('\n').map((line, i) => `<span class="md-mermaid-ln">${i + 1}</span><span class="md-mermaid-code-line">${escapeHtml(line) || ' '}</span>`).join('')
+  return `<div class="md-mermaid" contenteditable="false" data-mermaid="${escapeHtml(src)}" data-view="split">`
+    + `<div class="md-mermaid-bar"><span class="md-mermaid-title">文本绘图</span><span class="md-mermaid-lang">Mermaid</span>`
+    + `<span class="md-mermaid-views"><button type="button" class="is-active" data-mermaid-view="split" title="展示代码和图表">展示代码和图表</button><button type="button" data-mermaid-view="code" title="仅展示代码">仅展示代码</button><button type="button" data-mermaid-view="chart" title="仅展示图表">仅展示图表</button></span>`
+    + `<button type="button" class="md-mermaid-zoom-btn" data-mermaid-zoom title="放大展示">⤢</button></div>`
+    + `<div class="md-mermaid-body"><div class="md-mermaid-code">${lines}</div><div class="md-mermaid-chart">${svg}</div></div></div>`
+}
+
+/** 块级样式属性序列化为 HTML 注释后缀（不破坏其他 Markdown 阅读器） */
+function blockAttrSuffix(node) {
+  if (!node || node.nodeType !== 1) return ''
+  const out = {}
+  const fs = node.getAttribute('data-md-font-size')
+  if (fs) out.fs = Number(fs)
+  const fc = node.getAttribute('data-md-font-color')
+  if (fc) out.c = fc
+  const al = node.getAttribute('data-md-align')
+  if (al) out.a = al
+  const ind = node.getAttribute('data-md-indent')
+  if (ind) out.i = Number(ind)
+  const ff = node.getAttribute('data-md-font-family')
+  if (ff) out.f = ff
+  return Object.keys(out).length ? ` <!--md${JSON.stringify(out)}-->` : ''
+}
+
+/** 解析行尾 <!--md{...}--> 注释 → { text, attrs } */
+function parseBlockAttrSuffix(text) {
+  const raw = String(text ?? '')
+  const m = raw.match(/^(.*?)\s*<!--md(\{[\s\S]*?\})-->\s*$/)
+  if (!m) return { text: raw, attrs: null }
+  try {
+    const attrs = JSON.parse(m[2])
+    return { text: m[1], attrs: attrs && typeof attrs === 'object' ? attrs : null }
+  } catch (_) {
+    return { text: m[1], attrs: null }
+  }
+}
+
+/** 块级样式属性 → HTML 属性串 */
+function blockAttrHtml(attrs, { allowIndent = true } = {}) {
+  if (!attrs) return ''
+  const styles = []
+  const datas = []
+  if (attrs.fs) { styles.push(`font-size:${Number(attrs.fs)}px`); datas.push(`data-md-font-size="${Number(attrs.fs)}"`) }
+  if (attrs.c) { styles.push(`color:${String(attrs.c).replace(/"/g, '')}`); datas.push(`data-md-font-color="${escapeHtml(attrs.c)}"`) }
+  if (attrs.a && ['left', 'center', 'right'].includes(attrs.a)) { styles.push(`text-align:${attrs.a}`); datas.push(`data-md-align="${attrs.a}"`) }
+  if (attrs.i && allowIndent) { styles.push(`margin-left:${Number(attrs.i) * 24}px`); datas.push(`data-md-indent="${Number(attrs.i)}"`) }
+  if (attrs.f) { styles.push(`font-family:'${String(attrs.f).replace(/['"]/g, '')}'`); datas.push(`data-md-font-family="${escapeHtml(attrs.f)}"`) }
+  const out = []
+  if (datas.length) out.push(datas.join(' '))
+  if (styles.length) out.push(`style="${styles.join(';')}"`)
+  return out.length ? ' ' + out.join(' ') : ''
+}
 function decodeHtmlEntities(text) {
   return String(text ?? '')
     .replace(/&quot;/g, '"')
@@ -203,14 +267,20 @@ export function normalizeImportedMarkdown(source) {
  * 支持：标题、代码块、引用、有序/无序列表、表格、分割线、行内样式、链接/图片。
  */
 export function renderMarkdown(source) {
-  const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const sourceText = String(source ?? '').replace(/\r\n?/g, '\n')
+  // 空文档不生成空段落（编辑区会自行补占位段落）
+  if (!sourceText) return ''
+  const lines = sourceText.split('\n')
   const out = []
   let i = 0
   let boardIndex = 0
 
   const flushList = (tag, items) => {
     if (!items.length) return
-    out.push(`<${tag} class="md-list">${items.map((x) => `<li>${renderInline(x)}</li>`).join('')}</${tag}>`)
+    out.push(`<${tag} class="md-list">${items.map((x) => {
+      const p = parseBlockAttrSuffix(x)
+      return `<li${blockAttrHtml(p.attrs, { allowIndent: false })}>${renderInline(escapeHtml(p.text))}</li>`
+    }).join('')}</${tag}>`)
   }
 
   while (i < lines.length) {
@@ -236,6 +306,13 @@ export function renderMarkdown(source) {
           continue
         }
       }
+      if (MERMAID_LANGS.has(lang.toLowerCase()) || (isMermaidSource(fenceContent) && MERMAID_START_RE.test(fenceContent.trim()))) {
+        const mhtml = mermaidToHtml(fenceContent)
+        if (mhtml) {
+          out.push(mhtml)
+          continue
+        }
+      }
       out.push(
         `<pre class="md-pre"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}><code>${escapeHtml(buf.join('\n'))}</code></pre>`
       )
@@ -243,7 +320,43 @@ export function renderMarkdown(source) {
     }
 
     if (!trimmed) {
+      // 空行：块之间的单个空行仅作为分隔；额外的空行 / 首尾空行还原为空段落
+      let run = 0
+      while (i < lines.length && !lines[i].trim()) {
+        run++
+        i++
+      }
+      const hasPrev = out.length > 0
+      const hasNext = i < lines.length
+      const empties = hasPrev && hasNext ? Math.max(0, run - 1) : run
+      for (let k = 0; k < empties; k++) out.push('<p class="md-p"><br /></p>')
+      continue
+    }
+
+    // 高亮块（:::highlight ... :::）
+    if (/^:::\s*highlight\s*$/i.test(trimmed)) {
+      const buf = []
       i++
+      while (i < lines.length && !/^:::\s*$/.test(lines[i].trim())) {
+        buf.push(lines[i])
+        i++
+      }
+      if (i < lines.length) i++
+      const inner = renderMarkdown(buf.join('\n'))
+      out.push(`<div class="md-highlight">${inner || '<p><br></p>'}</div>`)
+      continue
+    }
+
+    // 无围栏 Mermaid（sequenceDiagram / flowchart 起始行及后续连续行）
+    if (MERMAID_START_RE.test(trimmed)) {
+      const buf = []
+      while (i < lines.length && lines[i].trim()) {
+        buf.push(lines[i])
+        i++
+      }
+      const mhtml = mermaidToHtml(buf.join('\n'))
+      if (mhtml) out.push(mhtml)
+      else out.push(`<pre class="md-pre" data-lang="mermaid"><code>${escapeHtml(buf.join('\n'))}</code></pre>`)
       continue
     }
 
@@ -254,11 +367,12 @@ export function renderMarkdown(source) {
       continue
     }
 
-    // 标题
-    const heading = trimmed.match(/^(#{1,6})\s+(.+)$/)
+    // 标题（保留标题行尾部空格）
+    const heading = line.match(/^\s*(#{1,6})[ \t]+(.+)$/)
     if (heading) {
       const level = heading[1].length
-      out.push(`<h${level} class="md-h md-h${level}">${renderInline(heading[2])}</h${level}>`)
+      const parsed = parseBlockAttrSuffix(heading[2])
+      out.push(`<h${level} class="md-h md-h${level}"${blockAttrHtml(parsed.attrs)}>${renderInline(escapeHtml(parsed.text))}</h${level}>`)
       i++
       continue
     }
@@ -270,7 +384,8 @@ export function renderMarkdown(source) {
         buf.push(lines[i].trim().replace(/^>\s?/, ''))
         i++
       }
-      out.push(`<blockquote class="md-quote">${renderInline(escapeHtml(buf.join(' ')))}</blockquote>`)
+      const parsed = parseBlockAttrSuffix(buf.join(' '))
+      out.push(`<blockquote class="md-quote"${blockAttrHtml(parsed.attrs)}>${renderInline(escapeHtml(parsed.text))}</blockquote>`)
       continue
     }
 
@@ -301,7 +416,10 @@ export function renderMarkdown(source) {
       }
       out.push(
         `<ul class="md-task-list">${items
-          .map((it) => `<li class="md-task-item" data-checked="${it.checked}"><span class="md-task-box" contenteditable="false">${it.checked ? '☑' : '☐'}</span>${renderInline(escapeHtml(it.text))}</li>`)
+          .map((it) => {
+            const p = parseBlockAttrSuffix(it.text)
+            return `<li class="md-task-item" data-checked="${it.checked}"${blockAttrHtml(p.attrs, { allowIndent: false })}><span class="md-task-box" contenteditable="false">${it.checked ? '☑' : '☐'}</span>${renderInline(escapeHtml(p.text))}</li>`
+          })
           .join('')}</ul>`
       )
       continue
@@ -311,7 +429,7 @@ export function renderMarkdown(source) {
     if (/^\s*[-*+]\s+/.test(line)) {
       const items = []
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-        items.push(escapeHtml(lines[i].replace(/^\s*[-*+]\s+/, '')))
+        items.push(lines[i].replace(/^\s*[-*+]\s+/, ''))
         i++
       }
       flushList('ul', items)
@@ -322,25 +440,28 @@ export function renderMarkdown(source) {
     if (/^\s*\d+\.\s+/.test(line)) {
       const items = []
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        items.push(escapeHtml(lines[i].replace(/^\s*\d+\.\s+/, '')))
+        items.push(lines[i].replace(/^\s*\d+\.\s+/, ''))
         i++
       }
       flushList('ol', items)
       continue
     }
 
-    // 段落：连续非空、非块级起始行合并
-    const para = [trimmed]
+    // 段落：连续非空、非块级起始行合并（保留每行尾部空格）
+    const para = [line]
     i++
     while (i < lines.length) {
-      const next = lines[i].trim()
+      const nextLine = lines[i]
+      const next = nextLine.trim()
       if (!next) break
-      if (/^(#{1,6}\s|>|```|[-*+]\s|\d+\.\s)/.test(next)) break
+      if (/^(#{1,6}\s|>|```|[-*+]\s|\d+\.\s|:::)/.test(next)) break
       if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(next)) break
-      para.push(next)
+      if (next.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) break
+      para.push(nextLine)
       i++
     }
-    out.push(`<p class="md-p">${renderInline(escapeHtml(para.join('\n'))).replace(/\n/g, '<br />')}</p>`)
+    const paraParsed = parseBlockAttrSuffix(para.join('\n'))
+    out.push(`<p class="md-p"${blockAttrHtml(paraParsed.attrs)}>${renderInline(escapeHtml(paraParsed.text)).replace(/\n/g, '<br />')}</p>`)
   }
 
   return out.join('\n')
@@ -362,6 +483,16 @@ function serializeChildren(node) {
   return out
 }
 
+function isBlockTagNode(node) {
+  if (!node || node.nodeType !== 1) return false
+  if (node.classList?.contains('md-board') || node.classList?.contains('md-highlight') || node.classList?.contains('md-doc-table') || node.classList?.contains('md-mermaid')) return true
+  return BLOCK_TAGS.has(node.tagName.toUpperCase())
+}
+
+function hasBlockChild(node) {
+  return Array.from(node.children || []).some((c) => isBlockTagNode(c))
+}
+
 function serializeNode(node) {
   if (node.nodeType === 3) return (node.nodeValue || '').replace(/\u00a0/g, ' ')
   if (node.nodeType !== 1) return ''
@@ -369,30 +500,55 @@ function serializeNode(node) {
   // 画板块：原样写回 aicast-board 代码块
   if (node.classList?.contains('md-board')) {
     const board = node.getAttribute('data-board') || ''
-    return board ? `\n\n\`\`\`${BOARD_LANG}\n${board.replace(/\s+/g, ' ')}\n\`\`\`\n\n` : ''
+    return board ? `\`\`\`${BOARD_LANG}\n${board.replace(/\s+/g, ' ')}\n\`\`\`` : ''
+  }
+  // 文本绘图 / Mermaid 图：原样写回 mermaid 代码块（保留源码可再次编辑）
+  if (node.classList?.contains('md-mermaid')) {
+    const src = (node.getAttribute('data-mermaid') || '').replace(/\r\n?/g, '\n')
+    return src ? `\`\`\`mermaid\n${src}\n\`\`\`` : ''
+  }
+  if (node.classList?.contains('md-highlight')) {
+    const inner = serializeBlocks(node)
+    return `:::highlight\n${inner}\n:::`
+  }
+  // 文档表格（与画板同款模型）：从 data-doc-table JSON 输出管道表格
+  if (node.classList?.contains('md-doc-table')) {
+    const raw = node.getAttribute('data-doc-table') || ''
+    let model = null
+    try { model = JSON.parse(raw) } catch (_) { model = null }
+    const rows = Array.isArray(model?.cells) ? model.cells : []
+    if (!rows.length) return ''
+    const clean = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim()
+    const head = rows[0] || []
+    const headLine = `| ${head.map(clean).join(' | ')} |`
+    const sepLine = `| ${head.map(() => '---').join(' | ')} |`
+    const bodyLines = rows.slice(1).map((r) => `| ${r.map(clean).join(' | ')} |`)
+    return [headLine, sepLine, ...bodyLines].join('\n')
   }
 
   const heading = tag.match(/^H([1-6])$/)
   if (heading) {
-    const text = serializeChildren(node).trim()
-    return `\n\n${'#'.repeat(Number(heading[1]))} ${text}\n\n`
+    const text = serializeChildren(node).replace(/^\n+|\n+$/g, '')
+    return `${'#'.repeat(Number(heading[1]))} ${text}${blockAttrSuffix(node)}`
   }
 
   switch (tag) {
     case 'P': {
-      const text = serializeChildren(node).trim()
-      return text ? `\n\n${text}\n\n` : '\n\n'
+      const text = serializeChildren(node)
+      // 浏览器空段落占位 <p><br></p> 视为空段落
+      if (text === '\n') return ''
+      return text + blockAttrSuffix(node)
     }
     case 'DIV': {
-      const hasBlock = Array.from(node.children).some((c) => BLOCK_TAGS.has(c.tagName.toUpperCase()))
-      if (hasBlock) return serializeChildren(node)
-      const text = serializeChildren(node).trim()
-      return text ? `\n\n${text}\n\n` : '\n\n'
+      if (hasBlockChild(node)) return serializeBlocks(node)
+      const text = serializeChildren(node)
+      if (text === '\n') return ''
+      return text + blockAttrSuffix(node)
     }
     case 'BR':
       return '\n'
     case 'HR':
-      return '\n\n---\n\n'
+      return '---'
     case 'STRONG':
     case 'B':
       return `**${serializeChildren(node)}**`
@@ -403,6 +559,9 @@ function serializeNode(node) {
     case 'S':
     case 'STRIKE':
       return `~~${serializeChildren(node)}~~`
+    case 'U':
+    case 'INS':
+      return `<u>${serializeChildren(node)}</u>`
     case 'CODE': {
       if (node.closest && node.closest('pre')) return node.textContent || ''
       return `\`${node.textContent || ''}\``
@@ -411,12 +570,12 @@ function serializeNode(node) {
       const codeEl = node.querySelector ? node.querySelector('code') : null
       const lang = node.getAttribute('data-lang') || ''
       const code = ((codeEl ? codeEl.textContent : node.textContent) || '').replace(/\n$/, '')
-      return `\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`
+      return `\`\`\`${lang}\n${code}\n\`\`\``
     }
     case 'BLOCKQUOTE': {
-      const inner = serializeChildren(node).replace(/^\n+|\n+$/g, '')
-      const lines = inner.split('\n').map((l) => `> ${l}`).join('\n')
-      return `\n\n${lines}\n\n`
+      const inner = serializeBlocks(node)
+      const suffix = blockAttrSuffix(node)
+      return inner.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n') + (suffix ? `\n${suffix.trim()}` : '')
     }
     case 'UL':
     case 'OL': {
@@ -436,9 +595,9 @@ function serializeNode(node) {
         }
         const prefix = ordered ? `${index + 1}. ` : '- '
         const text = serializeChildren(li).replace(/^\n+|\n+$/g, '')
-        return prefix + text.split('\n').join(`\n${' '.repeat(prefix.length)}`)
+        return prefix + text.split('\n').join(`\n${' '.repeat(prefix.length)}`) + blockAttrSuffix(li)
       })
-      return `\n\n${lines.join('\n')}\n\n`
+      return lines.join('\n')
     }
     case 'A': {
       const href = node.getAttribute('href') || ''
@@ -463,21 +622,112 @@ function serializeNode(node) {
       const headLine = `| ${head.join(' | ')} |`
       const sepLine = `| ${head.map(() => '---').join(' | ')} |`
       const bodyLines = body.map((r) => `| ${r.join(' | ')} |`)
-      return `\n\n${[headLine, sepLine, ...bodyLines].join('\n')}\n\n`
+      return [headLine, sepLine, ...bodyLines].join('\n')
     }
     default:
       return serializeChildren(node)
   }
 }
 
+/** 将单段文本按内部空行拆成多个块（保留行内换行与尾部空格） */
+function pushMultilineEntries(entries, text) {
+  if (!text) {
+    entries.push({ empty: true, text: '' })
+    return
+  }
+  const lines = text.split('\n')
+  let buf = []
+  const flush = () => {
+    if (buf.length) {
+      entries.push({ empty: false, text: buf.join('\n') })
+      buf = []
+    }
+  }
+  for (const ln of lines) {
+    if (ln === '') {
+      flush()
+      entries.push({ empty: true, text: '' })
+    } else {
+      buf.push(ln)
+    }
+  }
+  flush()
+}
+
+function collectBlockEntries(container, entries) {
+  let inlineBuf = ''
+  const flushInline = () => {
+    if (!inlineBuf) return
+    const text = inlineBuf
+    inlineBuf = ''
+    pushMultilineEntries(entries, text)
+  }
+  for (const child of Array.from(container.childNodes)) {
+    if (child.nodeType === 3) {
+      const val = (child.nodeValue || '').replace(/\u00a0/g, ' ')
+      if (!val.trim()) continue
+      inlineBuf += val
+      continue
+    }
+    if (child.nodeType !== 1) continue
+    if (isBlockTagNode(child)) {
+      flushInline()
+      const tag = child.tagName.toUpperCase()
+      if (tag === 'DIV' && !child.classList?.contains('md-highlight') && !child.classList?.contains('md-board') && !child.classList?.contains('md-doc-table') && !child.classList?.contains('md-mermaid') && hasBlockChild(child)) {
+        collectBlockEntries(child, entries)
+        continue
+      }
+      const text = serializeNode(child)
+      if (tag === 'P' || tag === 'DIV') {
+        pushMultilineEntries(entries, text)
+      } else if (text) {
+        entries.push({ empty: false, text: text.replace(/^\n+|\n+$/g, '') })
+      }
+      continue
+    }
+    inlineBuf += serializeNode(child)
+  }
+  flushInline()
+}
+
+/** 拼接块：非空块之间一个空行；每个空块额外增加一个空行，实现空段落精确往返 */
+function joinBlockEntries(entries) {
+  if (!entries.length) return ''
+  if (!entries.some((e) => !e.empty)) return '\n'.repeat(Math.max(0, entries.length - 1))
+  let out = ''
+  let i = 0
+  while (i < entries.length && entries[i].empty) {
+    out += '\n'
+    i++
+  }
+  out += entries[i].text
+  i++
+  let pendingEmpty = 0
+  for (; i < entries.length; i++) {
+    const e = entries[i]
+    if (e.empty) {
+      pendingEmpty++
+      continue
+    }
+    out += '\n'.repeat(pendingEmpty + 2) + e.text
+    pendingEmpty = 0
+  }
+  if (pendingEmpty) out += '\n'.repeat(pendingEmpty)
+  return out
+}
+
+function serializeBlocks(container) {
+  const entries = []
+  collectBlockEntries(container, entries)
+  return joinBlockEntries(entries)
+}
+
 export function htmlToMarkdown(html) {
   if (typeof document === 'undefined') return ''
   const root = document.createElement('div')
   root.innerHTML = String(html || '')
-  return serializeChildren(root)
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  // 不做 trim / 空行折叠，保留回车产生的空段落与每行尾部空格
+  return serializeBlocks(root)
 }
 
 /**

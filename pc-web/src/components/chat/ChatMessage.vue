@@ -31,24 +31,24 @@
                   data-msg-image-preview-trigger
                   @click="openImagePreview(att)"
                 />
-                <div v-else class="w-40 h-24 rounded-lg bg-white/15 flex items-center justify-center text-[11px] text-white/80">🖼️ {{ att.name }}</div>
-                <div class="text-[10px] text-white/80 mt-0.5 truncate max-w-[220px]">{{ att.name }}</div>
+                <div v-else class="w-40 h-24 rounded-lg flex items-center justify-center text-[11px] chat-att-img">🖼️ {{ att.name }}</div>
+                <div class="text-[10px] mt-0.5 truncate max-w-[220px] msg-att-text">{{ att.name }}</div>
               </div>
               <button
                 v-else
                 type="button"
-                class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-left max-w-full"
+                class="flex items-center gap-1.5 px-2 py-1 rounded-lg text-left max-w-full transition-colors"
                 data-msg-attachment="file"
                 :data-attachment-id="att.id"
                 :title="'点击下载 ' + att.name"
                 @click="downloadAttachment(att)"
               >
-                <span class="shrink-0">📎</span>
-                <span class="truncate text-xs">{{ att.name }}</span>
+                <span class="shrink-0 msg-att-text">📎</span>
+                <span class="truncate text-xs msg-att-text">{{ att.name }}</span>
               </button>
             </template>
           </div>
-          <div v-if="displayContent" class="break-words whitespace-pre-wrap">{{ displayContent }}</div>
+          <div v-if="displayContent" class="break-words" v-html="renderedUserContent"></div>
         </template>
         <!-- Markdown 渲染区域 -->
         <div v-else-if="role === 'assistant'" v-html="renderedContent" class="break-words"></div>
@@ -112,6 +112,7 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import chatApi from '../../api/chat'
 import { getCachedAttachmentPreview } from '../../utils/chatAttachments'
+import { escapeHtml, linkifyEscapedHtml } from '../../utils/linkify'
 
 const props = defineProps({
   /** 消息角色 */
@@ -154,6 +155,9 @@ const parsed = computed(() => {
 })
 const parsedAttachments = computed(() => parsed.value.attachments)
 const displayContent = computed(() => parsed.value.text)
+const renderedUserContent = computed(() => {
+  return linkifyEscapedHtml(escapeHtml(displayContent.value || '')).replace(/\n/g, '<br>')
+})
 
 /** 附件图片缩略图（带认证头拉取后转 objectURL） */
 const previewMap = reactive({})
@@ -234,36 +238,26 @@ const bubbleClass = computed(() => {
   return props.role === 'user' ? 'chat-bubble-user rounded-br-md' : 'chat-bubble-ai rounded-bl-md'
 })
 
-/**
- * 简单 Markdown 渲染
- *
- * 支持：代码块 (```lang ... ```)、行内代码 (`...`)、
- * 加粗 (**text**)、斜体 (*text*)、无序列表
- */
+/** 简单 Markdown 渲染：代码块、行内代码、粗斜体与可点击网址。 */
 const renderedContent = computed(() => {
   if (!props.content && props.streaming) return ''
-  let html = props.content || ''
+  const protectedBlocks = []
+  const keep = (html) => `\uE000${protectedBlocks.push(html) - 1}\uE001`
+  let source = String(props.content || '').replace(/\r\n?/g, '\n')
 
-  // 转义 HTML
-  html = html.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-  // 代码块 (```...```)
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_match, lang, code) => {
-    return `<pre class="bg-gray-800 text-gray-100 rounded-lg p-3 my-2 overflow-x-auto text-xs"><code>${code.trim()}</code></pre>`
+  source = source.replace(/```(\w*)\n([\s\S]*?)```/g, (_match, _lang, code) => {
+    return keep(`<pre class="bg-gray-800 text-gray-100 rounded-lg p-3 my-2 overflow-x-auto text-xs"><code>${escapeHtml(code.trim())}</code></pre>`)
+  })
+  source = source.replace(/`([^`\n]+)`/g, (_match, code) => {
+    return keep(`<code class="bg-gray-200 text-pink-600 px-1 py-0.5 rounded text-xs">${escapeHtml(code)}</code>`)
   })
 
-  // 行内代码 (`...`)
-  html = html.replace(/`([^`]+)`/g, '<code class="bg-gray-200 text-pink-600 px-1 py-0.5 rounded text-xs">$1</code>')
-
-  // 加粗 **text**
+  let html = escapeHtml(source)
   html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-
-  // 斜体 *text*
   html = html.replace(/\*(.+?)\*/g, '<em>$1</em>')
-
-  // 换行
+  html = linkifyEscapedHtml(html)
   html = html.replace(/\n/g, '<br>')
-
+  html = html.replace(/\uE000(\d+)\uE001/g, (_match, index) => protectedBlocks[Number(index)] || '')
   return html
 })
 
@@ -298,13 +292,53 @@ function formatCost(n) {
   51%, 100% { opacity: 0; }
 }
 
-/* 气泡配色跟随主题（容器注入 --chat-*-bg 变量），默认值兜底 */
+/* 气泡配色跟随主题（容器注入 --chat-*-bg / --chat-*-text 变量），默认值兜底 */
 .chat-bubble-user {
   background: var(--chat-user-bg, linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%));
-  color: #ffffff;
+  color: var(--chat-user-text, #ffffff);
 }
 .chat-bubble-ai {
+  position: relative;
   background: var(--chat-ai-bg, #f1f5f9);
-  color: var(--chat-ai-text, #1f2937);
+  color: var(--chat-ai-text, #111827);
+  border-radius: 16px 16px 16px 4px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+.chat-bubble-ai::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  bottom: 3px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-right: 7px solid var(--chat-ai-bg, #f1f5f9);
+  border-bottom: 2px solid transparent;
+}
+.chat-bubble-ai :deep(.chat-link) {
+  color: var(--chat-ai-link, #2563eb);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.chat-bubble-user :deep(.chat-link) {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+/* 用户气泡内的附件卡片：底色与文字色跟随气泡样式（深底白字 / 浅底黑字） */
+.chat-bubble-user [data-msg-attachment="file"] {
+  background: var(--chat-user-att-bg, rgba(255, 255, 255, 0.15));
+}
+.chat-bubble-user [data-msg-attachment="file"]:hover {
+  background: var(--chat-user-att-bg-hover, rgba(255, 255, 255, 0.25));
+}
+.chat-bubble-user .chat-att-img {
+  background: var(--chat-user-att-bg, rgba(255, 255, 255, 0.15));
+  color: var(--chat-user-att-text, rgba(255, 255, 255, 0.8));
+}
+.chat-bubble-user .msg-att-text {
+  color: var(--chat-user-att-text, rgba(255, 255, 255, 0.8));
 }
 </style>

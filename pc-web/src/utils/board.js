@@ -42,6 +42,20 @@ export const BOARD_LINE_STYLES = [
   { id: 'hand-solid', label: '实线手绘', dash: '', hand: true },
   { id: 'hand-dashed', label: '虚线手绘', dash: '7 5', hand: true },
 ]
+/** UML 连线样式（继承/实现/关联/聚合/组合/依赖） */
+export const BOARD_UML_STYLES = [
+  { id: 'inherit', label: '继承', hint: '继承：空心三角实线指向父类', dash: '', marker: 'triangle-hollow' },
+  { id: 'realize', label: '实现', hint: '实现：空心三角虚线指向接口', dash: '6 4', marker: 'triangle-hollow' },
+  { id: 'assoc', label: '关联', hint: '关联：普通实线箭头', dash: '', marker: 'arrow-open' },
+  { id: 'aggregate', label: '聚合', hint: '聚合：空心菱形指向整体', dash: '', marker: 'diamond-hollow' },
+  { id: 'compose', label: '组合', hint: '组合：实心菱形指向整体', dash: '', marker: 'diamond-filled' },
+  { id: 'depend', label: '依赖', hint: '依赖：虚线箭头', dash: '6 4', marker: 'arrow-open' },
+]
+export function edgeUmlStyle(edge) {
+  const id = edge?.uml
+  if (!id) return null
+  return BOARD_UML_STYLES.find((s) => s.id === id) || null
+}
 export const BOARD_TEXT_ALIGNS = [
   { id: 'left', label: '左对齐' },
   { id: 'center', label: '居中' },
@@ -51,15 +65,26 @@ export const BOARD_TEXT_DIRS = [
   { id: 'horizontal', label: '横排' },
   { id: 'vertical', label: '竖排' },
 ]
+export const DEFAULT_BOARD_DEFAULTS = {
+  textFontFamily: '',
+  textFontSize: 14,
+  textColor: '#1e293b',
+  edgeColor: '#64748b',
+  edgeLineStyle: 'solid',
+  edgeRouting: 'elbow',
+}
 export const DEFAULT_BOARD_SETTINGS = {
   bgColor: '#ffffff',
   grid: false,
   crossLine: true,
+  autoConnect: true,
+  autoConnectDist: 40,
+  defaults: { ...DEFAULT_BOARD_DEFAULTS },
   watermark: { enabled: false, text: 'AI Cast Hub', density: 3, depth: 0.07 },
 }
 
 /** 仅用四周附属文字描述的图形（汇合点 / 集合点 / 对照 / 排序 / 并行模式等不规则图形）：不在图形中间显示默认文字 */
-export const DESC_ONLY_KINDS = ['junction', 'or', 'summing', 'connector', 'offpage', 'loop_limit', 'sort', 'collate', 'parallel']
+export const DESC_ONLY_KINDS = ['junction', 'or', 'summing', 'connector', 'offpage', 'loop_limit', 'sort', 'collate', 'parallel', 'uml_inherit', 'uml_realize', 'uml_assoc', 'uml_aggregate', 'uml_compose', 'uml_depend']
 
 /** 图形库宫格表格 → 真正可编辑表格的行列数（第三项为是否带表头） */
 const TABLE_GRID_KINDS = {
@@ -78,7 +103,16 @@ export function isTableKind(kind) {
 export function isDescOnlyKind(nodeOrKind) {
   return DESC_ONLY_KINDS.includes(shapeKindOf(nodeOrKind))
 }
-export const COMPOSITE_KINDS = ['image', 'table', 'gantt', 'swimlane_pool', 'swimlane_v', 'swimlane_h', 'swimlane_table', 'chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
+export const COMPOSITE_KINDS = ['image', 'table', 'gantt', 'swimlane_pool', 'swimlane_v', 'swimlane_h', 'swimlane_table', 'chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel', 'uml_class', 'uml_enum', 'uml_interface']
+export const UML_STRUCTURED_KINDS = ['uml_class', 'uml_enum', 'uml_interface']
+export function isUmlStructuredKind(nodeOrKind) {
+  const kind = typeof nodeOrKind === 'string' ? nodeOrKind : nodeOrKind?.kind
+  return UML_STRUCTURED_KINDS.includes(shapeKindOf(kind))
+}
+export function isMindKind(nodeOrKind) {
+  const kind = typeof nodeOrKind === 'string' ? nodeOrKind : nodeOrKind?.kind
+  return ['mindmap', 'tree'].includes(shapeKindOf(kind))
+}
 export const CHART_KINDS = ['chart_bar', 'chart_line', 'chart_pie', 'chart_hbar', 'chart_bubble', 'chart_funnel']
 export const CHART_COLORS = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444']
 
@@ -90,13 +124,30 @@ export function isSwimlaneKind(nodeOrKind) {
   const kind = typeof nodeOrKind === 'string' ? nodeOrKind : nodeOrKind?.kind
   return ['swimlane_pool', 'swimlane_v', 'swimlane_h', 'swimlane_table'].includes(shapeKindOf(kind))
 }
+export function normalizeBoardDefaults(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const font = BOARD_FONT_FAMILIES.some((f) => f.id === src.textFontFamily) ? src.textFontFamily : ''
+  const size = Number(src.textFontSize)
+  return {
+    textFontFamily: font,
+    textFontSize: Number.isFinite(size) && size >= 8 && size <= 96 ? Math.round(size) : DEFAULT_BOARD_DEFAULTS.textFontSize,
+    textColor: safeColor(src.textColor) || DEFAULT_BOARD_DEFAULTS.textColor,
+    edgeColor: safeColor(src.edgeColor) || DEFAULT_BOARD_DEFAULTS.edgeColor,
+    edgeLineStyle: BOARD_LINE_STYLES.some((l) => l.id === src.edgeLineStyle) ? src.edgeLineStyle : DEFAULT_BOARD_DEFAULTS.edgeLineStyle,
+    edgeRouting: ['straight', 'elbow', 'curve'].includes(src.edgeRouting) ? src.edgeRouting : DEFAULT_BOARD_DEFAULTS.edgeRouting,
+  }
+}
 export function normalizeBoardSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const wm = src.watermark && typeof src.watermark === 'object' ? src.watermark : {}
+  const dist = Number(src.autoConnectDist)
   return {
     bgColor: safeColor(src.bgColor) || DEFAULT_BOARD_SETTINGS.bgColor,
     grid: src.grid === true,
     crossLine: src.crossLine === true,
+    autoConnect: src.autoConnect !== false,
+    autoConnectDist: Number.isFinite(dist) ? Math.min(240, Math.max(8, Math.round(dist))) : DEFAULT_BOARD_SETTINGS.autoConnectDist,
+    defaults: normalizeBoardDefaults(src.defaults),
     watermark: {
       enabled: wm.enabled === true,
       text: String(wm.text ?? DEFAULT_BOARD_SETTINGS.watermark.text).slice(0, 60),
@@ -107,7 +158,13 @@ export function normalizeBoardSettings(raw) {
 }
 export function edgeLineStyle(edge) {
   let id = edge?.lineStyle
-  if (!BOARD_LINE_STYLES.some((l) => l.id === id)) id = edge?.dashed === true ? 'dashed' : 'solid'
+  if (!BOARD_LINE_STYLES.some((l) => l.id === id)) {
+    if (edge?.dashed === true) id = 'dashed'
+    else {
+      const uml = edgeUmlStyle(edge)
+      id = uml && uml.dash ? 'dashed' : 'solid'
+    }
+  }
   const style = BOARD_LINE_STYLES.find((l) => l.id === id) || BOARD_LINE_STYLES[0]
   return { ...style }
 }
@@ -144,6 +201,9 @@ export const BOARD_SHAPE_GROUPS = [
       { id: 'triangle', label: '三角形', desc: '三角形，常用于合并或提取', w: 112, h: 88 },
       { id: 'frame', label: '容器框', desc: '虚线容器框，用于分组与边界', w: 280, h: 176 },
       { id: 'note', label: '便签', desc: '便签备注（黄色折叠便签）', w: 140, h: 100 },
+      { id: 'mindmap', label: '思维导图', desc: '思维导图根主题，支持横列 / 竖列布局、增删子节点与折叠', w: 160, h: 54 },
+      { id: 'tree', label: '树形图', desc: '树形结构图，支持横向 / 纵向布局、增删子节点与折叠', w: 160, h: 54 },
+      { id: 'line', label: '连接线', desc: '独立连接线（可切换实线 / 虚线）', w: 160, h: 24 },
     ],
   },
   {
@@ -182,9 +242,19 @@ export const BOARD_SHAPE_GROUPS = [
     items: [
       { id: 'swimlane_v', label: '纵向泳道', desc: '纵向泳道容器（含标题带与多条泳道）', w: 460, h: 280 },
       { id: 'swimlane_h', label: '横向泳道', desc: '横向泳道容器（左侧泳道名 + 多行泳道）', w: 340, h: 160 },
-      { id: 'swimlane_table', label: '泳道表格', desc: '纵横向双表头的泳道表格', w: 380, h: 220 },
       { id: 'lane_divider_h', label: '水平分隔线', desc: '泳道水平分隔线', w: 160, h: 18 },
       { id: 'lane_divider_v', label: '垂直分隔线', desc: '泳道垂直分隔线', w: 18, h: 160 },
+    ],
+  },
+  {
+    group: '类图',
+    items: [
+      { id: 'uml_class', label: '类', desc: 'UML 类图：类（名称 / 属性 / 方法，可点击编辑）', w: 196, h: 132 },
+      { id: 'uml_enum', label: '枚举', desc: 'UML 枚举：«enumeration» 名称与枚举值列表', w: 170, h: 120 },
+      { id: 'uml_interface', label: '接口', desc: 'UML 接口：名称 / 值槽区 / 内部方法区', w: 186, h: 128 },
+      { id: 'uml_actor', label: '角色', desc: 'UML 用例图角色（小人）', w: 44, h: 62 },
+      { id: 'uml_lifeline', label: '生命线', desc: 'UML 时序图生命线（对象框 + 虚线）', w: 120, h: 160 },
+      { id: 'uml_actor_lifeline', label: '角色生命线', desc: 'UML 时序图角色生命线（小人 + 虚线）', w: 96, h: 170 },
     ],
   },
   {
@@ -263,9 +333,22 @@ export function getShapeMeta(kind) {
 
 /* ---------- 归一化图形路径（0..100 视图，编辑器与图标共用） ---------- */
 
-const CSS_BOX_SHAPES = new Set(['rect', 'round', 'root', 'step', 'start', 'end', 'ellipse', 'circle', 'frame', 'text'])
+const CSS_BOX_SHAPES = new Set(['rect', 'round', 'root', 'step', 'start', 'end', 'ellipse', 'circle', 'frame', 'text', 'mindmap', 'tree'])
 
 const P = (d, fill = 'fill', opacity = 1) => ({ d, fill, opacity })
+
+function dashedSegments(x1, y1, x2, y2, dash = 6, gap = 4) {
+  const len = Math.hypot(x2 - x1, y2 - y1)
+  if (!len) return ''
+  const ux = (x2 - x1) / len
+  const uy = (y2 - y1) / len
+  let d = ''
+  for (let p = 0; p < len; p += dash + gap) {
+    const e = Math.min(len, p + dash)
+    d += `M${(x1 + ux * p).toFixed(1)} ${(y1 + uy * p).toFixed(1)} L${(x1 + ux * e).toFixed(1)} ${(y1 + uy * e).toFixed(1)} `
+  }
+  return d.trim()
+}
 
 function diamondPath() { return 'M50 1 L99 50 L50 99 L1 50 Z' }
 
@@ -274,6 +357,43 @@ export function shapeEditorPaths(nodeOrKind) {
   const shape = shapeKindOf(nodeOrKind)
   if (CSS_BOX_SHAPES.has(shape)) return []
   switch (shape) {
+    case 'uml_class':
+      return [P('M2 2 H98 V98 H2 Z'), P('M2 34 H98 M2 67 H98', 'none')]
+    case 'uml_interface':
+      return [P('M2 2 H98 V98 H2 Z'), P('M2 34 H98', 'none'), P('M80 18 A5 5 0 1 1 79.9 18 Z', 'none')]
+    case 'uml_enum':
+      return [P('M2 2 H98 V98 H2 Z'), P('M2 38 H98', 'none')]
+    case 'uml_actor':
+      return [
+        P('M50 6 A10 10 0 1 1 49.9 6 Z', 'none'),
+        P('M50 16 V56 M24 30 H76 M50 56 L28 94 M50 56 L72 94', 'none'),
+      ]
+    case 'uml_lifeline':
+      return [
+        P('M8 4 H92 V30 H8 Z'),
+        P(dashedSegments(50, 30, 50, 98), 'none'),
+        P('M42 92 H58 V98 H42 Z'),
+      ]
+    case 'uml_actor_lifeline':
+      return [
+        P('M50 4 A4.5 4.5 0 1 1 49.9 4 Z', 'none'),
+        P('M50 9 V22 M40 14 H60 M50 22 L42 32 M50 22 L58 32', 'none'),
+        P(dashedSegments(50, 34, 50, 98), 'none'),
+      ]
+    case 'line':
+      return [P('M2 50 H98', 'none')]
+    case 'uml_inherit':
+      return [P('M2 50 H72', 'none'), P('M70 30 L96 50 L70 70 Z', 'none')]
+    case 'uml_realize':
+      return [P(dashedSegments(2, 50, 70, 50), 'none'), P('M70 30 L96 50 L70 70 Z', 'none')]
+    case 'uml_assoc':
+      return [P('M2 50 H84', 'none'), P('M82 42 L96 50 L82 58', 'none')]
+    case 'uml_aggregate':
+      return [P('M2 50 H68', 'none'), P('M68 40 L82 50 L68 60 L54 50 Z', 'none')]
+    case 'uml_compose':
+      return [P('M2 50 H68', 'none'), P('M68 40 L82 50 L68 60 L54 50 Z')]
+    case 'uml_depend':
+      return [P(dashedSegments(2, 50, 82, 50), 'none'), P('M82 42 L96 50 L82 58', 'none')]
     case 'diamond': return [P(diamondPath())]
     case 'parallelogram': return [P('M18 2 L99 2 L82 98 L1 98 Z')]
     case 'trapezoid': return [P('M18 2 L82 2 L99 98 L1 98 Z')]
@@ -357,6 +477,18 @@ export function shapeIconPaths(nodeOrKind) {
     case 'step': return [P('M6 8 H94 V92 H6 Z')]
     case 'round':
     case 'root': return [P('M14 8 H86 Q94 8 94 16 V84 Q94 92 86 92 H14 Q6 92 6 84 V16 Q6 8 14 8 Z')]
+    case 'mindmap':
+      return [
+        P('M8 40 H44 Q52 40 52 48 V88 H8 Z'),
+        P('M58 14 H92 V34 H58 Z M58 44 H92 V64 H58 Z M58 74 H92 V94 H58 Z', 'none'),
+        P('M52 64 H58 M52 24 L58 24 M52 64 L58 54 M52 64 L58 84', 'none'),
+      ]
+    case 'tree':
+      return [
+        P('M34 8 H66 V28 H34 Z'),
+        P('M8 62 H40 V88 H8 Z M60 62 H92 V88 H60 Z', 'none'),
+        P('M50 28 V46 M24 46 H76 M24 46 V62 M76 46 V62', 'none'),
+      ]
     case 'ellipse':
     case 'circle': return [P('M4 50 A46 46 0 1 0 96 50 A46 46 0 1 0 4 50 Z')]
     case 'start':
@@ -393,12 +525,13 @@ export function resolveNodeStyle(node, opts = {}) {
   const shape = shapeKindOf(node)
   const depth = Number.isFinite(Number(opts.depth)) ? Math.max(0, Number(opts.depth)) : 0
   const color = PALETTE[depth % PALETTE.length]
-  const isSolid = shape === 'root' || shape === 'start' || node?.kind === 'root' || node?.kind === 'start' || node?.kind === 'end' || node?.kind === 'pill'
+  const isSolid = shape === 'root' || shape === 'start' || shape === 'mindmap' || node?.kind === 'root' || node?.kind === 'start' || node?.kind === 'end' || node?.kind === 'pill'
   const isText = shape === 'text'
+  const isLine = shape === 'line'
   const isComposite = isCompositeKind(shape)
   const isFrame = shape === 'frame' || isSwimlaneKind(shape)
   const isNote = shape === 'note'
-  const fill = safeColor(node?.fill) || (isText
+  const fill = safeColor(node?.fill) || (isText || isLine
     ? 'transparent'
     : isComposite
       ? (shape === 'image' ? 'transparent' : '#ffffff')
@@ -420,7 +553,7 @@ export function resolveNodeStyle(node, opts = {}) {
           : isFrame
             ? '#94a3b8'
             : color)
-  const textColor = safeColor(node?.textColor) || (isSolid ? '#ffffff' : '#1e293b')
+  const textColor = safeColor(node?.textColor) || (isSolid && !isLine ? '#ffffff' : '#1e293b')
   const fontSize = Number.isFinite(Number(node?.fontSize))
     ? Math.min(96, Math.max(8, Math.round(Number(node.fontSize))))
     : FONT
@@ -533,14 +666,91 @@ export function normalizeTable(raw) {
     cellStyles: normalizeCellStyles(src.cellStyles, rows, cols),
   }
 }
+/** 文档表格序列化：行用换行连接，单元格用 \t 分隔（首行作为表头，Markdown 导出时写为管道表格） */
+export function serializeDocTable(table) {
+  const t = normalizeTable(table)
+  return t.cells.map((row) => row.map((cell) => String(cell ?? '').replace(/\t/g, ' ').replace(/\n/g, ' ')).join('\t')).join('\n')
+}
+/** 文档表格反序列化：兼容 \t 分隔格式与 Markdown 管道表格文本 */
+export function parseDocTable(raw) {
+  const src = String(raw ?? '').trim()
+  if (!src) return normalizeTable({ rows: 3, cols: 3 })
+  let matrix = parseTableMatrix(src)
+  if (!matrix.length) return normalizeTable({ rows: 3, cols: 3 })
+  const cols = Math.max(1, ...matrix.map((r) => r.length))
+  matrix = matrix.map((r) => {
+    const out = r.slice(0, cols)
+    while (out.length < cols) out.push('')
+    return out
+  })
+  return normalizeTable({
+    rows: matrix.length,
+    cols,
+    cells: matrix,
+    header: matrix.length > 1,
+    colWidths: Array(cols).fill(1),
+    rowHeights: Array(matrix.length).fill(1),
+  })
+}
+function parseTableMatrix(src) {
+  const hasTab = src.includes('\t')
+  const lines = src.split(/\r?\n/).map((l) => l.replace(/\r/g, '').replace(/\u00a0/g, ' '))
+  const isSeparator = (line) => /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(line)
+  if (lines.some((l) => l.includes('|') || isSeparator(l)) && !hasTab) {
+    const out = []
+    for (const line of lines) {
+      if (!line.trim()) continue
+      if (isSeparator(line)) continue
+      let inner = line.trim()
+      if (inner.startsWith('|')) inner = inner.slice(1)
+      if (inner.endsWith('|')) inner = inner.slice(0, -1)
+      out.push(inner.split('|').map((c) => c.trim()))
+    }
+    return out
+  }
+  return lines.map((line) => line.split('\t')).filter((row) => row.some((c) => c.trim() !== ''))
+}
+/** 文档表格 → Markdown 管道表格 */
+export function docTableToMarkdown(table) {
+  const t = normalizeTable(table)
+  const clean = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim()
+  const head = t.cells[0] || Array.from({ length: t.cols }, () => '')
+  const headLine = `| ${head.map(clean).join(' | ')} |`
+  const sepLine = `| ${head.map(() => '---').join(' | ')} |`
+  const bodyLines = t.cells.slice(1).map((row) => `| ${row.map(clean).join(' | ')} |`)
+  return [headLine, sepLine, ...bodyLines].join('\n')
+}
+/** Markdown 管道表格行文本 → 文档表格模型 */
+export function pipeTableToDocTable(head, bodyRows = []) {
+  const firstRow = Array.isArray(head) ? head : []
+  const rows = Array.isArray(bodyRows) ? bodyRows : []
+  const total = Math.max(1, firstRow.length, ...rows.map((r) => r.length))
+  const cells = [firstRow, ...rows].map((row) => {
+    const out = row.map((c) => String(c ?? ''))
+    while (out.length < total) out.push('')
+    return out
+  })
+  return normalizeTable({
+    rows: cells.length,
+    cols: total,
+    cells,
+    header: cells.length > 1,
+    colWidths: Array(total).fill(1),
+    rowHeights: Array(cells.length).fill(1),
+  })
+}
 /** 在指定位置插入行（index 为插入到的行号，0 为最前） */
 export function tableInsertRow(t, index = 0) {
   const n = normalizeTable(t)
   const at = Math.min(n.rows, Math.max(0, Math.round(Number(index) || 0)))
   n.cells.splice(at, 0, Array.from({ length: n.cols }, () => ''))
-  n.rowHeights = normalizeRatios([...n.rowHeights.slice(0, at), 1, ...n.rowHeights.slice(at)], n.rows + 1)
   n.rows += 1
-  n.merges = n.merges.map((m) => (m.r >= at ? { ...m, r: m.r + 1 } : m))
+  n.rowHeights = Array(n.rows).fill(1 / n.rows)
+  n.merges = n.merges.map((m) => {
+    if (m.r >= at) return { ...m, r: m.r + 1 }
+    if (m.r + m.rs > at) return { ...m, rs: m.rs + 1 }
+    return m
+  })
   const styles = {}
   for (const [key, val] of Object.entries(n.cellStyles)) {
     const [r, c] = key.split('-').map(Number)
@@ -554,9 +764,13 @@ export function tableInsertCol(t, index = 0) {
   const n = normalizeTable(t)
   const at = Math.min(n.cols, Math.max(0, Math.round(Number(index) || 0)))
   n.cells.forEach((row) => row.splice(at, 0, ''))
-  n.colWidths = normalizeRatios([...n.colWidths.slice(0, at), 1, ...n.colWidths.slice(at)], n.cols + 1)
   n.cols += 1
-  n.merges = n.merges.map((m) => (m.c >= at ? { ...m, c: m.c + 1 } : m))
+  n.colWidths = Array(n.cols).fill(1 / n.cols)
+  n.merges = n.merges.map((m) => {
+    if (m.c >= at) return { ...m, c: m.c + 1 }
+    if (m.c + m.cs > at) return { ...m, cs: m.cs + 1 }
+    return m
+  })
   const styles = {}
   for (const [key, val] of Object.entries(n.cellStyles)) {
     const [r, c] = key.split('-').map(Number)
@@ -674,6 +888,36 @@ export function normalizePools(raw) {
 function clampNum(v, min, max, fallback) {
   return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
 }
+/* ---------- 可编辑 UML 图形数据（类 / 枚举 / 接口） ---------- */
+export function defaultUmlData(kind = 'uml_class') {
+  const k = shapeKindOf(kind)
+  if (k === 'uml_enum') return { name: '', values: [] }
+  if (k === 'uml_interface') return { name: '', slots: [], methods: [] }
+  return { name: '', attrs: [], methods: [] }
+}
+function cleanUmlLines(raw, maxItems = 40, maxLen = 120) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((v) => String(typeof v === 'object' && v !== null ? v.text ?? '' : v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen))
+    .filter((v) => v !== '')
+    .slice(0, maxItems)
+}
+function stripUmlStereo(label) {
+  return String(label ?? '').replace(/^«(?:interface|enumeration)»\s*/, '').replace(/^<<(?:interface|enumeration)>>\s*/, '').trim()
+}
+export function normalizeUmlData(raw, kind = 'uml_class', fallbackName = '') {
+  const k = shapeKindOf(kind)
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const fallback = stripUmlStereo(fallbackName)
+  const name = (src.name !== undefined ? String(src.name ?? '') : fallback).replace(/[\r\n]+/g, ' ').slice(0, 80)
+  if (k === 'uml_enum') {
+    return { name, values: cleanUmlLines(src.values, 60, 80) }
+  }
+  if (k === 'uml_interface') {
+    return { name, slots: cleanUmlLines(src.slots, 30, 120), methods: cleanUmlLines(src.methods, 30, 120) }
+  }
+  return { name, attrs: cleanUmlLines(src.attrs, 40, 120), methods: cleanUmlLines(src.methods, 40, 120) }
+}
 function safeImageSrc(v) {
   if (typeof v !== 'string') return ''
   const src = v.trim()
@@ -728,6 +972,9 @@ export function normalizeBoard(input) {
     if (Number.isFinite(Number(raw.lineHeight))) node.lineHeight = Math.min(3, Math.max(0.8, Math.round(Number(raw.lineHeight) * 100) / 100))
     if (Number.isFinite(Number(raw.letterSpacing))) node.letterSpacing = Math.min(20, Math.max(-4, Math.round(Number(raw.letterSpacing) * 10) / 10))
     if (BOARD_LINE_STYLES.some((l) => l.id === raw.lineStyle)) node.lineStyle = raw.lineStyle
+    // 思维导图 / 树形图：布局方向与折叠状态
+    if (raw.dir === 'h' || raw.dir === 'v') node.dir = raw.dir
+    if (raw.collapsed === true) node.collapsed = true
     // 四周附属描述文字（与图形同层，随图形移动缩放）
     if (raw.desc && typeof raw.desc === 'object' && !Array.isArray(raw.desc)) {
       const d = {}
@@ -740,8 +987,27 @@ export function normalizeBoard(input) {
     if (typeof raw.swimlaneTitle === 'string') node.swimlaneTitle = raw.swimlaneTitle.slice(0, 40)
     if (typeof raw.subTitle === 'string') node.subTitle = raw.subTitle.slice(0, 40)
     if (raw.titleHidden === true) node.titleHidden = true
+    // 泳道主标题/表头文字样式与标题背景色
+    const titleBg = safeColor(raw.titleBg)
+    if (titleBg) node.titleBg = titleBg
+    if (Number.isFinite(Number(raw.titleFontSize))) {
+      node.titleFontSize = Math.min(72, Math.max(8, Math.round(Number(raw.titleFontSize))))
+    }
+    const titleColor = safeColor(raw.titleColor)
+    if (titleColor) node.titleColor = titleColor
+    if (raw.titleBold === true) node.titleBold = true
+    else if (raw.titleBold === false) node.titleBold = false
+    if (Number.isFinite(Number(raw.headerFontSize))) {
+      node.headerFontSize = Math.min(72, Math.max(8, Math.round(Number(raw.headerFontSize))))
+    }
+    const headerColor = safeColor(raw.headerColor)
+    if (headerColor) node.headerColor = headerColor
+    if (raw.headerBold === true) node.headerBold = true
+    else if (raw.headerBold === false) node.headerBold = false
     // 泳道表头高度（可拖拽调整，持久保存）
     if (Number.isFinite(Number(raw.headerH))) node.headerH = Math.max(18, Math.min(400, Math.round(Number(raw.headerH))))
+    // 横向泳道左侧名称列宽度（可拖拽调整，持久保存）
+    if (Number.isFinite(Number(raw.labelW))) node.labelW = Math.max(56, Math.min(240, Math.round(Number(raw.labelW))))
     if (raw.titleLine && typeof raw.titleLine === 'object') {
       const lx1 = Number(raw.titleLine.x1)
       const lx2 = Number(raw.titleLine.x2)
@@ -777,6 +1043,9 @@ export function normalizeBoard(input) {
       node.gantt = normalizeGantt(raw.gantt)
     } else if (isSwimlaneKind(shape)) {
       node.pools = normalizePools(raw.pools)
+    } else if (UML_STRUCTURED_KINDS.includes(shape)) {
+      node.uml = normalizeUmlData(raw.uml, shape, node.label)
+      node.label = ''
     }
     nodes.push(node)
   }
@@ -801,7 +1070,35 @@ export function normalizeBoard(input) {
     if (edge.lineStyle && ['dashed', 'dotted', 'dashdot', 'hand-dashed'].includes(edge.lineStyle)) edge.dashed = true
     if (raw.arrowStart === true) edge.arrowStart = true
     if (raw.arrowEnd === false) edge.arrowEnd = false
+    if (BOARD_UML_STYLES.some((s) => s.id === raw.uml)) {
+      edge.uml = raw.uml
+      if (!edge.lineStyle) {
+        const uml = BOARD_UML_STYLES.find((s) => s.id === raw.uml)
+        edge.lineStyle = uml.dash ? 'dashed' : 'solid'
+        if (uml.dash) edge.dashed = true
+      }
+    }
     if (['straight', 'elbow', 'curve'].includes(raw.routing)) edge.routing = raw.routing
+    for (const key of ['fromAnchor', 'toAnchor']) {
+      const a = raw[key]
+      if (a && typeof a === 'object' && ['top', 'right', 'bottom', 'left'].includes(a.side)) {
+        const t = Number(a.t)
+        edge[key] = {
+          side: a.side,
+          t: Number.isFinite(t) ? Math.min(1, Math.max(0, Math.round(t * 1000) / 1000)) : 0.5,
+        }
+      }
+    }
+    if (raw.pathOffset && typeof raw.pathOffset === 'object') {
+      const px = Number(raw.pathOffset.x)
+      const py = Number(raw.pathOffset.y)
+      if (Number.isFinite(px) && Number.isFinite(py) && (px || py)) {
+        edge.pathOffset = {
+          x: Math.max(-100000, Math.min(100000, Math.round(px * 100) / 100)),
+          y: Math.max(-100000, Math.min(100000, Math.round(py * 100) / 100)),
+        }
+      }
+    }
     if (raw.labelOffset && typeof raw.labelOffset === 'object') {
       const lx = Number(raw.labelOffset.x)
       const ly = Number(raw.labelOffset.y)
@@ -1005,7 +1302,63 @@ function depthOf(id, board) {
 /* ---------- 连线几何 ---------- */
 
 /** 计算一条连线两端节点边框锚点与路径 */
-export function edgeGeometry(from, to, routing = 'curve') {
+/** 按节点边框上的锚点（side + t 0..1）计算连线端点；支持旋转 */
+export function edgeAnchorPoint(node, anchor) {
+  const side = anchor && ['top', 'right', 'bottom', 'left'].includes(anchor.side) ? anchor.side : ''
+  if (!side) return null
+  const rawT = Number(anchor.t)
+  const t = Number.isFinite(rawT) ? Math.min(1, Math.max(0, rawT)) : 0.5
+  let px
+  let py
+  if (side === 'top') { px = node.x + node.w * t; py = node.y }
+  else if (side === 'bottom') { px = node.x + node.w * t; py = node.y + node.h }
+  else if (side === 'left') { px = node.x; py = node.y + node.h * t }
+  else { px = node.x + node.w; py = node.y + node.h * t }
+  const rot = (Number(node.rotation) || 0) * Math.PI / 180
+  if (rot) {
+    const cx = node.x + node.w / 2
+    const cy = node.y + node.h / 2
+    const dx = px - cx
+    const dy = py - cy
+    return { x: cx + dx * Math.cos(rot) - dy * Math.sin(rot), y: cy + dx * Math.sin(rot) + dy * Math.cos(rot), side }
+  }
+  return { x: px, y: py, side }
+}
+/** 由自动边框锚点推导锚点参数（用于旧数据/新建连线时锁定连接点） */
+export function deriveEdgeAnchors(from, to) {
+  const fcx = from.x + from.w / 2
+  const fcy = from.y + from.h / 2
+  const tcx = to.x + to.w / 2
+  const tcy = to.y + to.h / 2
+  const dx = tcx - fcx
+  const dy = tcy - fcy
+  let fromSide
+  let toSide
+  let x1
+  let y1
+  let x2
+  let y2
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx >= 0) { fromSide = 'right'; toSide = 'left'; x1 = from.x + from.w; x2 = to.x } else { fromSide = 'left'; toSide = 'right'; x1 = from.x; x2 = to.x + to.w }
+    y1 = fcy
+    y2 = tcy
+  } else {
+    if (dy >= 0) { fromSide = 'bottom'; toSide = 'top'; y1 = from.y + from.h; y2 = to.y } else { fromSide = 'top'; toSide = 'bottom'; y1 = from.y; y2 = to.y + to.h }
+    x1 = fcx
+    x2 = tcx
+  }
+  const tOf = (node, side, x, y) => {
+    const t = side === 'top' || side === 'bottom'
+      ? (x - node.x) / Math.max(1, node.w)
+      : (y - node.y) / Math.max(1, node.h)
+    return Math.round(Math.min(1, Math.max(0, t)) * 1000) / 1000
+  }
+  return {
+    fromAnchor: { side: fromSide, t: tOf(from, fromSide, x1, y1) },
+    toAnchor: { side: toSide, t: tOf(to, toSide, x2, y2) },
+  }
+}
+export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
   const fcx = from.x + from.w / 2
   const fcy = from.y + from.h / 2
   const tcx = to.x + to.w / 2
@@ -1013,37 +1366,96 @@ export function edgeGeometry(from, to, routing = 'curve') {
   const dx = tcx - fcx
   const dy = tcy - fcy
   let x1; let y1; let x2; let y2
+  let fromSide
+  let toSide
   if (Math.abs(dx) >= Math.abs(dy)) {
-    const sameRow = Math.abs(dy) < (from.h + to.h) / 2
-    if (dx >= 0) { x1 = from.x + from.w; x2 = to.x } else { x1 = from.x; x2 = to.x + to.w }
-    y1 = sameRow ? fcy : fcy
-    y2 = sameRow ? tcy : tcy
+    if (dx >= 0) { x1 = from.x + from.w; fromSide = 'right'; x2 = to.x; toSide = 'left' } else { x1 = from.x; fromSide = 'left'; x2 = to.x + to.w; toSide = 'right' }
+    y1 = fcy
+    y2 = tcy
   } else {
-    if (dy >= 0) { y1 = from.y + from.h; y2 = to.y } else { y1 = from.y; y2 = to.y + to.h }
+    if (dy >= 0) { y1 = from.y + from.h; fromSide = 'bottom'; y2 = to.y; toSide = 'top' } else { y1 = from.y; fromSide = 'top'; y2 = to.y + to.h; toSide = 'bottom' }
     x1 = fcx
     x2 = tcx
   }
+  const customFrom = edgeAnchorPoint(from, opts?.fromAnchor)
+  const customTo = edgeAnchorPoint(to, opts?.toAnchor)
+  if (customFrom) { x1 = customFrom.x; y1 = customFrom.y; fromSide = customFrom.side }
+  if (customTo) { x2 = customTo.x; y2 = customTo.y; toSide = customTo.side }
+  const offX = Number(opts?.offset?.x) || 0
+  const offY = Number(opts?.offset?.y) || 0
+  const hasAnchor = !!(customFrom || customTo || offX || offY)
   const mx = (x1 + x2) / 2
   const my = (y1 + y2) / 2
+  const route = routing === 'straight' || routing === 'elbow' || routing === 'curve' ? routing : 'elbow'
   let d
-  if (routing === 'straight') {
-    d = `M${x1} ${y1} L${x2} ${y2}`
-  } else if (routing === 'elbow') {
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      const midX = (x1 + x2) / 2
-      d = `M${x1} ${y1} L${midX} ${y1} L${midX} ${y2} L${x2} ${y2}`
+  if (route === 'straight') {
+    d = (offX || offY)
+      ? `M${x1} ${y1} L${mx + offX} ${my + offY} L${x2} ${y2}`
+      : `M${x1} ${y1} L${x2} ${y2}`
+  } else if (route === 'elbow') {
+    if (!hasAnchor) {
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        const midX = mx + offX
+        d = `M${x1} ${y1} L${midX} ${y1} L${midX} ${y2} L${x2} ${y2}`
+      } else {
+        const midY = my + offY
+        d = `M${x1} ${y1} L${x1} ${midY} L${x2} ${midY} L${x2} ${y2}`
+      }
     } else {
-      const midY = (y1 + y2) / 2
-      d = `M${x1} ${y1} L${x1} ${midY} L${x2} ${midY} L${x2} ${y2}`
+      const fromH = fromSide === 'left' || fromSide === 'right'
+      const toH = toSide === 'left' || toSide === 'right'
+      if (fromH && toH) {
+        const bx = mx + offX
+        d = `M${x1} ${y1} L${bx} ${y1} L${bx} ${y2} L${x2} ${y2}`
+      } else if (!fromH && !toH) {
+        const by = my + offY
+        d = `M${x1} ${y1} L${x1} ${by} L${x2} ${by} L${x2} ${y2}`
+      } else if (fromH) {
+        if (offX || offY) {
+          const vx = x2 + offX
+          const hy = y1 + offY
+          d = `M${x1} ${y1} L${x2} ${hy} L${vx} ${hy} L${vx} ${y2} L${x2} ${y2}`
+        } else {
+          d = `M${x1} ${y1} L${x2} ${y1} L${x2} ${y2}`
+        }
+      } else {
+        if (offX || offY) {
+          const vx = x1 + offX
+          const hy = y2 + offY
+          d = `M${x1} ${y1} L${vx} ${y1} L${vx} ${hy} L${x2} ${hy} L${x2} ${y2}`
+        } else {
+          d = `M${x1} ${y1} L${x1} ${y2} L${x2} ${y2}`
+        }
+      }
     }
+  } else if (hasAnchor) {
+    // 曲线：按锚点所在边的法线方向出/入，保证箭头始终垂直指向目标图形边缘
+    const normal = (side) => {
+      if (side === 'left') return { x: -1, y: 0 }
+      if (side === 'right') return { x: 1, y: 0 }
+      if (side === 'top') return { x: 0, y: -1 }
+      return { x: 0, y: 1 }
+    }
+    const n1 = normal(fromSide)
+    const n2 = normal(toSide)
+    const bend = Math.max(24, Math.min(160, Math.hypot(x2 - x1, y2 - y1) * 0.4))
+    d = `M${x1} ${y1} C${x1 + n1.x * bend + offX} ${y1 + n1.y * bend + offY}, ${x2 + n2.x * bend + offX} ${y2 + n2.y * bend + offY}, ${x2} ${y2}`
   } else if (Math.abs(dx) >= Math.abs(dy)) {
     const cdx = Math.max(16, Math.abs(x2 - x1) / 2) * (dx >= 0 ? 1 : -1)
-    d = `M${x1} ${y1} C${x1 + cdx} ${y1}, ${x2 - cdx} ${y2}, ${x2} ${y2}`
+    d = `M${x1} ${y1} C${x1 + cdx + offX} ${y1 + offY}, ${x2 - cdx + offX} ${y2 + offY}, ${x2} ${y2}`
   } else {
     const cdy = Math.max(16, Math.abs(y2 - y1) / 2) * (dy >= 0 ? 1 : -1)
-    d = `M${x1} ${y1} C${x1} ${y1 + cdy}, ${x2} ${y2 - cdy}, ${x2} ${y2}`
+    d = `M${x1} ${y1} C${x1 + offX} ${y1 + cdy + offY}, ${x2 + offX} ${y2 - cdy + offY}, ${x2} ${y2}`
   }
-  return { x1, y1, x2, y2, d, mx, my }
+  return { x1, y1, x2, y2, d, mx, my, fromSide, toSide }
+}
+/** 连线几何的选项对象（锚点锁定 + 路径偏移） */
+export function edgeGeoOptions(edge) {
+  return {
+    fromAnchor: edge?.fromAnchor,
+    toAnchor: edge?.toAnchor,
+    offset: edge?.pathOffset,
+  }
 }
 
 /* ---------- SVG 渲染（预览 / 导出 PNG / SVG） ---------- */
@@ -1052,11 +1464,16 @@ function esc(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
+function nodeDashAttr(n, shape) {
+  if (shape === 'frame') return ' stroke-dasharray="6 4"'
+  const ls = BOARD_LINE_STYLES.find((l) => l.id === n?.lineStyle)
+  return ls && ls.dash ? ` stroke-dasharray="${ls.dash}"` : ''
+}
 function shapePrimitive(n, style) {
   const { x, y, w, h } = n
   const shape = shapeKindOf(n)
   const common = `fill="${style.fill}" stroke="${style.stroke}" stroke-width="1.5" stroke-linejoin="round"`
-  const dash = shape === 'frame' ? ' stroke-dasharray="6 4"' : ''
+  const dash = nodeDashAttr(n, shape)
   const cx = x + w / 2
   const cy = y + h / 2
   switch (shape) {
@@ -1106,7 +1523,7 @@ function shapePrimitive(n, style) {
         const inner = paths.map((p) => {
           const fill = p.fill === 'none' ? 'none' : p.fill === 'accent' ? style.stroke : style.fill
           const opacity = p.opacity < 1 ? ` opacity="${p.opacity}"` : ''
-          return `<path d="${p.d}" fill="${fill}"${opacity} stroke="${style.stroke}" stroke-width="1.5" stroke-linejoin="round"${p.fill === 'none' ? ' vector-effect="non-scaling-stroke"' : ''}></path>`
+          return `<path d="${p.d}" fill="${fill}"${opacity} stroke="${style.stroke}" stroke-width="1.5" stroke-linejoin="round"${dash}${p.fill === 'none' ? ' vector-effect="non-scaling-stroke"' : ''}></path>`
         }).join('')
         return `<g transform="translate(${x} ${y}) scale(${w / 100} ${h / 100})">${inner}</g>`
       }
@@ -1141,7 +1558,7 @@ const COMPOSITE_FONT = 'Microsoft YaHei, PingFang SC, Arial, sans-serif'
 
 function tableCompositeSvg(node, style, w, h) {
   const table = normalizeTable(node.table)
-  const { rows, cols, cells, colWidths, rowHeights, merges, header } = table
+  const { rows, cols, cells, colWidths, rowHeights, merges, header, cellStyles } = table
   const colX = [0]
   for (let c = 0; c < cols; c++) colX.push(colX[c] + w * colWidths[c])
   const rowY = [0]
@@ -1149,9 +1566,38 @@ function tableCompositeSvg(node, style, w, h) {
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const stroke = style.stroke || '#cbd5e1'
   const parts = [
-    `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
+    `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}"></rect>`,
   ]
   if (header && rows > 0) parts.push(`<rect x="0.75" y="0.75" width="${Math.max(0, w - 1.5)}" height="${Math.max(0, rowY[1] - 0.75)}" fill="#f1f5f9"></rect>`)
+  const covered = new Set()
+  for (const m of merges) {
+    for (let r = m.r; r < m.r + m.rs; r++) {
+      for (let c = m.c; c < m.c + m.cs; c++) {
+        if (r !== m.r || c !== m.c) covered.add(`${r}-${c}`)
+      }
+    }
+  }
+  const cellBoxes = []
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (covered.has(`${r}-${c}`)) continue
+      const m = merges.find((x) => x.r === r && x.c === c)
+      const rs = m ? m.rs : 1
+      const cs = m ? m.cs : 1
+      const x0 = colX[c]
+      const x1 = colX[Math.min(cols, c + cs)]
+      const y0 = rowY[r]
+      const y1 = rowY[Math.min(rows, r + rs)]
+      const cellW = x1 - x0
+      const cellH = y1 - y0
+      const cellStyle = cellStyles[`${r}-${c}`] || {}
+      if (cellStyle.bg) {
+        const background = cellStyle.bg === 'transparent' ? baseFill : cellStyle.bg
+        parts.push(`<rect x="${x0.toFixed(2)}" y="${y0.toFixed(2)}" width="${cellW.toFixed(2)}" height="${cellH.toFixed(2)}" fill="${esc(background)}"></rect>`)
+      }
+      cellBoxes.push({ r, c, x0, x1, y0, cellW, cellH, cellStyle })
+    }
+  }
   // 网格线：被合并单元格覆盖的内部线段跳过
   const verticalCovered = (boundaryC, rowIndex) => merges.some((m) => rowIndex >= m.r && rowIndex < m.r + m.rs && boundaryC > m.c && boundaryC < m.c + m.cs)
   const horizontalCovered = (boundaryR, colIndex) => merges.some((m) => boundaryR > m.r && boundaryR < m.r + m.rs && colIndex >= m.c && colIndex < m.c + m.cs)
@@ -1167,26 +1613,31 @@ function tableCompositeSvg(node, style, w, h) {
       parts.push(`<line x1="${colX[c].toFixed(2)}" y1="${rowY[r].toFixed(2)}" x2="${colX[c + 1].toFixed(2)}" y2="${rowY[r].toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1" opacity="0.75"></line>`)
     }
   }
-  const covered = new Set()
-  for (const m of merges) for (let r = m.r; r < m.r + m.rs; r++) for (let c = m.c; c < m.c + m.cs; c++) if (r !== m.r || c !== m.c) covered.add(`${r}-${c}`)
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (covered.has(`${r}-${c}`)) continue
-      const m = merges.find((x) => x.r === r && x.c === c)
-      const rs = m ? m.rs : 1
-      const cs = m ? m.cs : 1
-      const x0 = colX[c]
-      const x1 = colX[Math.min(cols, c + cs)]
-      const y0 = rowY[r]
-      const y1 = rowY[Math.min(rows, r + rs)]
-      const cellW = x1 - x0
-      const cellH = y1 - y0
-      const fs = Math.max(8, Math.min(12, cellH * 0.48, style.fontSize || 12))
-      const text = fitText(cells[r]?.[c] ?? '', cellW - 8, fs)
-      if (!text) continue
-      const isHeader = header && r === 0
-      parts.push(`<text x="${(x0 + cellW / 2).toFixed(2)}" y="${(y0 + cellH / 2 + fs * 0.36).toFixed(2)}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="${isHeader ? 600 : 400}" fill="#1e293b" style="pointer-events:none">${esc(text)}</text>`)
-    }
+  parts.push(`<rect x="0.75" y="0.75" width="${Math.max(0, w - 1.5)}" height="${Math.max(0, h - 1.5)}" rx="4" fill="none" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`)
+  for (const { r, c, x0, x1, y0, cellW, cellH, cellStyle } of cellBoxes) {
+    const fs = cellStyle.fontSize || Math.max(8, Math.min(12, cellH * 0.48, style.fontSize || 12))
+    const text = fitText(cells[r]?.[c] ?? '', cellW - 8, fs)
+    if (!text) continue
+    const isHeader = header && r === 0
+    const align = cellStyle.align || 'center'
+    const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle'
+    const tx = align === 'left' ? x0 + 4 : align === 'right' ? x1 - 4 : x0 + cellW / 2
+    const fontFamily = cellStyle.fontFamily ? `${cellStyle.fontFamily}, ${COMPOSITE_FONT}` : COMPOSITE_FONT
+    const fontWeight = cellStyle.bold ? 700 : (isHeader ? 600 : 400)
+    const decoration = [cellStyle.underline ? 'underline' : '', cellStyle.strike ? 'line-through' : ''].filter(Boolean).join(' ')
+    const attrs = [
+      `x="${tx.toFixed(2)}"`,
+      `y="${(y0 + cellH / 2 + fs * 0.36).toFixed(2)}"`,
+      `text-anchor="${anchor}"`,
+      `font-size="${fs}"`,
+      `font-family="${esc(fontFamily)}"`,
+      `font-weight="${fontWeight}"`,
+      cellStyle.italic ? 'font-style="italic"' : '',
+      decoration ? `text-decoration="${decoration}"` : '',
+      `fill="${esc(cellStyle.color || '#1e293b')}"`,
+      'style="pointer-events:none"',
+    ].filter(Boolean).join(' ')
+    parts.push(`<text ${attrs}>${esc(text)}</text>`)
   }
   return parts.join('')
 }
@@ -1436,11 +1887,26 @@ export function swimlaneLayout(node) {
   x2 = Math.min(1, Math.max(0, x2))
   if (x2 - x1 < 0.08) x2 = Math.min(1, x1 + 0.08)
   // 泳道表头高度：持久保存在 node.headerH（可拖拽调整），与均分宽度互不干扰
-  let laneHeaderH = horizontal ? 0 : Number(node.headerH)
-  if (!Number.isFinite(laneHeaderH) || laneHeaderH <= 0) laneHeaderH = Math.min(28, Math.max(20, Math.round(h * 0.075)))
-  laneHeaderH = Math.min(Math.max(18, Math.round(laneHeaderH)), Math.max(18, Math.round(h * 0.4)))
-  const labelW = Math.min(110, Math.max(56, Math.round(w * 0.16)))
+  let laneHeaderH = 0
+  if (!horizontal) {
+    laneHeaderH = Number(node.headerH)
+    if (!Number.isFinite(laneHeaderH) || laneHeaderH <= 0) laneHeaderH = Math.min(28, Math.max(20, Math.round(h * 0.075)))
+    laneHeaderH = Math.min(Math.max(18, Math.round(laneHeaderH)), Math.max(18, Math.round(h * 0.4)))
+  }
+  const maxLabelW = Math.min(240, Math.max(56, Math.round(w * 0.45)))
+  const labelW = Number.isFinite(Number(node.labelW))
+    ? Math.min(maxLabelW, Math.max(56, Math.round(Number(node.labelW))))
+    : Math.min(110, Math.max(56, Math.round(w * 0.16)))
   const titleBottom = titleBandH
+  const rawTitleSize = Number(node.titleFontSize)
+  const titleFontSize = Number.isFinite(rawTitleSize) && rawTitleSize >= 8 && rawTitleSize <= 72 ? Math.round(rawTitleSize) : 14
+  const titleColor = safeColor(node.titleColor) || '#334155'
+  const titleBold = node.titleBold !== false
+  const titleBg = safeColor(node.titleBg) || ''
+  const rawHeaderSize = Number(node.headerFontSize)
+  const headerFontSize = Number.isFinite(rawHeaderSize) && rawHeaderSize >= 8 && rawHeaderSize <= 72 ? Math.round(rawHeaderSize) : 12
+  const headerColor = safeColor(node.headerColor) || '#334155'
+  const headerBold = node.headerBold !== false
   return {
     pools,
     horizontal,
@@ -1450,6 +1916,13 @@ export function swimlaneLayout(node) {
     title,
     titleHidden,
     titleBandH,
+    titleBg,
+    titleFontSize,
+    titleColor,
+    titleBold,
+    headerFontSize,
+    headerColor,
+    headerBold,
     laneHeaderH,
     line: { x1, x2, y: titleBandH },
     titleBottom,
@@ -1457,10 +1930,32 @@ export function swimlaneLayout(node) {
     labelW,
   }
 }
+/** 返回节点局部坐标命中的泳池下标；未命中泳池区域时返回 -1 */
+export function swimlanePoolIndexAt(node, localX, localY) {
+  const lay = swimlaneLayout(node)
+  const w = Math.max(1, Number(node.w) || 400)
+  const h = Math.max(1, Number(node.h) || 200)
+  const x = Number(localX)
+  const y = Number(localY)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return -1
+  if (lay.horizontal) {
+    if (y < lay.bodyTop || y > h) return -1
+    const rel = (y - lay.bodyTop) / Math.max(1, h - lay.bodyTop)
+    return lay.lanes.find((lane) => rel >= lane.start && rel <= lane.end)?.index ?? -1
+  }
+  if (x < 0 || x > w || y < lay.titleBandH || y > h) return -1
+  const rel = x / w
+  return lay.lanes.find((lane) => rel >= lane.start && rel <= lane.end)?.index ?? -1
+}
 function swimlaneCompositeSvg(node, style, w, h) {
-  const { horizontal, tableStyle, lanes, titleBandH, laneHeaderH, title, labelW, bodyTop } = swimlaneLayout(node)
+  const {
+    horizontal, tableStyle, lanes, titleBandH, laneHeaderH, title, labelW, bodyTop,
+    titleBg, titleFontSize, titleColor, titleBold, headerFontSize, headerColor, headerBold,
+  } = swimlaneLayout(node)
   const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
   const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
+  const titleWeight = titleBold ? 700 : 400
+  const headerWeight = headerBold ? 700 : 400
   const parts = [
     `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="2" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
   ]
@@ -1483,9 +1978,12 @@ function swimlaneCompositeSvg(node, style, w, h) {
       parts.push(`<rect x="1" y="${(rowTop + 0.5).toFixed(2)}" width="${Math.max(0, w - 2).toFixed(2)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="${esc(color)}" opacity="0.1"></rect>`)
     }
   })
-  // 主标题带（ProcessOn/飞书风格）：全宽、白底、无色块，仅一条底部分隔线，标题文字居中
-  if (titleBandH > 0 && title) {
-    parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + 4}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(title, w - 24, 12))}</text>`)
+  // 主标题带（ProcessOn/飞书风格）：全宽，可配置背景色，仅一条底部分隔线，标题文字居中
+  if (titleBandH > 0) {
+    if (titleBg) parts.push(`<rect x="1" y="1" width="${Math.max(0, w - 2)}" height="${Math.max(0, titleBandH - 1)}" fill="${esc(titleBg)}"></rect>`)
+    if (title) {
+      parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + titleFontSize * 0.35}" text-anchor="middle" font-size="${titleFontSize}" font-weight="${titleWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(titleColor)}">${esc(fitText(title, w - 24, titleFontSize))}</text>`)
+    }
     parts.push(`<line x1="0" y1="${titleBandH.toFixed(2)}" x2="${w}" y2="${titleBandH.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
   }
   if (tableStyle) {
@@ -1498,7 +1996,7 @@ function swimlaneCompositeSvg(node, style, w, h) {
       const x = lane.start * w
       const lw = lane.frac * w
       parts.push(`<rect x="${x.toFixed(2)}" y="${titleBandH.toFixed(2)}" width="${lw.toFixed(2)}" height="${laneHeaderH}" fill="#f1f5f9"></rect>`)
-      parts.push(`<text x="${(x + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 11))}</text>`)
+      parts.push(`<text x="${(x + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(lane.pool.name, lw - 10, headerFontSize))}</text>`)
       if (lane.index > 0) parts.push(`<line x1="${x.toFixed(2)}" y1="${titleBandH.toFixed(2)}" x2="${x.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
     })
     parts.push(`<line x1="0" y1="${bodyTop.toFixed(2)}" x2="${w}" y2="${bodyTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1.5"></line>`)
@@ -1509,7 +2007,7 @@ function swimlaneCompositeSvg(node, style, w, h) {
       if (i < contentRows) {
         const pool = lanes[i].pool
         parts.push(`<rect x="1" y="${(y + 0.5).toFixed(2)}" width="${Math.max(0, labelW - 1).toFixed(2)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="#f1f5f9"></rect>`)
-        parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(y + rowH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(pool.name, labelW - 8, 11))}</text>`)
+        parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(y + rowH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(pool.name, labelW - 8, headerFontSize))}</text>`)
       }
     }
     parts.push(`<line x1="${labelW}" y1="${titleBandH.toFixed(2)}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
@@ -1524,7 +2022,7 @@ function swimlaneCompositeSvg(node, style, w, h) {
       const x1 = lane.start * w
       const lw = lane.frac * w
       if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${titleBandH.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, lw - 10, 12))}</text>`)
+      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(lane.pool.name, lw - 10, headerFontSize))}</text>`)
     })
   } else {
     // 横向泳道：标题下方为自上而下的多条泳道（行），左侧为泳道名称列
@@ -1534,7 +2032,7 @@ function swimlaneCompositeSvg(node, style, w, h) {
       const rowTop = bodyTop + lane.start * bodyH
       const rowH = lane.frac * bodyH
       if (lane.index > 0) parts.push(`<line x1="0" y1="${rowTop.toFixed(2)}" x2="${w}" y2="${rowTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(rowTop + rowH / 2 + 4).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(lane.pool.name, labelW - 8, 12))}</text>`)
+      parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(rowTop + rowH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(lane.pool.name, labelW - 8, headerFontSize))}</text>`)
     })
   }
   return parts.join('')
@@ -1552,6 +2050,86 @@ function imageCompositeSvg(node, style, w, h) {
   return parts.join('')
 }
 
+/** 可编辑 UML 图形（类 / 枚举 / 接口）内部 SVG：画布与导出共用，保持外观一致 */
+function umlCompositeSvg(node, style, w, h) {
+  const kind = shapeKindOf(node)
+  const data = normalizeUmlData(node.uml, kind)
+  const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
+  const stroke = style.stroke === 'transparent' ? '#64748b' : style.stroke
+  const textColor = style.textColor || '#1e293b'
+  const fontFamily = style.fontFamily ? `${style.fontFamily}, ${COMPOSITE_FONT}` : COMPOSITE_FONT
+  const fs = Math.min(16, Math.max(10, Math.round(style.fontSize || 12)))
+  const rowFs = Math.max(9, Math.min(13, fs - 1))
+  const rowH = Math.max(13, rowFs + 5)
+  const nameWeight = style.fontWeight <= 400 ? 400 : 700
+  const rowWeight = style.fontWeight >= 700 ? 600 : 400
+  const italicAttr = style.italic ? ' font-style="italic"' : ''
+  const underlineAttr = style.underline ? ' text-decoration="underline"' : ''
+  const textAttrs = `font-family="${esc(fontFamily)}" fill="${esc(textColor)}"${italicAttr}${underlineAttr} style="pointer-events:none"`
+  const parts = [
+    `<rect x="0.75" y="0.75" width="${Math.max(0, w - 1.5)}" height="${Math.max(0, h - 1.5)}" rx="4" fill="${esc(baseFill)}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
+  ]
+  const line = (y) => `<line x1="1" y1="${y.toFixed(2)}" x2="${w - 1}" y2="${y.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`
+  const textRow = (text, y, weight, size, anchor, x) => {
+    if (!text) return
+    parts.push(`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" ${textAttrs}>${esc(fitText(text, anchor === 'middle' ? w - 12 : w - 14, size))}</text>`)
+  }
+  const drawRows = (list, top, areaH, offsetX = 8) => {
+    if (!list.length || areaH < rowH) return
+    const maxRows = Math.max(1, Math.floor((areaH - 4) / rowH))
+    const shown = list.slice(0, maxRows)
+    if (list.length > maxRows && shown.length) shown[shown.length - 1] = `${shown[shown.length - 1]}…`
+    shown.forEach((t, i) => {
+      const cy = top + 2 + i * rowH + rowH / 2 + rowFs * 0.35
+      textRow(t, cy, rowWeight, rowFs, 'start', offsetX)
+    })
+  }
+  if (kind === 'uml_enum') {
+    const headerH = Math.min(Math.max(36, h * 0.38), 58)
+    const stereoFs = Math.max(8, rowFs - 1)
+    textRow('«enumeration»', headerH * 0.42, 400, stereoFs, 'middle', w / 2)
+    textRow(data.name, headerH * 0.8, nameWeight, fs, 'middle', w / 2)
+    parts.push(line(headerH))
+    drawRows(data.values, headerH, Math.max(0, h - headerH - 2))
+    return parts.join('')
+  }
+  if (kind === 'uml_interface') {
+    const headerH = Math.min(Math.max(38, h * 0.36), 60)
+    const stereoFs = Math.max(8, rowFs - 1)
+    textRow('«interface»', headerH * 0.42, 400, stereoFs, 'middle', w / 2)
+    textRow(data.name, headerH * 0.8, nameWeight, fs, 'middle', w / 2)
+    parts.push(line(headerH))
+    const remain = Math.max(0, h - headerH - 2)
+    const hasSlots = data.slots.length > 0
+    const hasMethods = data.methods.length > 0
+    let slotH = remain
+    if (hasSlots && hasMethods) slotH = Math.max(rowH + 4, remain * (data.slots.length / (data.slots.length + data.methods.length)))
+    else if (!hasSlots && hasMethods) slotH = Math.min(remain * 0.35, 18)
+    if (hasSlots || hasMethods) {
+      drawRows(data.slots, headerH, slotH)
+      parts.push(line(headerH + slotH))
+      drawRows(data.methods, headerH + slotH, Math.max(0, remain - slotH))
+    }
+    return parts.join('')
+  }
+  // uml_class：三栏（类名 | 属性 | 方法）
+  const headerH = Math.min(Math.max(28, h * 0.28), 46)
+  textRow(data.name, headerH / 2 + fs * 0.35, nameWeight, fs, 'middle', w / 2)
+  parts.push(line(headerH))
+  const remain = Math.max(0, h - headerH - 2)
+  const hasAttrs = data.attrs.length > 0
+  const hasMethods = data.methods.length > 0
+  if (hasAttrs || hasMethods) {
+    let attrH = remain
+    if (hasAttrs && hasMethods) attrH = Math.max(rowH + 4, remain * (data.attrs.length / (data.attrs.length + data.methods.length)))
+    else if (!hasAttrs && hasMethods) attrH = Math.min(remain * 0.35, 18)
+    drawRows(data.attrs, headerH, attrH)
+    parts.push(line(headerH + attrH))
+    drawRows(data.methods, headerH + attrH, Math.max(0, remain - attrH))
+  }
+  return parts.join('')
+}
+
 /** 复合图形内部 SVG（局部坐标） */
 export function compositeSvgInner(node, style) {
   const kind = shapeKindOf(node)
@@ -1559,6 +2137,10 @@ export function compositeSvgInner(node, style) {
   const st = style || resolveNodeStyle(node)
   const w = Math.max(1, Number(node.w) || 100)
   const h = Math.max(1, Number(node.h) || 60)
+  if (UML_STRUCTURED_KINDS.includes(kind)) return umlCompositeSvg(node, st, w, h)
+  return compositeSvgInnerLegacy(node, kind, st, w, h)
+}
+function compositeSvgInnerLegacy(node, kind, st, w, h) {
   if (kind === 'image') return imageCompositeSvg(node, st, w, h)
   if (kind === 'table') return tableCompositeSvg(node, st, w, h)
   if (kind === 'gantt') return ganttCompositeSvg(node, st, w, h)
@@ -1640,7 +2222,7 @@ export function computeEdgeBridges(boardData) {
     const from = byId.get(edge.from)
     const to = byId.get(edge.to)
     if (!from || !to) return
-    const geo = edgeGeometry(from, to, edge.routing || 'curve')
+    const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
     const points = geoPolyline(geo)
     if (points.length < 2) return
     items.push({ idx, edge, points, color: safeColor(edge.color) || '#94a3b8' })
@@ -1771,6 +2353,28 @@ export function boardSvg(board, opts = {}) {
       `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.2 9 5 1 8.8" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`,
     )
   }
+  const umlMarkerIdByKey = new Map()
+  if (edges.some((e) => edgeUmlStyle(e))) {
+    for (const color of edgeColors) {
+      for (const type of ['triangle-hollow', 'arrow-open', 'diamond-hollow', 'diamond-filled']) {
+        const id = `${markerBase}-u${markerIdx++}`
+        umlMarkerIdByKey.set(`${color}|${type}`, id)
+        let def = ''
+        if (type === 'triangle-hollow') {
+          def = `<marker id="${id}" viewBox="0 0 14 12" refX="12.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="#ffffff" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"></path></marker>`
+        } else if (type === 'arrow-open') {
+          def = `<marker id="${id}" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`
+        } else if (type === 'diamond-hollow') {
+          def = `<marker id="${id}" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#ffffff" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"></path></marker>`
+        } else {
+          def = `<marker id="${id}" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="${color}" stroke="${color}" stroke-width="1.2" stroke-linejoin="round"></path></marker>`
+        }
+        markerDefs.push(def)
+      }
+    }
+  }
+  const hiddenIds = mindHiddenIds({ nodes, edges })
+  const visibleEdges = edges.filter((e) => !hiddenIds.has(String(e.from)) && !hiddenIds.has(String(e.to)))
   const settings = normalizeBoardSettings(board.settings)
   const handFilterId = `${markerBase}-hand`
   if (edges.some((e) => edgeLineStyle(e).hand)) {
@@ -1803,19 +2407,22 @@ export function boardSvg(board, opts = {}) {
     }
   }
 
-  for (const edge of edges) {
+  for (const edge of visibleEdges) {
     const from = byId.get(edge.from)
     const to = byId.get(edge.to)
     if (!from || !to) continue
     const color = safeColor(edge.color) || '#94a3b8'
-    const geo = edgeGeometry(from, to, edge.routing || 'curve')
+    const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
     const markerId = markerIdByColor.get(color) || markerBase
+    const uml = edgeUmlStyle(edge)
+    const umlId = uml ? umlMarkerIdByKey.get(`${color}|${uml.marker}`) : ''
     const ls = edgeLineStyle(edge)
     const dash = ls.dash ? ` stroke-dasharray="${ls.dash}"` : ''
     const filterAttr = ls.hand ? ` filter="url(#${handFilterId})"` : ''
     const cap = ls.id === 'dotted' ? ' stroke-linecap="round"' : ''
     const startAttr = edge.arrowStart === true ? ` marker-start="url(#${markerId})"` : ''
-    const endAttr = edge.arrowEnd === false ? '' : ` marker-end="url(#${markerId})"`
+    const endMarkerId = umlId || markerId
+    const endAttr = edge.arrowEnd === false ? '' : ` marker-end="url(#${endMarkerId})"`
     out.push(`<path d="${geo.d}" fill="none" stroke="${color}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
     if (edge.label) {
       const w = Math.round(textWidth(edge.label) + 12)
@@ -1830,7 +2437,7 @@ export function boardSvg(board, opts = {}) {
   }
 
   if (settings.crossLine) {
-    const bridges = computeEdgeBridges({ nodes, edges, settings })
+    const bridges = computeEdgeBridges({ nodes, edges: visibleEdges, settings })
     bridges.forEach((b) => {
       out.push(`<line x1="${b.mask.x1.toFixed(2)}" y1="${b.mask.y1.toFixed(2)}" x2="${b.mask.x2.toFixed(2)}" y2="${b.mask.y2.toFixed(2)}" stroke="${esc(b.mask.color)}" stroke-width="7" stroke-linecap="round"></line>`)
       out.push(`<line x1="${b.under.x1.toFixed(2)}" y1="${b.under.y1.toFixed(2)}" x2="${b.under.x2.toFixed(2)}" y2="${b.under.y2.toFixed(2)}" stroke="${esc(b.under.color)}" stroke-width="1.8" stroke-linecap="round"></line>`)
@@ -1839,6 +2446,7 @@ export function boardSvg(board, opts = {}) {
   }
 
   for (const n of nodes) {
+    if (hiddenIds.has(String(n.id))) continue
     const style = resolveNodeStyle(n, { depth: n.depth })
     const shape = shapeKindOf(n)
     const composite = isCompositeKind(shape)
@@ -1953,6 +2561,155 @@ export function boardDescendants(board, id) {
   }
   return out
 }
+/* ---------- 思维导图 / 树形图：折叠隐藏与自动布局 ---------- */
+
+export function mindChildren(board, id) {
+  const key = String(id)
+  return (board?.edges || []).filter((e) => String(e.from) === key).map((e) => String(e.to))
+}
+/** 处于折叠状态节点的所有后代 id 集合（编辑与导出时隐藏） */
+export function mindHiddenIds(board) {
+  const nodes = board?.nodes || []
+  const edges = board?.edges || []
+  const kids = new Map()
+  for (const e of edges) {
+    const f = String(e.from)
+    if (!kids.has(f)) kids.set(f, [])
+    kids.get(f).push(String(e.to))
+  }
+  const hidden = new Set()
+  for (const n of nodes) {
+    if (n.collapsed !== true) continue
+    const stack = [...(kids.get(String(n.id)) || [])]
+    while (stack.length) {
+      const cur = stack.pop()
+      if (hidden.has(cur) || String(cur) === String(n.id)) continue
+      hidden.add(cur)
+      for (const c of kids.get(cur) || []) stack.push(c)
+    }
+  }
+  return hidden
+}
+/** 从指定节点向上找到思维导图/树形图根节点 */
+export function mindRootOf(board, id) {
+  const byId = new Map((board?.nodes || []).map((n) => [String(n.id), n]))
+  let cur = byId.get(String(id))
+  const parent = new Map()
+  for (const e of board?.edges || []) {
+    const to = String(e.to)
+    if (!parent.has(to)) parent.set(to, String(e.from))
+  }
+  let guard = 0
+  while (cur && guard++ < byId.size + 2) {
+    if (isMindKind(cur)) return cur
+    const p = parent.get(String(cur.id))
+    if (!p || !byId.has(p)) break
+    cur = byId.get(p)
+  }
+  // 回退：向上找到无父节点的根
+  let root = byId.get(String(id))
+  const seen = new Set()
+  while (root && parent.has(String(root.id)) && !seen.has(String(root.id))) {
+    seen.add(String(root.id))
+    root = byId.get(parent.get(String(root.id))) || root
+  }
+  return root || null
+}
+/**
+ * 自动布局思维导图 / 树形图子树（横向 h：左→右；纵向 v：上→下）。
+ * 原地更新 board.nodes 坐标并同步父子连线锚点，返回被布局的节点 id 列表。
+ */
+export function layoutMindTree(board, rootId) {
+  const nodes = board?.nodes || []
+  const edges = board?.edges || []
+  const byId = new Map(nodes.map((n) => [String(n.id), n]))
+  const root = byId.get(String(rootId))
+  if (!root) return []
+  const dir = root.dir === 'v' || root.dir === 'h' ? root.dir : (shapeKindOf(root) === 'tree' ? 'v' : 'h')
+  const kids = new Map()
+  for (const e of edges) {
+    const f = String(e.from)
+    const t = String(e.to)
+    if (!byId.has(f) || !byId.has(t)) continue
+    if (!kids.has(f)) kids.set(f, [])
+    if (!kids.get(f).includes(t)) kids.get(f).push(t)
+  }
+  const gapMajor = dir === 'h' ? 56 : 44
+  const gapCross = dir === 'h' ? 14 : 18
+  const blockMemo = new Map()
+  function blockOf(id, guard = new Set()) {
+    const key = String(id)
+    if (blockMemo.has(key)) return blockMemo.get(key)
+    if (guard.has(key)) return 0
+    const n = byId.get(key)
+    if (!n) return 0
+    const own = dir === 'h' ? (Number(n.h) || 44) : (Number(n.w) || 120)
+    if (n.collapsed === true) { blockMemo.set(key, own); return own }
+    const cs = (kids.get(key) || []).filter((c) => !guard.has(c))
+    if (!cs.length) { blockMemo.set(key, own); return own }
+    const nextGuard = new Set(guard)
+    nextGuard.add(key)
+    let total = 0
+    cs.forEach((c, i) => {
+      total += blockOf(c, nextGuard)
+      if (i) total += gapCross
+    })
+    const b = Math.max(own, total)
+    blockMemo.set(key, b)
+    return b
+  }
+  const placed = new Set()
+  function place(id, majorStart, crossStart, guard) {
+    const key = String(id)
+    const n = byId.get(key)
+    if (!n) return
+    const block = blockOf(key, guard)
+    const w = Number(n.w) || 120
+    const h = Number(n.h) || 44
+    if (dir === 'h') {
+      n.x = Math.round(majorStart)
+      n.y = Math.round(crossStart + (block - h) / 2)
+    } else {
+      n.y = Math.round(majorStart)
+      n.x = Math.round(crossStart + (block - w) / 2)
+    }
+    placed.add(key)
+    if (n.collapsed === true) return
+    const nextGuard = new Set(guard)
+    nextGuard.add(key)
+    const cs = (kids.get(key) || []).filter((c) => byId.has(c) && !nextGuard.has(c))
+    if (!cs.length) return
+    let total = 0
+    cs.forEach((c, i) => { total += blockOf(c, nextGuard); if (i) total += gapCross })
+    let cursor = crossStart + (block - total) / 2
+    const childMajor = dir === 'h' ? n.x + w + gapMajor : n.y + h + gapMajor
+    for (const c of cs) {
+      place(c, childMajor, cursor, nextGuard)
+      cursor += blockOf(c, nextGuard) + gapCross
+    }
+  }
+  const rootBlock = blockOf(String(root.id))
+  const rootW = Number(root.w) || 120
+  const rootH = Number(root.h) || 44
+  if (dir === 'h') {
+    place(String(root.id), root.x, root.y + rootH / 2 - rootBlock / 2, new Set())
+  } else {
+    place(String(root.id), root.y, root.x + rootW / 2 - rootBlock / 2, new Set())
+  }
+  // 同步子树内父子连线锚点（保持连线端点垂直/水平贴合图形边框）
+  for (const e of edges) {
+    const f = byId.get(String(e.from))
+    const t = byId.get(String(e.to))
+    if (!f || !t) continue
+    if (!placed.has(String(f.id)) || !placed.has(String(t.id))) continue
+    if (!(kids.get(String(f.id)) || []).includes(String(t.id))) continue
+    const anchors = deriveEdgeAnchors(f, t)
+    e.fromAnchor = anchors.fromAnchor
+    e.toAnchor = anchors.toAnchor
+  }
+  return [...placed]
+}
+
 /** 添加子节点，返回新节点 id */
 export function addBoardNode(board, parentId, label = '新节点', kind) {
   const node = { id: newId(), label, kind: kind || (board.type === 'flow' ? 'step' : 'node') }
@@ -1997,14 +2754,14 @@ export function setBoardType(board, type) {
   }
 }
 
-/** 创建空白画板节点（编辑器新增图形使用） */
+/** 创建空白画板节点（编辑器新增图形使用）；新建图形不展示默认文字 */
 export function createBoardShape(kind, x = 0, y = 0, label = '') {
   const meta = getShapeMeta(kind)
   const shape = String(kind || 'rect')
   const node = {
     id: newId(),
     kind: shape,
-    label: label || meta.label || '节点',
+    label: String(label ?? ''),
     x: Math.round(x),
     y: Math.round(y),
     w: meta.w || 130,
@@ -2019,17 +2776,22 @@ export function createBoardShape(kind, x = 0, y = 0, label = '') {
   else if (shape === 'table') node.table = defaultTable()
   else if (shape === 'gantt') node.gantt = defaultGantt()
   else if (isSwimlaneKind(shape)) node.pools = defaultPools()
+  else if (UML_STRUCTURED_KINDS.includes(shape)) node.uml = defaultUmlData(shape)
+  else if (shape === 'mindmap') node.dir = 'h'
+  else if (shape === 'tree') node.dir = 'v'
   else if (shape === 'note') { node.fill = '#fef9c3'; node.stroke = '#eab308' }
   return node
 }
 
 /* ---------- 内置经典画板模板 ---------- */
 
+let templateBuildSeq = 0
+
 function createTemplateBuilder(type = 'flow') {
   let seq = 0
   const nodes = []
   const edges = []
-  const prefix = `t${type}${Date.now().toString(36).slice(-4)}`
+  const prefix = `t${type}${Date.now().toString(36)}${(++templateBuildSeq).toString(36)}`
   return {
     add(kind, label, x, y, w, h, extra = {}) {
       const id = `${prefix}_${++seq}`
@@ -2248,6 +3010,129 @@ function buildOrgTemplate() {
   return b.finish()
 }
 
+function buildClassTemplate() {
+  const b = createTemplateBuilder('flow')
+  const repo = b.add('uml_interface', '', 80, 50, 220, 150, {
+    fill: '#eff6ff', stroke: '#2563eb', textColor: '#1e3a8a', fontSize: 13,
+    uml: { name: '支付接口', slots: ['+ 接口版本: v1'], methods: ['+ pay(orderId: String): Boolean', '+ refund(orderId: String): Boolean'] },
+  })
+  const alipay = b.add('uml_class', '', 80, 290, 220, 150, {
+    fill: '#ecfdf5', stroke: '#10b981', textColor: '#065f46', fontSize: 13,
+    uml: { name: '支付宝支付', attrs: ['- appId: String', '- privateKey: String'], methods: ['+ pay(orderId: String): Boolean', '+ refund(orderId: String): Boolean'] },
+  })
+  const wechat = b.add('uml_class', '', 420, 290, 220, 150, {
+    fill: '#dcfce7', stroke: '#16a34a', textColor: '#166534', fontSize: 13,
+    uml: { name: '微信支付', attrs: ['- mchId: String', '- apiV3Key: String'], methods: ['+ pay(orderId: String): Boolean', '+ refund(orderId: String): Boolean'] },
+  })
+  const order = b.add('uml_class', '', 760, 50, 230, 160, {
+    fill: '#f5f3ff', stroke: '#7c3aed', textColor: '#5b21b6', fontSize: 13,
+    uml: { name: '订单 Order', attrs: ['- id: String', '- total: BigDecimal'], methods: ['+ submit(): void', '+ cancel(): void'] },
+  })
+  const item = b.add('uml_class', '', 760, 300, 230, 150, {
+    fill: '#fff7ed', stroke: '#f59e0b', textColor: '#9a3412', fontSize: 13,
+    uml: { name: '订单项 OrderItem', attrs: ['- skuId: String', '- qty: int'], methods: ['+ subtotal(): BigDecimal'] },
+  })
+  b.link(alipay, repo, '', { routing: 'elbow', uml: 'realize', color: '#2563eb' })
+  b.link(wechat, repo, '', { routing: 'elbow', uml: 'realize', color: '#10b981' })
+  b.link(item, order, '', { routing: 'elbow', uml: 'compose', color: '#7c3aed' })
+  b.link(order, repo, '', { routing: 'elbow', uml: 'depend', color: '#f59e0b' })
+  return b.finish()
+}
+
+function buildSequenceTemplate() {
+  const b = createTemplateBuilder('flow')
+  const actors = [
+    ['用户', 80, '#2563eb', '#dbeafe', '#1e3a8a'],
+    ['订单服务', 380, '#16a34a', '#dcfce7', '#166534'],
+    ['支付网关', 680, '#7c3aed', '#ede9fe', '#5b21b6'],
+  ]
+  const actorIds = []
+  actors.forEach(([label, x, stroke, fill, textColor]) => {
+    const id = b.add('round', label, x, 40, 170, 50, { fill, stroke, textColor, fontSize: 15, bold: true })
+    actorIds.push(id)
+    b.add('lane_divider_v', '', x + 76, 104, 18, 420, { fill: 'transparent', stroke: '#94a3b8', lineStyle: 'dashed' })
+  })
+  const msg = (fromX, toX, y, label, color) => {
+    const from = b.add('connector', '', fromX + 70, y, 30, 18, { fill: 'transparent', stroke: 'transparent', fontSize: 11 })
+    const to = b.add('connector', '', toX + 70, y, 30, 18, { fill: 'transparent', stroke: 'transparent', fontSize: 11 })
+    b.link(from, to, label, { routing: 'straight', color })
+  }
+  msg(80, 380, 150, '1. 提交订单', '#2563eb')
+  msg(380, 680, 220, '2. 发起支付', '#7c3aed')
+  msg(680, 80, 290, '3. 拉起收银台', '#f59e0b')
+  msg(80, 380, 380, '4. 支付完成回调', '#16a34a')
+  msg(380, 680, 450, '5. 确认支付结果', '#16a34a')
+  return b.finish()
+}
+
+function buildStateTemplate() {
+  const b = createTemplateBuilder('flow')
+  const start = b.add('circle', '开始', 60, 170, 64, 64, { fill: '#1e293b', stroke: '#0f172a', textColor: '#ffffff', fontSize: 12 })
+  const created = b.add('round', '待支付', 200, 160, 150, 70, { fill: '#dbeafe', stroke: '#2563eb', textColor: '#1e3a8a', fontSize: 15 })
+  const paid = b.add('round', '已支付', 440, 160, 150, 70, { fill: '#dcfce7', stroke: '#16a34a', textColor: '#166534', fontSize: 15 })
+  const shipped = b.add('round', '已发货', 680, 160, 150, 70, { fill: '#ede9fe', stroke: '#7c3aed', textColor: '#5b21b6', fontSize: 15 })
+  const done = b.add('round', '已完成', 920, 160, 150, 70, { fill: '#ccfbf1', stroke: '#0d9488', textColor: '#115e59', fontSize: 15 })
+  const canceled = b.add('round', '已取消', 200, 340, 150, 70, { fill: '#fee2e2', stroke: '#ef4444', textColor: '#991b1b', fontSize: 15 })
+  const refunding = b.add('round', '退款中', 680, 340, 150, 70, { fill: '#fef3c7', stroke: '#f59e0b', textColor: '#92400e', fontSize: 15 })
+  b.link(start, created, '', { routing: 'elbow', color: '#64748b' })
+  b.link(created, paid, '支付成功', { routing: 'elbow', color: '#16a34a' })
+  b.link(paid, shipped, '发货', { routing: 'elbow', color: '#7c3aed' })
+  b.link(shipped, done, '确认收货', { routing: 'elbow', color: '#0d9488' })
+  b.link(created, canceled, '超时 / 取消', { routing: 'elbow', color: '#ef4444' })
+  b.link(paid, canceled, '取消订单', { routing: 'elbow', color: '#ef4444', dashed: true })
+  b.link(shipped, refunding, '申请退款', { routing: 'elbow', color: '#f59e0b' })
+  b.link(refunding, canceled, '退款完成', { routing: 'elbow', color: '#f59e0b', dashed: true })
+  return b.finish()
+}
+
+function buildNetworkTemplate() {
+  const b = createTemplateBuilder('flow')
+  const internet = b.add('ellipse', '互联网', 60, 220, 140, 70, { fill: '#e0f2fe', stroke: '#0284c7', textColor: '#075985', fontSize: 15 })
+  const router = b.add('round', '出口路由器', 260, 214, 160, 82, { fill: '#dbeafe', stroke: '#2563eb', textColor: '#1e3a8a', fontSize: 15 })
+  const firewall = b.add('diamond', '防火墙', 480, 196, 140, 118, { fill: '#fee2e2', stroke: '#ef4444', textColor: '#991b1b', fontSize: 14 })
+  b.add('frame', '', 680, 60, 360, 400, { fill: '#f8fafc', stroke: '#cbd5e1' })
+  b.add('text', 'DMZ / 内网应用区', 700, 72, 180, 28, { textColor: '#475569', fontSize: 13 })
+  const lb = b.add('round', '负载均衡 Nginx', 780, 118, 170, 54, { fill: '#ede9fe', stroke: '#7c3aed', textColor: '#5b21b6' })
+  const web1 = b.add('round', 'Web 服务 01', 710, 210, 140, 52, { fill: '#dcfce7', stroke: '#16a34a', textColor: '#166534', fontSize: 13 })
+  const web2 = b.add('round', 'Web 服务 02', 880, 210, 140, 52, { fill: '#dcfce7', stroke: '#16a34a', textColor: '#166534', fontSize: 13 })
+  const db = b.add('cylinder', 'MySQL 主库', 710, 330, 120, 94, { fill: '#fef3c7', stroke: '#d97706', textColor: '#92400e' })
+  const cache = b.add('cylinder', 'Redis 缓存', 880, 330, 120, 94, { fill: '#ffe4e6', stroke: '#e11d48', textColor: '#9f1239' })
+  b.link(internet, router, '', { routing: 'elbow', color: '#0284c7' })
+  b.link(router, firewall, '', { routing: 'elbow', color: '#2563eb' })
+  b.link(firewall, lb, 'HTTPS 443', { routing: 'elbow', color: '#ef4444' })
+  b.link(lb, web1, '', { routing: 'elbow', color: '#7c3aed' })
+  b.link(lb, web2, '', { routing: 'elbow', color: '#7c3aed' })
+  b.link(web1, db, '', { routing: 'elbow', color: '#d97706' })
+  b.link(web2, cache, '', { routing: 'elbow', color: '#e11d48' })
+  return b.finish()
+}
+
+function buildKanbanTemplate() {
+  const b = createTemplateBuilder('flow')
+  const columns = [
+    { label: '待办', x: 50, color: '#64748b', fill: '#f8fafc', cards: ['需求梳理', '接口设计', '撰写测试用例'] },
+    { label: '进行中', x: 310, color: '#2563eb', fill: '#eff6ff', cards: ['画板模板开发', '连线交互优化'] },
+    { label: '评审中', x: 570, color: '#f59e0b', fill: '#fffbeb', cards: ['泳道样式调整', '气泡样式切换'] },
+    { label: '已完成', x: 830, color: '#16a34a', fill: '#f0fdf4', cards: ['表格导出修复', '文件树对齐'] },
+  ]
+  const columnIds = columns.map(() => [])
+  columns.forEach((col, ci) => {
+    b.add('frame', '', col.x, 50, 230, 460, { fill: col.fill, stroke: '#cbd5e1' })
+    b.add('text', `${col.label} (${col.cards.length})`, col.x + 14, 62, 180, 30, { textColor: col.color, fontSize: 15, bold: true })
+    col.cards.forEach((card, idx) => {
+      columnIds[ci].push(b.add('round', card, col.x + 16, 108 + idx * 96, 198, 74, { fill: '#ffffff', stroke: col.color, textColor: '#1e293b', fontSize: 13 }))
+    })
+  })
+  // 跨列任务流转：待办 → 进行中 → 评审中 → 已完成
+  columns.forEach((col, ci) => {
+    if (ci >= columns.length - 1) return
+    const from = columnIds[ci][0]
+    const to = columnIds[ci + 1][0]
+    if (from && to) b.link(from, to, '', { routing: 'elbow', color: columns[ci + 1].color })
+  })
+  return b.finish()
+}
+
 /** 模板列表（元数据 + 按需生成画板数据，保证每次 id 唯一） */
 export const BOARD_TEMPLATES = [
   { id: 'er', name: 'ER 图', icon: '🗂️', desc: '实体-联系模型，包含实体、关系与属性', build: buildErTemplate },
@@ -2258,6 +3143,11 @@ export const BOARD_TEMPLATES = [
   { id: 'enterprise', name: '企业架构图', icon: '🏢', desc: '业务/应用/数据/技术四层企业架构', build: buildEnterpriseTemplate },
   { id: 'mindmap', name: '思维导图', icon: '🧠', desc: '中心主题与多级分支放射状导图', build: buildMindmapTemplate },
   { id: 'org', name: '组织架构图', icon: '👥', desc: '公司组织层级与部门分组', build: buildOrgTemplate },
+  { id: 'class', name: '类图', icon: '🧩', desc: 'UML 类图：类、接口与继承/实现/关联等关系', build: buildClassTemplate },
+  { id: 'sequence', name: '时序图', icon: '⏱️', desc: '参与者之间的消息交互时序', build: buildSequenceTemplate },
+  { id: 'state', name: '状态图', icon: '🔄', desc: '订单等对象的状态流转与迁移', build: buildStateTemplate },
+  { id: 'network', name: '网络拓扑图', icon: '🌐', desc: '互联网/路由/防火墙/应用与存储拓扑', build: buildNetworkTemplate },
+  { id: 'kanban', name: '看板', icon: '📋', desc: '待办/进行中/评审中/已完成任务看板', build: buildKanbanTemplate },
 ]
 
 /** 获取模板画板数据（深拷贝） */

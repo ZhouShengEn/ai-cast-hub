@@ -161,6 +161,53 @@
                 <circle cx="11" cy="11" r="6.5" /><path d="m20 20-3.8-3.8" />
               </svg>
             </button>
+            <div v-if="activeId" class="relative" data-chat-bg-menu>
+              <button
+                type="button"
+                class="w-8 h-8 rounded flex items-center justify-center transition-colors"
+                :class="bgMenuOpen ? 'bg-primary-50 text-primary-600' : 'text-gray-400 hover:bg-surface-100 hover:text-gray-700'"
+                title="对话背景"
+                aria-label="对话背景"
+                data-chat-bg-toggle
+                @click="bgMenuOpen = !bgMenuOpen"
+              >🎨</button>
+              <div
+                v-if="bgMenuOpen"
+                class="absolute right-0 top-9 z-40 w-36 rounded-xl border border-surface-200 bg-white shadow-lg p-1.5"
+                data-chat-bg-picker
+              >
+                <div class="px-2 py-1 text-[10px] text-gray-400">背景与气泡配色</div>
+                <button
+                  v-for="t in CHAT_BACKGROUNDS"
+                  :key="t.id"
+                  type="button"
+                  class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-50 text-left"
+                  :class="t.id === bgId ? 'bg-primary-50' : ''"
+                  :data-chat-bg-option="t.id"
+                  @click="pickBackground(t.id)"
+                >
+                  <span class="w-4 h-4 rounded border border-gray-200 shrink-0" :style="{ background: t.css }"></span>
+                  <span class="text-xs text-gray-700">{{ t.label }}</span>
+                  <span v-if="t.id === bgId" class="ml-auto text-primary-600 text-xs">✓</span>
+                </button>
+                <div class="mt-1 border-t border-surface-200 pt-1">
+                  <div class="px-2 py-1 text-[10px] text-gray-400">气泡样式</div>
+                  <button
+                    v-for="b in ARCHIVE_BUBBLE_STYLES"
+                    :key="b.id"
+                    type="button"
+                    class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-50 text-left"
+                    :class="b.id === bubbleStyle ? 'bg-primary-50' : ''"
+                    :data-archive-bubble-option="b.id"
+                    @click="pickBubbleStyle(b.id)"
+                  >
+                    <span class="w-4 h-4 rounded border border-gray-200 shrink-0" :style="{ background: b.swatch }"></span>
+                    <span class="text-xs text-gray-700">{{ b.label }}</span>
+                    <span v-if="b.id === bubbleStyle" class="ml-auto text-primary-600 text-xs">✓</span>
+                  </button>
+                </div>
+              </div>
+            </div>
             <button
               v-if="isMobile && activeId"
               type="button"
@@ -212,38 +259,7 @@
           </div>
         </div>
 
-        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" :style="chatBgStyle" :data-chat-dark="CHAT_BACKGROUNDS.find(t=>t.id===bgId)?.dark ? 'true' : undefined" data-archive-message-list>
-          <!-- 背景样式选择 -->
-          <div class="relative float-right ml-2 -mt-1" data-chat-bg-menu>
-            <button
-              type="button"
-              class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-primary-600 hover:bg-white/80 border border-surface-100"
-              title="对话背景"
-              data-chat-bg-toggle
-              @click="bgMenuOpen = !bgMenuOpen"
-            >🎨</button>
-            <div
-              v-if="bgMenuOpen"
-              class="absolute right-0 top-8 z-40 w-36 rounded-xl border border-surface-200 bg-white shadow-lg p-1.5"
-              data-chat-bg-picker
-            >
-              <div class="px-2 py-1 text-[10px] text-gray-400">背景与气泡配色</div>
-              <button
-                v-for="t in CHAT_BACKGROUNDS"
-                :key="t.id"
-                type="button"
-                class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-50 text-left"
-                :class="t.id === bgId ? 'bg-primary-50' : ''"
-                :data-chat-bg-option="t.id"
-                @click="pickBackground(t.id)"
-              >
-                <span class="w-4 h-4 rounded border border-gray-200 shrink-0" :style="{ background: t.css }"></span>
-                <span class="text-xs text-gray-700">{{ t.label }}</span>
-                <span v-if="t.id === bgId" class="ml-auto text-primary-600 text-xs">✓</span>
-              </button>
-            </div>
-          </div>
-          <div class="clear-both"></div>
+        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" :style="chatBgStyle" :data-chat-dark="CHAT_BACKGROUNDS.find(t=>t.id===bgId)?.dark ? 'true' : undefined" :data-bubble-style="bubbleStyle" data-archive-message-list>
           <div v-if="!messages.length && !outgoing.length" class="archive-empty">
             <span class="archive-empty-icon">
               <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -388,7 +404,7 @@
                   </div>
 
                   <!-- 文字内容 -->
-                  <div v-if="hasText(msg)" class="archive-text" data-message-text>{{ msg.content }}</div>
+                  <div v-if="hasText(msg)" class="archive-text" data-message-text v-html="linkifyText(msg.content)"></div>
                 </template>
               </div>
 
@@ -455,7 +471,7 @@
                 <b class="archive-percent" :class="{ 'is-done': item.state === 'done' }">{{ item.state === 'done' ? '✓' : item.state === 'error' ? '!' : Math.min(99, Math.round(item.shown)) + '%' }}</b>
               </div>
 
-              <div v-if="group.content" class="archive-text" data-message-text>{{ group.content }}</div>
+              <div v-if="group.content" class="archive-text" data-message-text v-html="linkifyText(group.content)"></div>
 
               <div class="archive-state">
                 <template v-if="group.state === 'failed'">
@@ -711,12 +727,13 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import archiveApi from '../api/messageArchive'
-import { CHAT_BACKGROUNDS, getChatBackgroundId, setChatBackgroundId, chatBackgroundStyle } from '../utils/chatBackground'
+import { CHAT_BACKGROUNDS, ARCHIVE_BUBBLE_STYLES, getChatBackgroundId, setChatBackgroundId, getArchiveBubbleStyle, setArchiveBubbleStyle, chatBackgroundStyle } from '../utils/chatBackground'
 import FileTypeIcon from '../components/common/FileTypeIcon.vue'
 import ImagePreviewModal from '../components/common/ImagePreviewModal.vue'
 import FilePreviewModal from '../components/common/FilePreviewModal.vue'
 import UploadButton from '../components/common/UploadButton.vue'
 import { getFileTypeInfo, isImageFile } from '../utils/fileType'
+import { linkifyText } from '../utils/linkify'
 import { useUiStore } from '../stores/ui'
 
 const ui = useUiStore()
@@ -779,11 +796,15 @@ const listEl = ref(null)
 // 对话背景样式（与 AI 对话共用主题与持久化）
 const bgMenuOpen = ref(false)
 const bgId = ref(getChatBackgroundId())
+const bubbleStyle = ref(getArchiveBubbleStyle())
 const chatBgStyle = computed(() => chatBackgroundStyle(bgId.value))
 function pickBackground(id) {
   bgId.value = id
   setChatBackgroundId(id)
-  bgMenuOpen.value = false
+}
+function pickBubbleStyle(style) {
+  bubbleStyle.value = style
+  setArchiveBubbleStyle(style)
 }
 function onBgDocClick(event) {
   if (!bgMenuOpen.value) return
@@ -1927,29 +1948,45 @@ onUnmounted(() => {
 }
 .archive-row.is-entering { animation: archive-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
-/* 气泡：柔和的蓝紫渐变 + 分层投影（更紧凑的内边距与行高，减少留白） */
+/* 气泡：沿用 AI 对话主题的浅灰底深色文字与左侧尾角 */
 .archive-bubble {
   position: relative;
   max-width: min(78%, 620px);
   min-width: 0;
   padding: 5px 10px 6px;
-  border-radius: 18px 18px 18px 6px;
-  color: #fff;
+  border-radius: 16px 16px 16px 4px;
+  color: var(--chat-ai-text, #111827);
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  background: var(--chat-user-bg, linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%));
-  box-shadow:
-    0 1px 2px rgba(29, 60, 150, 0.16),
-    0 8px 20px -12px rgba(43, 76, 190, 0.55);
+  background: var(--chat-ai-bg, #f1f5f9);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   transition: box-shadow 0.25s ease, transform 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
 }
-.archive-bubble.is-media { padding: 4px; border-radius: 20px 20px 20px 7px; }
+.archive-bubble::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  bottom: 3px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-right: 7px solid var(--chat-ai-bg, #f1f5f9);
+  border-bottom: 2px solid transparent;
+}
+.archive-bubble.is-media { padding: 4px; border-radius: 18px 18px 18px 5px; }
 .archive-bubble.is-sending { opacity: 0.92; }
 .archive-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+.archive-text :deep(a) {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 /* 气泡内多元素间距：首个元素不额外留白，文字跟在文件/图片后保持小间距 */
 .archive-bubble > .archive-text:not(:first-child) { margin-top: 5px; }
@@ -1998,42 +2035,64 @@ onUnmounted(() => {
 .archive-more:hover { background: #e6eaf5; color: #3b6cf6; }
 .archive-more svg { width: 13px; height: 13px; }
 
-/* 引用：玻璃拟态引用块 */
+/* 引用：与浅灰气泡协调的轻量引用块（紧凑留白） */
 .archive-quote {
   position: relative;
   display: block;
   width: 100%;
-  margin-bottom: 8px;
-  padding: 7px 26px 7px 12px;
+  margin-bottom: 4px;
+  padding: 4px 22px 4px 9px;
   border: 0;
-  border-left: 3px solid rgba(255, 255, 255, 0.9);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  border-left: 2.5px solid rgba(100, 116, 139, 0.55);
+  border-radius: 10px;
+  background: rgba(100, 116, 139, 0.12);
+  color: inherit;
   text-align: left;
   cursor: pointer;
   backdrop-filter: blur(4px);
   transition: background 0.15s ease;
 }
-.archive-quote:hover { background: rgba(255, 255, 255, 0.27); }
-.archive-quote-title { display: block; font-size: 11px; line-height: 1.4; opacity: 0.75; }
+.archive-quote:hover { background: rgba(100, 116, 139, 0.2); }
+.archive-quote-title { display: block; font-size: 10.5px; line-height: 1.3; opacity: 0.75; }
 .archive-quote-body {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.4;
   opacity: 0.96;
 }
 .archive-quote-arrow {
   position: absolute;
-  right: 9px;
+  right: 7px;
   top: 50%;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   transform: translateY(-50%);
   opacity: 0.6;
+}
+
+/* 经典气泡样式：深底白字（蓝底白字，原消息留存经典样式） */
+.archive-chat[data-bubble-style="classic"] .archive-bubble {
+  color: #fff;
+  background: var(--chat-user-bg, linear-gradient(140deg, #4c8cf8 0%, #3b6cf6 48%, #5b5bef 100%));
+  border-radius: 18px 18px 18px 6px;
+  box-shadow: 0 2px 8px -2px rgba(59, 108, 246, 0.35);
+}
+.archive-chat[data-bubble-style="classic"] .archive-bubble::before {
+  border-right-color: var(--chat-user-tail, #3b6cf6);
+}
+.archive-chat[data-bubble-style="classic"] .archive-quote {
+  border-left-color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.archive-chat[data-bubble-style="classic"] .archive-quote:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+.archive-chat[data-bubble-style="classic"] .archive-text :deep(a) {
+  color: #fff;
 }
 
 /* 图片：单张原图，多张宫格 */
@@ -2051,7 +2110,7 @@ onUnmounted(() => {
   border: 0;
   border-radius: 14px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(100, 116, 139, 0.12);
   cursor: zoom-in;
 }
 .archive-images:not(.is-1) .archive-image { aspect-ratio: 1 / 1; }
@@ -2061,7 +2120,7 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   min-height: 120px;
-  background: linear-gradient(100deg, rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.34) 50%, rgba(255, 255, 255, 0.14) 70%);
+  background: linear-gradient(100deg, rgba(100, 116, 139, 0.1) 30%, rgba(100, 116, 139, 0.24) 50%, rgba(100, 116, 139, 0.1) 70%);
   background-size: 200% 100%;
   animation: archive-shimmer 1.3s linear infinite;
 }
@@ -2071,7 +2130,7 @@ onUnmounted(() => {
   justify-content: center;
   aspect-ratio: 4 / 3;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.75);
+  color: #64748b;
 }
 .archive-video { max-width: 100%; }
 
@@ -2144,13 +2203,13 @@ onUnmounted(() => {
   padding: 3px 11px;
   border: 0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
+  background: rgba(100, 116, 139, 0.14);
+  color: #374151;
   font-size: 12px;
   cursor: pointer;
   transition: background 0.15s ease;
 }
-.archive-edit-btn:hover { background: rgba(255, 255, 255, 0.3); }
+.archive-edit-btn:hover { background: rgba(100, 116, 139, 0.22); }
 .archive-edit-btn.is-primary { background: #fff; color: #3b6cf6; font-weight: 600; }
 .archive-edit-btn.is-primary:hover { background: #eef2ff; }
 
@@ -2162,7 +2221,7 @@ onUnmounted(() => {
   margin-top: 7px;
   font-size: 11px;
   line-height: 18px;
-  color: rgba(255, 255, 255, 0.88);
+  color: #64748b;
 }
 .archive-state-text { min-width: 0; }
 .archive-spinner {
@@ -2170,8 +2229,8 @@ onUnmounted(() => {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid rgba(100, 116, 139, 0.28);
+  border-top-color: #64748b;
   animation: archive-spin 0.8s linear infinite;
 }
 .archive-state-icon {
@@ -2190,9 +2249,9 @@ onUnmounted(() => {
 .archive-row.is-failed .archive-bubble {
   box-shadow:
     0 0 0 2px rgba(239, 68, 68, 0.65),
-    0 10px 24px -12px rgba(43, 76, 190, 0.6);
+    0 8px 18px -12px rgba(15, 23, 42, 0.35);
 }
-.archive-row.is-failed .archive-state-text { color: #fecaca; }
+.archive-row.is-failed .archive-state-text { color: #dc2626; }
 .archive-state-btn {
   flex-shrink: 0;
   padding: 2px 10px;

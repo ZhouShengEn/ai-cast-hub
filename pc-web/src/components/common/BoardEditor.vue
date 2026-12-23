@@ -146,6 +146,33 @@
                 @click="toggleFullscreen"
               >{{ fullscreen ? '⤡' : '⛶' }}</button>
 
+              <!-- 靠近自动连线 -->
+              <label class="board-tool-btn gap-1 !cursor-pointer" title="拖动图形靠近其它图形时自动连线">
+                <input
+                  type="checkbox"
+                  class="accent-primary-600"
+                  :checked="local.settings.autoConnect !== false"
+                  data-board-auto-connect-toggle
+                  @change="onAutoConnectToggle"
+                />
+                <span class="hidden md:inline">靠近自动连线</span>
+              </label>
+              <label class="board-tool-btn gap-1" title="自动连线触发距离 (px)">
+                <span class="hidden md:inline text-gray-500">距离</span>
+                <input
+                  type="number"
+                  class="w-12 bg-transparent outline-none text-xs"
+                  min="8"
+                  max="240"
+                  step="4"
+                  :value="local.settings.autoConnectDist ?? 40"
+                  :disabled="local.settings.autoConnect === false"
+                  data-board-auto-connect-dist
+                  @change="onAutoConnectDistChange"
+                />
+                <span class="text-gray-500">px</span>
+              </label>
+
               <div class="ml-auto flex items-center gap-1.5">
                 <button type="button" class="board-tool-btn" title="导出 PNG 图片" data-board-export :disabled="!local.nodes.length" @click="exportPng">
                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="m7.5 11 4.5 4.5 4.5-4.5" /><path d="M4.5 19.5h15" /></svg>
@@ -165,30 +192,30 @@
             <div class="board-format-bar" data-board-format-bar @pointerdown.stop>
               <!-- 字体 -->
               <div class="relative" data-board-dropdown>
-                <button type="button" class="board-fmt-trigger board-fmt-font" title="字体" :disabled="!primaryNode" data-tb-fontfamily-trigger @click.stop="toggleDropdown('tbFontFamily')">
-                  <span class="truncate">{{ fontFamilyLabel(primaryStyle?.fontFamily) }}</span><span class="board-caret">▾</span>
+                <button type="button" class="board-fmt-trigger board-fmt-font" :title="isDefaultsMode ? '默认字体（未选中图形时配置）' : '字体'" :disabled="textToolbarDisabled" data-tb-fontfamily-trigger @click.stop="toggleDropdown('tbFontFamily')">
+                  <span class="truncate">{{ fontFamilyLabel(textToolbarFontFamily) }}</span><span class="board-caret">▾</span>
                 </button>
                 <div v-if="openDropdown === 'tbFontFamily'" class="board-dropdown-menu left-0 w-36" data-tb-fontfamily-menu @click.stop>
-                  <button type="button" class="board-dropdown-item" data-tb-fontfamily-option="" @click="chooseFontFamily('')">默认</button>
-                  <button v-for="f in BOARD_FONT_FAMILIES" :key="f.id" type="button" class="board-dropdown-item" :class="primaryStyle?.fontFamily === f.id ? 'is-active' : ''" :data-tb-fontfamily-option="f.id" @click="chooseFontFamily(f.id)">{{ f.label }}</button>
+                  <button type="button" class="board-dropdown-item" :class="!textToolbarFontFamily ? 'is-active' : ''" data-tb-fontfamily-option="" @click="chooseFontFamily('')">默认</button>
+                  <button v-for="f in BOARD_FONT_FAMILIES" :key="f.id" type="button" class="board-dropdown-item" :class="textToolbarFontFamily === f.id ? 'is-active' : ''" :data-tb-fontfamily-option="f.id" @click="chooseFontFamily(f.id)">{{ f.label }}</button>
                 </div>
               </div>
               <!-- 字号 -->
               <div class="relative" data-board-dropdown>
-                <button type="button" class="board-fmt-trigger board-fmt-size" title="字号" :disabled="!primaryNode" data-tb-fontsize-trigger @click.stop="toggleDropdown('tbFontSize')">
-                  <span>{{ primaryStyle?.fontSize || 14 }}px</span><span class="board-stepper"><i>▴</i><i>▾</i></span>
+                <button type="button" class="board-fmt-trigger board-fmt-size" :title="isDefaultsMode ? '默认字号（未选中图形时配置）' : '字号'" :disabled="textToolbarDisabled" data-tb-fontsize-trigger @click.stop="toggleDropdown('tbFontSize')">
+                  <span>{{ textToolbarFontSize }}px</span><span class="board-stepper"><i>▴</i><i>▾</i></span>
                 </button>
                 <div v-if="openDropdown === 'tbFontSize'" class="board-dropdown-menu left-0 w-20 max-h-56 overflow-y-auto" data-tb-fontsize-menu @click.stop>
-                  <button v-for="size in FONT_SIZES" :key="size" type="button" class="board-dropdown-item" :class="primaryStyle?.fontSize === size ? 'is-active' : ''" :data-tb-fontsize-option="size" @click="chooseFontSize(size)">{{ size }}px</button>
+                  <button v-for="size in FONT_SIZES" :key="size" type="button" class="board-dropdown-item" :class="textToolbarFontSize === size ? 'is-active' : ''" :data-tb-fontsize-option="size" @click="chooseFontSize(size)">{{ size }}px</button>
                 </div>
               </div>
               <button type="button" class="board-fmt-btn font-bold" :class="allSelectedFlag('bold') ? 'is-active' : ''" :disabled="!writableSelection" title="加粗" data-tb-bold @click="toggleNodeFlag('bold')">B</button>
               <button type="button" class="board-fmt-btn italic" :class="allSelectedFlag('italic') ? 'is-active' : ''" :disabled="!writableSelection" title="倾斜" data-tb-italic @click="toggleNodeFlag('italic')">I</button>
               <button type="button" class="board-fmt-btn underline" :class="allSelectedFlag('underline') ? 'is-active' : ''" :disabled="!writableSelection" title="下划线" data-tb-underline @click="toggleNodeFlag('underline')">U</button>
               <!-- 字体颜色 -->
-              <label class="board-color-tool" title="字体颜色">
-                <span class="board-color-letter" :style="{ borderBottomColor: colorInputValue(primaryStyle?.textColor, '#1e293b') }">A</span>
-                <input type="color" class="board-color-tool-input" :value="colorInputValue(primaryStyle?.textColor, '#1e293b')" :disabled="!writableSelection" data-tb-text-color @input="onToolbarColorInput('textColor', $event)" @change="pushHistory" />
+              <label class="board-color-tool" :title="isDefaultsMode ? '默认字体颜色（未选中图形时配置）' : '字体颜色'">
+                <span class="board-color-letter" :style="{ borderBottomColor: colorInputValue(textToolbarColor, '#1e293b') }">A</span>
+                <input type="color" class="board-color-tool-input" :value="colorInputValue(textToolbarColor, '#1e293b')" :disabled="textToolbarDisabled" data-tb-text-color @input="onToolbarColorInput('textColor', $event)" @change="onToolbarColorChange" />
               </label>
               <!-- 排版与间距（对齐 / 文本方向 / 行高 / 字间距 / 文字背景归入下拉） -->
               <div class="relative" data-board-dropdown>
@@ -236,21 +263,21 @@
 
               <span class="board-fmt-divider"></span>
               <!-- 图形填充颜色 -->
-              <label class="board-color-tool" title="图形填充颜色">
+              <label class="board-color-tool" :title="selectedTable ? (tableSelectionRect() ? '单元格背景色' : '先选中表格单元格') : '图形填充颜色'">
                 <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 11 7-7 7 7v6H5z" /><path d="M9 17v3h6v-3" /></svg>
-                <span class="board-color-bar" :style="{ background: colorInputValue(primaryStyle?.fill, '#ffffff') }"></span>
-                <input type="color" class="board-color-tool-input" :value="colorInputValue(primaryStyle?.fill, '#ffffff')" :disabled="!writableSelection" data-tb-fill-color @input="onToolbarColorInput('fill', $event)" @change="pushHistory" />
+                <span class="board-color-bar" :style="{ background: colorInputValue(selectedTable ? tableSelectedStyleValue('bg', '#ffffff') : primaryStyle?.fill, '#ffffff') }"></span>
+                <input type="color" class="board-color-tool-input" :value="colorInputValue(selectedTable ? tableSelectedStyleValue('bg', '#ffffff') : primaryStyle?.fill, '#ffffff')" :disabled="selectedTable ? !tableSelectionRect() : !writableSelection" data-tb-fill-color @input="onToolbarColorInput('fill', $event)" @change="pushHistory" />
               </label>
               <!-- 连线颜色 -->
-              <label class="board-color-tool" title="连线颜色">
+              <label class="board-color-tool" :title="isDefaultsMode ? '默认连线颜色（未选中图形时配置）' : '连线颜色'">
                 <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 20 4-1 10-10-3-3L5 16z" /><path d="m14 6 3 3" /></svg>
-                <span class="board-color-bar" :style="{ background: colorInputValue(targetEdges()[0]?.color || '#64748b', '#64748b') }"></span>
-                <input type="color" class="board-color-tool-input" :value="colorInputValue(targetEdges()[0]?.color || '#64748b', '#64748b')" :disabled="!targetEdges().length" data-tb-edge-color @input="onToolbarEdgeColorInput" @change="pushHistory" />
+                <span class="board-color-bar" :style="{ background: colorInputValue(edgeToolbarColor, '#64748b') }"></span>
+                <input type="color" class="board-color-tool-input" :value="colorInputValue(edgeToolbarColor, '#64748b')" :disabled="!(targetEdges().length || isDefaultsMode)" data-tb-edge-color @input="onToolbarEdgeColorInput" @change="onToolbarEdgeColorChange" />
               </label>
 
               <!-- 连线样式（参考图：线型图标 + 下拉，选项带线型预览） -->
               <div class="relative" data-board-dropdown>
-                <button type="button" class="board-fmt-trigger !px-1.5" title="连线样式" :disabled="!targetEdges().length" data-tb-linestyle-trigger @click.stop="toggleDropdown('tbLineStyle')">
+                <button type="button" class="board-fmt-trigger !px-1.5" :title="isDefaultsMode ? '默认线条类型（未选中图形时配置）' : '线条类型'" :disabled="!(targetEdges().length || isDefaultsMode)" data-tb-linestyle-trigger @click.stop="toggleDropdown('tbLineStyle')">
                   <svg class="w-5 h-3 shrink-0" viewBox="0 0 36 8" aria-hidden="true">
                     <line x1="2" y1="4" x2="34" y2="4" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="lineStyleDash(currentEdgeLineStyle)" :stroke-linecap="currentEdgeLineStyle === 'dotted' ? 'round' : 'butt'" />
                   </svg>
@@ -263,6 +290,34 @@
                     </svg>
                     <span>{{ ls.label }}</span>
                   </button>
+                  <div class="board-dropdown-title mt-1 border-t border-surface-100 pt-1">UML 关系</div>
+                  <button v-for="us in BOARD_UML_STYLES" :key="'uml-' + us.id" type="button" class="board-dropdown-item gap-2" :class="currentEdgeUml === us.id ? 'is-active' : ''" :title="us.hint" :data-tb-uml-option="us.id" @click="applyEdgeUml(us.id)">
+                    <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true">
+                      <line x1="2" y1="5" x2="34" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" />
+                      <polygon v-if="us.marker === 'triangle-hollow'" points="34,1 39,5 34,9" fill="#ffffff" stroke="currentColor" stroke-width="1.2" />
+                      <polygon v-else-if="us.marker === 'diamond-hollow'" points="32,5 36,1 40,5 36,9" fill="#ffffff" stroke="currentColor" stroke-width="1.2" />
+                      <polygon v-else-if="us.marker === 'diamond-filled'" points="32,5 36,1 40,5 36,9" fill="currentColor" />
+                      <polyline v-else points="34,2 39,5 34,8" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    </svg>
+                    <span class="flex-1 text-left">{{ us.label }}</span>
+                    <span class="text-[9px] text-gray-400 truncate max-w-[90px]">{{ us.hint.split('：')[1] || '' }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 线条类型（折线 / 曲线 / 直线） -->
+              <div class="relative" data-board-dropdown>
+                <button type="button" class="board-fmt-trigger !px-1.5 gap-1" :title="isDefaultsMode ? '默认线条类型（未选中图形时配置）' : '线条类型'" :disabled="!(targetEdges().length || isDefaultsMode)" data-tb-routing-trigger @click.stop="toggleDropdown('tbRouting')">
+                  <svg class="w-5 h-3 shrink-0" viewBox="0 0 36 10" aria-hidden="true">
+                    <path v-if="currentEdgeRouting === 'elbow'" d="M2 8h12V2h20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                    <path v-else-if="currentEdgeRouting === 'curve'" d="M2 8C14 8 22 2 34 2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                    <line v-else x1="2" y1="5" x2="34" y2="5" stroke="currentColor" stroke-width="1.5" />
+                  </svg>
+                  <span class="text-[11px]">{{ (EDGE_ROUTINGS.find((r) => r.id === currentEdgeRouting) || EDGE_ROUTINGS[0]).label }}</span>
+                  <span class="board-caret">▾</span>
+                </button>
+                <div v-if="openDropdown === 'tbRouting'" class="board-dropdown-menu left-0 w-28" data-tb-routing-menu @click.stop>
+                  <button v-for="rt in EDGE_ROUTINGS" :key="rt.id" type="button" class="board-dropdown-item" :class="currentEdgeRouting === rt.id ? 'is-active' : ''" :data-tb-routing-option="rt.id" @click="applyEdgeRouting(rt.id)">{{ rt.label }}</button>
                 </div>
               </div>
 
@@ -391,64 +446,7 @@
                       <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
                     </filter>
                   </defs>
-                  <g v-for="ev in edgeViews" :key="ev.idx">
-                    <path
-                      :d="ev.geo.d"
-                      fill="none"
-                      :stroke="ev.color"
-                      :stroke-width="ev.selected ? 2.6 : 1.8"
-                      :stroke-dasharray="ev.dasharray || undefined"
-                      :stroke-linecap="ev.lineStyle.id === 'dotted' ? 'round' : undefined"
-                      :filter="ev.lineStyle.hand ? 'url(#board-editor-hand)' : undefined"
-                      :marker-start="ev.arrowStart ? 'url(#board-editor-arrow)' : undefined"
-                      :marker-end="ev.arrowEnd ? 'url(#board-editor-arrow)' : undefined"
-                      :data-board-edge="ev.idx"
-                    />
-                    <path
-                      :d="ev.geo.d"
-                      class="edge-hit"
-                      :data-board-edge-hit="ev.idx"
-                      @pointerdown.stop="selectEdge(ev.idx, $event)"
-                      @dblclick.stop="startEdgeLabelEditAt(ev.idx, $event)"
-                    />
-                    <g
-                      v-if="ev.edge.label && !(edgeLabelEdit.active && edgeLabelEdit.edgeIdx === ev.idx)"
-                      class="board-edge-label-g"
-                      :transform="`translate(${Math.round(ev.labelX)} ${Math.round(ev.labelY)})`"
-                      :data-board-edge-label="ev.idx"
-                      @pointerdown.stop="startEdgeLabelDrag(ev.idx, $event)"
-                      @dblclick.stop="startEdgeLabelEditAt(ev.idx, $event, true)"
-                    >
-                      <rect
-                        :x="-(edgeLabelBoxWidth(ev.edge.label) / 2)"
-                        y="-11"
-                        :width="edgeLabelBoxWidth(ev.edge.label)"
-                        height="22"
-                        rx="6"
-                        :fill="ev.selected ? '#eff6ff' : '#ffffff'"
-                        :stroke="ev.selected ? '#3b82f6' : '#cbd5e1'"
-                      />
-                      <text text-anchor="middle" y="4" font-size="11" fill="#475569">{{ ev.edge.label }}</text>
-                    </g>
-                    <template v-if="ev.selected && !editingNodeId">
-                      <circle
-                        :cx="ev.geo.x1"
-                        :cy="ev.geo.y1"
-                        r="5"
-                        class="edge-endpoint"
-                        data-board-edge-endpoint="from"
-                        @pointerdown.stop="startReconnect(ev.idx, 'from', $event)"
-                      ></circle>
-                      <circle
-                        :cx="ev.geo.x2"
-                        :cy="ev.geo.y2"
-                        r="5"
-                        class="edge-endpoint"
-                        data-board-edge-endpoint="to"
-                        @pointerdown.stop="startReconnect(ev.idx, 'to', $event)"
-                      ></circle>
-                    </template>
-                  </g>
+                  <!-- 连线按所连接图形的层级分层渲染（见 edgeLayers） -->
                   <!-- 连线拖动预览 -->
                   <line
                     v-if="connectPreview"
@@ -522,6 +520,63 @@
                   </g>
                 </svg>
 
+                <!-- 连线按所连接图形的层级分层：与连接的图形保持平级 -->
+                <svg
+                  v-for="layer in edgeLayers"
+                  :key="'edge-layer-' + layer.z"
+                  class="board-edges board-edge-layer"
+                  :style="{ zIndex: layer.z }"
+                  :width="1"
+                  :height="1"
+                  aria-hidden="true"
+                >
+                  <g v-for="ev in layer.edges" :key="ev.idx">
+                    <path
+                      :d="ev.geo.d"
+                      fill="none"
+                      :stroke="ev.color"
+                      :stroke-width="ev.selected ? 2.6 : 1.8"
+                      :stroke-dasharray="ev.dasharray || undefined"
+                      :stroke-linecap="ev.lineStyle.id === 'dotted' ? 'round' : undefined"
+                      :filter="ev.lineStyle.hand ? 'url(#board-editor-hand)' : undefined"
+                      :marker-start="ev.arrowStart ? 'url(#board-editor-arrow)' : undefined"
+                      :marker-end="ev.arrowEnd ? 'url(#board-editor-arrow)' : undefined"
+                      :data-board-edge="ev.idx"
+                    />
+                    <path
+                      :d="ev.geo.d"
+                      class="edge-hit"
+                      :data-board-edge-hit="ev.idx"
+                      @pointerdown.stop="onEdgeHitPointerDown(ev.idx, $event)"
+                      @dblclick.stop="startEdgeLabelEditAt(ev.idx, $event)"
+                    />
+                    <g
+                      v-if="ev.edge.label && !(edgeLabelEdit.active && edgeLabelEdit.edgeIdx === ev.idx)"
+                      class="board-edge-label-g"
+                      :transform="`translate(${Math.round(ev.labelX)} ${Math.round(ev.labelY)})`"
+                      :data-board-edge-label="ev.idx"
+                      @pointerdown.stop="startEdgeLabelDrag(ev.idx, $event)"
+                      @dblclick.stop="startEdgeLabelEditAt(ev.idx, $event, true)"
+                    >
+                      <rect
+                        :x="-(edgeLabelBoxWidth(ev.edge.label) / 2)"
+                        y="-11"
+                        :width="edgeLabelBoxWidth(ev.edge.label)"
+                        height="22"
+                        rx="6"
+                        :fill="ev.selected ? '#eff6ff' : '#ffffff'"
+                        :stroke="ev.selected ? '#3b82f6' : '#cbd5e1'"
+                      />
+                      <text text-anchor="middle" y="4" font-size="11" fill="#475569">{{ ev.edge.label }}</text>
+                    </g>
+                    <template v-if="ev.selected && !editingNodeId">
+                      <!-- 连接点锁定：仅显示端点提示，不再支持拖动换边/换目标 -->
+                      <circle :cx="ev.geo.x1" :cy="ev.geo.y1" r="4" class="edge-endpoint is-locked" data-board-edge-endpoint="from"></circle>
+                      <circle :cx="ev.geo.x2" :cy="ev.geo.y2" r="4" class="edge-endpoint is-locked" data-board-edge-endpoint="to"></circle>
+                    </template>
+                  </g>
+                </svg>
+
                 <!-- 图形节点 -->
                 <div
                   v-for="(n, nodeIndex) in local.nodes"
@@ -548,11 +603,23 @@
                   :data-node-label="n.label"
                   :data-node-z="nodeIndex"
                   @pointerdown="onNodePointerDown($event, n)"
+                  @pointermove="onNodeEdgeHoverMove(n, $event)"
                   @dblclick.stop="onNodeDblclick($event, n)"
                   @contextmenu.prevent.stop="onNodeContextMenu($event, n)"
                   @pointerenter="hoverNodeId = n.id"
                   @pointerleave="onNodePointerLeave(n)"
                 >
+                  <!-- 边缘悬停：仅显示红色小点，按住红点拖拽拉出连线到任意图形边缘 -->
+                  <template v-if="!n.locked && editingNodeId !== n.id && edgeHover.active && edgeHover.nodeId === n.id">
+                    <span
+                      class="edge-hover-dot"
+                      :style="edgeHoverDotStyle"
+                      title="按住拖动拉出连线"
+                      data-board-edge-hover-dot
+                      @pointerdown.stop="onHoverPlusPointerDown(n, $event)"
+                      @click.stop
+                    ></span>
+                  </template>
                   <template v-if="isCompositeNode(n)">
                     <!-- 表格：画布内直接展示网格，支持单元格直接编辑与拖动列宽/行高 -->
                     <template v-if="n.kind === 'table'">
@@ -618,6 +685,7 @@
                             v-for="handle in tableColHandles(n)"
                             :key="'tc' + handle.index"
                             class="table-col-resizer"
+                            :class="{ 'is-edge': handle.edge }"
                             :style="{ left: (handle.ratio * 100) + '%' }"
                             :data-table-col-resizer="handle.index"
                             title="拖动调整列宽"
@@ -627,6 +695,7 @@
                             v-for="handle in tableRowHandles(n)"
                             :key="'tr' + handle.index"
                             class="table-row-resizer"
+                            :class="{ 'is-edge': handle.edge }"
                             :style="{ top: (handle.ratio * 100) + '%' }"
                             :data-table-row-resizer="handle.index"
                             title="拖动调整行高"
@@ -657,6 +726,13 @@
                     <svg v-else class="node-composite-svg" :viewBox="`0 0 ${n.w} ${n.h}`" :width="n.w" :height="n.h" aria-hidden="true">
                       <g v-html="compositeInner(n)"></g>
                     </svg>
+                    <div
+                      v-if="isSwimlaneNode(n) && selectedSwimlanePoolRect(n)"
+                      class="swimlane-pool-selected"
+                      :style="swimlanePoolSelectedStyle(n)"
+                      :data-swimlane-pool-selected="selectedSwimlanePoolIndex"
+                      aria-hidden="true"
+                    ></div>
                   </template>
                   <template v-else>
                     <svg v-if="isSpecialShape(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -667,6 +743,7 @@
                         :fill="pathFill(n, p)"
                         :opacity="p.opacity ?? 1"
                         :stroke="nodeResolvedStyle(n).stroke"
+                        :stroke-dasharray="NODE_LINE_STYLE_KINDS.includes(shapeKindOf(n)) ? (BOARD_LINE_STYLES.find((l) => l.id === n.lineStyle)?.dash || (n.lineStyle === 'dashed' ? '6 4' : undefined)) : undefined"
                         stroke-width="1.5"
                         vector-effect="non-scaling-stroke"
                         stroke-linejoin="round"
@@ -733,27 +810,37 @@
                       v-if="!n.titleHidden"
                       class="swimlane-title-area"
                       :style="swimlaneTitleAreaStyle(n)"
-                      title="拖动调整主标题区高度"
                       data-swimlane-title-area
-                      @pointerdown.stop="startTitleAreaDrag(n, 'move', $event)"
                     ></div>
+                    <!-- 仅标题区底边边界线可拖动调整主标题区高度 -->
                     <button
                       v-if="!n.titleHidden"
                       type="button"
-                      class="swimlane-title-handle swimlane-title-handle-h"
+                      class="swimlane-title-line"
                       :style="swimlaneTitleBottomHandleStyle(n)"
-                      title="拖动调整主标题区高度"
+                      title="拖动边界线调整主标题区高度"
                       data-swimlane-title-handle="bottom"
+                      data-swimlane-title-line
                       @pointerdown.stop="startTitleAreaDrag(n, 'move', $event)"
                     ></button>
                     <!-- 泳道表头边界线：上下拖动调整表头高度（持久保存） -->
                     <button
+                      v-if="!swimlaneLayout(n).horizontal"
                       type="button"
                       class="swimlane-sub-line"
                       :style="swimlaneSubLineStyle(n)"
                       title="拖动调整泳道表头高度"
                       data-swimlane-sub-line
                       @pointerdown.stop="startSubLineDrag(n, $event)"
+                    ></button>
+                    <button
+                      v-if="swimlaneLayout(n).horizontal"
+                      type="button"
+                      class="swimlane-label-resizer"
+                      :style="swimlaneLabelResizerStyle(n)"
+                      title="拖动调整泳池名称列宽"
+                      data-swimlane-label-resizer
+                      @pointerdown.stop="startLabelResize(n, $event)"
                     ></button>
                     <span
                       v-for="lane in swimlaneLaneDividers(n)"
@@ -791,6 +878,33 @@
                     @pointerdown.stop="startRotate($event, n)"
                     @click.stop
                   >↻</button>
+
+                  <!-- 思维导图 / 树形图节点控制：新增子节点、折叠/展开、删除子节点 -->
+                  <template v-if="isMindKind(n) && !n.locked && (hoverNodeId === n.id || isNodeSelected(n.id))">
+                    <button
+                      type="button"
+                      class="mind-node-btn mind-add-child"
+                      :title="`新增${n.kind === 'tree' ? '树' : '思维导'}子节点`"
+                      :data-mind-add-child="n.id"
+                      @pointerdown.stop @click.stop="mindAddChild(n)"
+                    >＋子</button>
+                    <button
+                      v-if="mindHasChildren(n)"
+                      type="button"
+                      class="mind-node-btn mind-collapse-btn"
+                      :title="n.collapsed ? '展开子节点' : '收缩子节点'"
+                      :data-mind-collapse="n.id"
+                      @pointerdown.stop @click.stop="mindToggleCollapse(n)"
+                    >{{ n.collapsed ? '▸' : '▾' }}</button>
+                    <button
+                      v-if="mindHasParent(n)"
+                      type="button"
+                      class="mind-node-btn mind-del-child"
+                      title="删除该节点及其子节点"
+                      :data-mind-del="n.id"
+                      @pointerdown.stop @click.stop="mindDelNode(n)"
+                    >✕</button>
+                  </template>
 
                   <!-- 四边 + 号：新建图形并自动连接 -->
                   <template v-if="!n.locked && editingNodeId !== n.id && (hoverNodeId === n.id || isNodeSelected(n.id))">
@@ -840,6 +954,7 @@
               <!-- 复合图形内部编辑浮层（表格 / 图表 / 甘特图 / 泳池） -->
               <div
                 v-if="compositeEdit.active && compositeNode"
+                ref="compositeEditorEl"
                 class="board-composite-editor"
                 :style="compositeEditorStyle"
                 :data-board-composite-editor="compositeEdit.kind"
@@ -872,7 +987,7 @@
                           type="text"
                           maxlength="200"
                           class="border border-surface-200 rounded-md px-1.5 py-1 text-[11px] outline-none focus:border-primary-500 bg-white"
-                          :class="r === 0 ? 'font-semibold bg-surface-50' : ''"
+                          :class="r === 0 && compositeNode.table?.header ? 'font-semibold bg-surface-50' : ''"
                           :value="cell"
                           :data-table-cell="r + '-' + c"
                           @input="updateTableCell(compositeNode, r, c, $event.target.value)"
@@ -922,6 +1037,58 @@
                     </div>
                   </template>
 
+                  <!-- UML 类图 / 枚举 / 接口：名称、属性/枚举值/值槽、方法增删改 -->
+                  <template v-else-if="UML_STRUCTURED_KINDS.includes(compositeEdit.kind)">
+                    <div class="space-y-2" data-board-uml-editor>
+                      <label class="block">
+                        <span class="board-field-label">{{ compositeEdit.kind === 'uml_enum' ? '枚举名' : compositeEdit.kind === 'uml_interface' ? '接口名' : '类名' }}</span>
+                        <input type="text" class="board-field-input" maxlength="80" placeholder="输入名称" :value="compositeNode.uml?.name || ''" data-uml-name @input="updateUmlName(compositeNode, $event.target.value)" @change="pushHistory" />
+                      </label>
+                      <template v-if="compositeEdit.kind === 'uml_class'">
+                        <div>
+                          <span class="board-field-label">属性（如 + name: string）</span>
+                          <div v-for="(line, li) in (compositeNode.uml?.attrs || [])" :key="'ua' + li" class="flex items-center gap-1">
+                            <input type="text" class="board-field-input flex-1" :value="line" :data-uml-attr="li" @input="updateUmlLine(compositeNode, 'attrs', li, $event.target.value)" @change="pushHistory" />
+                            <button type="button" class="board-mini-btn !text-red-500" :data-uml-attr-del="li" @click="umlDelLine(compositeNode, 'attrs', li)">✕</button>
+                          </div>
+                          <button type="button" class="board-mini-btn w-full justify-center" data-uml-attr-add @click="umlAddLine(compositeNode, 'attrs', '+ attribute: type')">＋ 添加属性</button>
+                        </div>
+                      </template>
+                      <template v-else-if="compositeEdit.kind === 'uml_enum'">
+                        <div>
+                          <span class="board-field-label">枚举值</span>
+                          <div v-for="(line, li) in (compositeNode.uml?.values || [])" :key="'uv' + li" class="flex items-center gap-1">
+                            <input type="text" class="board-field-input flex-1" :value="line" :data-uml-value="li" @input="updateUmlLine(compositeNode, 'values', li, $event.target.value)" @change="pushHistory" />
+                            <button type="button" class="board-mini-btn !text-red-500" :data-uml-value-del="li" @click="umlDelLine(compositeNode, 'values', li)">✕</button>
+                          </div>
+                          <button type="button" class="board-mini-btn w-full justify-center" data-uml-value-add @click="umlAddLine(compositeNode, 'values', 'literal')">＋ 添加枚举值</button>
+                        </div>
+                      </template>
+                      <template v-else-if="compositeEdit.kind === 'uml_interface'">
+                        <div>
+                          <span class="board-field-label">值槽</span>
+                          <div v-for="(line, li) in (compositeNode.uml?.slots || [])" :key="'us' + li" class="flex items-center gap-1">
+                            <input type="text" class="board-field-input flex-1" :value="line" :data-uml-slot="li" @input="updateUmlLine(compositeNode, 'slots', li, $event.target.value)" @change="pushHistory" />
+                            <button type="button" class="board-mini-btn !text-red-500" :data-uml-slot-del="li" @click="umlDelLine(compositeNode, 'slots', li)">✕</button>
+                          </div>
+                          <button type="button" class="board-mini-btn w-full justify-center" data-uml-slot-add @click="umlAddLine(compositeNode, 'slots', 'slot')">＋ 添加值槽</button>
+                        </div>
+                      </template>
+                      <div>
+                        <span class="board-field-label">方法（如 + operation(params): returnType）</span>
+                        <div v-for="(line, li) in (compositeNode.uml?.methods || [])" :key="'um' + li" class="flex items-center gap-1">
+                          <input type="text" class="board-field-input flex-1" :value="line" :data-uml-method="li" @input="updateUmlLine(compositeNode, 'methods', li, $event.target.value)" @change="pushHistory" />
+                          <button type="button" class="board-mini-btn !text-red-500" :data-uml-method-del="li" @click="umlDelLine(compositeNode, 'methods', li)">✕</button>
+                        </div>
+                        <button type="button" class="board-mini-btn w-full justify-center" data-uml-method-add @click="umlAddLine(compositeNode, 'methods', '+ operation(): void')">＋ 添加方法</button>
+                      </div>
+                      <div class="border-t border-surface-100 pt-1.5 flex items-center gap-2">
+                        <label class="flex items-center gap-1 text-[10px] text-gray-500">文字色<input type="color" class="board-mini-color" :value="colorInputValue(primaryStyle?.textColor, '#1e293b')" data-uml-text-color @input="onToolbarColorInput('textColor', $event)" @change="pushHistory" /></label>
+                        <label class="flex items-center gap-1 text-[10px] text-gray-500">背景色<input type="color" class="board-mini-color" :value="colorInputValue(primaryStyle?.fill, '#ffffff')" data-uml-fill-color @input="onToolbarColorInput('fill', $event)" @change="pushHistory" /></label>
+                      </div>
+                    </div>
+                  </template>
+
                   <!-- 泳道 -->
                   <template v-else-if="isSwimlaneKind(compositeEdit.kind)">
                     <div class="space-y-1.5" data-board-swimlane-editor>
@@ -930,12 +1097,37 @@
                         <input type="text" class="board-field-input flex-1" maxlength="40" placeholder="主标题" :value="compositeNode.swimlaneTitle || ''" data-pool-title @input="updateSwimlaneTitle(compositeNode, $event.target.value)" @change="pushHistory" />
                         <button type="button" class="board-mini-btn !px-1.5" :class="compositeNode.titleHidden ? 'line-through opacity-60' : ''" title="显示 / 隐藏主标题" data-pool-toggle-title @click="toggleSwimlaneTitle(compositeNode)">{{ compositeNode.titleHidden ? '隐' : '显' }}</button>
                       </div>
-                      <div v-for="(p, i) in (compositeNode.pools || [])" :key="p.id || i" class="flex items-center gap-1.5">
-                        <input type="color" class="board-mini-color" :value="p.color" :data-pool-color="i" @input="updatePool(compositeNode, i, 'color', $event.target.value)" @change="pushHistory" />
+                      <div class="flex items-center gap-1.5">
+                        <input type="color" class="board-mini-color" :value="colorInputValue(p.color, '#4f46e5')" :data-pool-color="i" @input="updatePool(compositeNode, i, 'color', $event.target.value)" @change="pushHistory" />
                         <input type="text" class="board-field-input flex-1" maxlength="40" :value="p.name" :data-pool-name="i" @input="updatePool(compositeNode, i, 'name', $event.target.value)" @change="pushHistory" />
                         <button type="button" class="board-mini-btn !text-red-500" :disabled="(compositeNode.pools || []).length <= 1" :data-pool-delete="i" @click="poolDel(compositeNode, i)">✕</button>
                       </div>
                       <button type="button" class="board-mini-btn w-full justify-center" data-pool-add @click="poolAdd(compositeNode)">＋ 添加泳池</button>
+                      <div class="border-t border-surface-100 pt-1.5 space-y-1.5">
+                        <div class="text-[10px] font-semibold text-gray-500">主标题样式</div>
+                        <div class="flex items-center gap-1.5">
+                          <label class="flex items-center gap-1 text-[10px] text-gray-500">背景
+                            <input type="color" class="board-mini-color" :value="colorInputValue(compositeNode.titleBg || '#ffffff', '#ffffff')" data-pool-title-bg @input="updateSwimlaneField(compositeNode, 'titleBg', $event.target.value)" @change="pushHistory" />
+                          </label>
+                          <label class="flex items-center gap-1 text-[10px] text-gray-500">字色
+                            <input type="color" class="board-mini-color" :value="colorInputValue(compositeNode.titleColor || '#334155', '#334155')" data-pool-title-color @input="updateSwimlaneField(compositeNode, 'titleColor', $event.target.value)" @change="pushHistory" />
+                          </label>
+                          <label class="flex items-center gap-1 text-[10px] text-gray-500">字号
+                            <input type="number" min="8" max="72" step="1" class="board-field-input !w-12" :value="compositeNode.titleFontSize || 14" data-pool-title-size @change="updateSwimlaneField(compositeNode, 'titleFontSize', $event.target.value); pushHistory()" />
+                          </label>
+                          <button type="button" class="board-mini-btn font-bold" :class="compositeNode.titleBold !== false ? '!bg-primary-50 !text-primary-700' : ''" title="主标题加粗" data-pool-title-bold @click="toggleSwimlaneBold(compositeNode, 'titleBold')">B</button>
+                        </div>
+                        <div class="text-[10px] font-semibold text-gray-500">泳道表头样式</div>
+                        <div class="flex items-center gap-1.5">
+                          <label class="flex items-center gap-1 text-[10px] text-gray-500">字色
+                            <input type="color" class="board-mini-color" :value="colorInputValue(compositeNode.headerColor || '#334155', '#334155')" data-pool-header-color @input="updateSwimlaneField(compositeNode, 'headerColor', $event.target.value)" @change="pushHistory" />
+                          </label>
+                          <label class="flex items-center gap-1 text-[10px] text-gray-500">字号
+                            <input type="number" min="8" max="72" step="1" class="board-field-input !w-12" :value="compositeNode.headerFontSize || 12" data-pool-header-size @change="updateSwimlaneField(compositeNode, 'headerFontSize', $event.target.value); pushHistory()" />
+                          </label>
+                          <button type="button" class="board-mini-btn font-bold" :class="compositeNode.headerBold !== false ? '!bg-primary-50 !text-primary-700' : ''" title="泳道表头加粗" data-pool-header-bold @click="toggleSwimlaneBold(compositeNode, 'headerBold')">B</button>
+                        </div>
+                      </div>
                     </div>
                   </template>
                 </div>
@@ -997,12 +1189,15 @@
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="切换纵向 / 横向泳道" data-swimlane-orientation @click="toggleSwimlaneOrientation">{{ selectedSwimlane.kind === 'swimlane_h' ? '纵向' : '横向' }}</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑主标题" data-swimlane-edit-title @click="startSwimlaneTitleEdit(selectedSwimlane)">主</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :class="selectedSwimlane.titleHidden ? 'line-through opacity-60' : ''" title="显示 / 隐藏主标题" data-swimlane-toggle-title @click="toggleSwimlaneTitle(selectedSwimlane)">{{ selectedSwimlane.titleHidden ? '隐' : '显' }}</button>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑泳道文字" data-swimlane-edit-name @click="startLaneEdit(selectedSwimlane, 0)">A</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="编辑选中泳池文字" data-swimlane-edit-name @click="startLaneEdit(selectedSwimlane, selectedSwimlanePoolIndex)">A</button>
                 <label class="board-tb-color" title="选中泳池背景色（含表头与画布）">
-                  <input type="color" :value="colorInputValue(selectedSwimlane.pools?.[0]?.color || '#4f46e5', '#4f46e5')" data-swimlane-pool-color @input="updatePool(selectedSwimlane, 0, 'color', $event.target.value)" @change="pushHistory" />
+                  <input type="color" :value="colorInputValue(selectedSwimlanePool?.color || '#4f46e5', '#4f46e5')" data-swimlane-pool-color @input="updatePool(selectedSwimlane, selectedSwimlanePoolIndex, 'color', $event.target.value)" @change="pushHistory" />
                 </label>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="重置泳池背景色" data-swimlane-pool-color-reset @click="resetPoolColor(selectedSwimlane)">␡</button>
-                <button type="button" class="board-stb-btn !w-auto px-1.5" title="泳道更多设置" data-swimlane-open-editor @click="openCompositeEditor(selectedSwimlane)">⚙</button>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="重置选中泳池背景色" data-swimlane-pool-color-reset @click="resetPoolColor(selectedSwimlane)">␡</button>
+                <label class="board-tb-color" title="主标题区域背景色">
+                  <input type="color" :value="colorInputValue(selectedSwimlane.titleBg || '#ffffff', '#ffffff')" data-swimlane-title-bg @input="updateSwimlaneField(selectedSwimlane, 'titleBg', $event.target.value)" @change="pushHistory" />
+                </label>
+                <button type="button" class="board-stb-btn !w-auto px-1.5" title="泳道更多设置（主标题/表头样式）" data-swimlane-open-editor @click="openCompositeEditor(selectedSwimlane)">⚙</button>
               </div>
 
               <!-- 泳道标题内联文字编辑框 -->
@@ -1033,11 +1228,11 @@
                 @pointerdown.stop
               >
                 <!-- 文字控制区 -->
-                <select class="bt-fsel" title="字体" data-bt-font @change="tableApplyStyle('fontFamily', $event.target.value || null)">
+                <select class="bt-fsel" title="字体" data-bt-font :value="tableSelectedStyleValue('fontFamily', '')" @change="tableApplyStyle('fontFamily', $event.target.value || null)">
                   <option value="">字体</option>
                   <option v-for="f in BOARD_FONT_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
                 </select>
-                <select class="bt-fsize" title="字号" data-bt-size @change="tableApplyStyle('fontSize', Number($event.target.value) || null)">
+                <select class="bt-fsize" title="字号" data-bt-size :value="tableSelectedStyleValue('fontSize', '')" @change="tableApplyStyle('fontSize', Number($event.target.value) || null)">
                   <option value="">字号</option>
                   <option v-for="s2 in [10,11,12,14,16,18,20,24,28,32]" :key="s2" :value="s2">{{ s2 }}</option>
                 </select>
@@ -1045,14 +1240,15 @@
                 <button type="button" class="board-stb-btn italic" :class="tableStyleActive('italic') ? 'is-active' : ''" title="斜体" data-bt-italic @click="tableToggleStyle('italic')">I</button>
                 <button type="button" class="board-stb-btn underline" :class="tableStyleActive('underline') ? 'is-active' : ''" title="下划线" data-bt-underline @click="tableToggleStyle('underline')">U</button>
                 <button type="button" class="board-stb-btn line-through" :class="tableStyleActive('strike') ? 'is-active' : ''" title="删除线" data-bt-strike @click="tableToggleStyle('strike')">S</button>
-                <label class="board-tb-color" title="文字颜色"><input type="color" value="#1e293b" data-bt-color @input="tableApplyStyle('color', $event.target.value)" /></label>
-                <label class="board-tb-color" title="文字背景色（高亮选中文字所在格）"><input type="color" value="#fff3a0" data-bt-bg @input="tableApplyStyle('bg', $event.target.value)" /></label>
-                <button type="button" class="board-stb-btn" title="左对齐" data-bt-align-left @click="tableApplyStyle('align', 'left')">◧</button>
-                <button type="button" class="board-stb-btn" title="居中对齐" data-bt-align-center @click="tableApplyStyle('align', 'center')">▣</button>
-                <button type="button" class="board-stb-btn" title="右对齐" data-bt-align-right @click="tableApplyStyle('align', 'right')">◨</button>
+                <label class="board-tb-color" title="文字颜色"><input type="color" :value="colorInputValue(tableSelectedStyleValue('color', '#1e293b'), '#1e293b')" data-bt-color @input="tableApplyStyle('color', $event.target.value, false)" @change="pushHistory" /></label>
+                <label class="board-tb-color" title="单元格背景色（作用于选中单元格）"><input type="color" :value="colorInputValue(tableSelectedStyleValue('bg', '#ffffff'), '#ffffff')" data-bt-bg @input="tableApplyStyle('bg', $event.target.value, false)" @change="pushHistory" /></label>
+                <select class="bt-fsel bt-align" title="对齐方式" data-bt-align :value="tableSelectedStyleValue('align', 'left')" @change="tableApplyStyle('align', $event.target.value || null)">
+                  <option value="left">左对齐</option>
+                  <option value="center">居中</option>
+                  <option value="right">右对齐</option>
+                </select>
                 <span class="board-stb-sep"></span>
                 <!-- 表格控制区 -->
-                <label class="board-tb-color" title="表格背景色（整个表格底色）"><input type="color" :value="colorInputValue(nodeResolvedStyle(selectedTable).fill, '#ffffff')" data-bt-tablebg @input="onTableColorInput(selectedTable, $event)" @change="pushHistory" /></label>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :disabled="!canTableMerge" title="合并单元格" data-table-merge @click="tableMergeCells">合并</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :disabled="!canTableSplit" title="拆分单元格" data-table-split @click="tableSplitCell">拆分</button>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" :class="selectedTable.table?.header ? 'is-active' : ''" title="首行设置为表头" data-table-header @click="tableToggleHeader">表头</button>
@@ -1078,10 +1274,6 @@
                 <button type="button" class="board-stb-btn" title="减少一列" :disabled="(selectedTable.table?.cols || 1) <= 1" data-table-cols-dec @click="tableDelCol(selectedTable)">−</button>
                 <span class="board-stb-count" data-table-cols-value>{{ selectedTable.table?.cols || 0 }}</span>
                 <button type="button" class="board-stb-btn" title="增加一列" data-table-cols-inc @click="tableAddCol(selectedTable)">＋</button>
-                <span class="board-stb-sep"></span>
-                <label class="board-tb-color" title="表格颜色">
-                  <input type="color" :value="colorInputValue(nodeResolvedStyle(selectedTable).fill, '#ffffff')" data-table-color @input="onTableColorInput(selectedTable, $event)" @change="pushHistory" />
-                </label>
                 <span class="board-stb-sep"></span>
                 <button type="button" class="board-stb-btn !w-auto px-1.5" title="首行设置为表头" data-table-header @click="tableToggleHeader">表头</button>
               </div>
@@ -1112,7 +1304,7 @@
                 <span class="text-xs font-semibold text-surface-900">{{ panelTitle }}</span>
                 <span class="flex items-center gap-1.5">
                   <span v-if="selectedNode" class="text-[10px] text-gray-400">{{ shapeKindOf(selectedNode) }}</span>
-                  <span v-else-if="selectedEdge" class="text-[10px] text-gray-400">{{ selectedEdge.routing || 'curve' }}</span>
+                  <span v-else-if="selectedEdge" class="text-[10px] text-gray-400">{{ selectedEdge.routing || 'elbow' }}</span>
                   <button
                     type="button"
                     class="w-6 h-6 rounded flex items-center justify-center text-gray-400 hover:text-primary-600 hover:bg-surface-100"
@@ -1299,6 +1491,23 @@
                         </label>
                       </div>
 
+                      <!-- 水平/垂直分割线与独立线条：虚线 / 实线切换 -->
+                      <div v-if="NODE_LINE_STYLE_KINDS.includes(shapeKindOf(selectedNode))">
+                        <span class="board-field-label">线条类型</span>
+                        <div class="grid grid-cols-2 gap-1.5 mt-1">
+                          <button
+                            v-for="ls in [{ id: 'solid', label: '实线' }, { id: 'dashed', label: '虚线' }]"
+                            :key="'nl-' + ls.id"
+                            type="button"
+                            class="board-mini-btn justify-center"
+                            :class="(selectedNode.lineStyle || 'solid') === ls.id ? '!bg-primary-50 !text-primary-700' : ''"
+                            :disabled="selectedNode.locked"
+                            :data-board-node-linestyle="ls.id"
+                            @click="selectedNode.lineStyle = ls.id; pushHistory()"
+                          >{{ ls.label }}</button>
+                        </div>
+                      </div>
+
                       <div>
                         <span class="board-field-label">快速配色</span>
                         <div class="grid grid-cols-5 gap-1.5 mt-1">
@@ -1320,6 +1529,19 @@
                     </template>
 
                     <template v-else>
+                      <label v-if="selectedNode.kind === 'table'" class="board-panel-color mb-2">
+                        <span class="board-field-label">单元格背景</span>
+                        <input
+                          type="color"
+                          class="board-color-input"
+                          :disabled="selectedNode.locked || !tableSelectionRect()"
+                          :title="tableSelectionRect() ? '仅作用于选中单元格' : '先选中表格单元格'"
+                          :value="colorInputValue(tableSelectedStyleValue('bg', '#ffffff'), '#ffffff')"
+                          data-board-color-fill
+                          @input="onNodeColorInput('fill', $event)"
+                          @change="pushHistory"
+                        />
+                      </label>
                       <div class="text-[11px] text-gray-500 space-y-1.5">
                         <p>复合图形可在画布中双击进入内部编辑，或点击下方按钮编辑内容。</p>
                         <p v-if="selectedNode.kind === 'image'">图片支持缩放、旋转与连线，建议右键复制或重新插入替换。</p>
@@ -1364,7 +1586,7 @@
                     </label>
                     <label class="block">
                       <span class="board-field-label">连线样式</span>
-                      <select class="board-field-select" :value="selectedEdge.routing || 'curve'" data-board-edge-routing @change="onEdgeRoutingChange">
+                      <select class="board-field-select" :value="selectedEdge.routing || 'elbow'" data-board-edge-routing @change="onEdgeRoutingChange">
                         <option value="curve">曲线</option>
                         <option value="straight">直线</option>
                         <option value="elbow">折线</option>
@@ -1422,7 +1644,7 @@
                 <template v-else>
                   <div class="p-3 space-y-2.5 text-[11px] text-gray-500 leading-relaxed">
                     <p>双击左侧图形或按住拖入画布创建；选中图形后可拖动、缩放、旋转与改样式。</p>
-                    <p>从图形边缘圆点拖到另一图形即可连线；拖拽图形靠近其它图形会显示自动连线虚影。</p>
+                    <p>鼠标悬停图形边缘显示＋号，按住＋号拖到另一图形边缘即可连线；拖拽图形靠近其它图形会显示自动连线虚影。</p>
                     <p>每个图形四边都有 ＋ 按钮，点击可快速新建图形并自动连接。</p>
                     <div class="pt-1 border-t border-surface-100 space-y-1 text-[10px] text-gray-400">
                       <div><kbd class="board-kbd">Ctrl/⌘ + 滚轮</kbd> 缩放</div>
@@ -1623,6 +1845,7 @@ import {
   BOARD_TEMPLATES,
   BOARD_TEXT_ALIGNS,
   BOARD_TEXT_DIRS,
+  BOARD_UML_STYLES,
   CHART_KINDS,
   DEFAULT_BOARD_SETTINGS,
   createBoard,
@@ -1631,21 +1854,33 @@ import {
   defaultGantt,
   defaultPools,
   defaultTable,
+  UML_STRUCTURED_KINDS,
+  defaultUmlData,
+  deriveEdgeAnchors,
+  edgeAnchorPoint,
+  edgeGeoOptions,
   edgeGeometry,
   edgeLineStyle,
+  edgeUmlStyle,
   getBoardTemplate,
   getShapeMeta,
   isCompositeKind,
   isDescOnlyKind,
+  isMindKind,
   isSwimlaneKind,
   isTableKind,
+  isUmlStructuredKind,
   layoutBoard,
+  layoutMindTree,
+  mindHiddenIds,
+  mindRootOf,
   normalizeBoard,
   normalizeBoardSettings,
   normalizeChart,
   normalizeGantt,
   normalizePools,
   normalizeTable,
+  normalizeUmlData,
   tableInsertRow,
   tableInsertCol,
   tableEqualizeCols,
@@ -1658,6 +1893,7 @@ import {
   compositeSvgInner,
   computeEdgeBridges,
   swimlaneLayout,
+  swimlanePoolIndexAt,
   boardSvg,
   boardToPngBlob,
   boardToSvgText,
@@ -1682,6 +1918,15 @@ const LAYER_ACTIONS = [
 ]
 const FONT_SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 64, 72]
 const AUTO_CONNECT_DIST = 40
+const EDGE_ROUTINGS = [
+  { id: 'elbow', label: '折线' },
+  { id: 'curve', label: '曲线' },
+  { id: 'straight', label: '直线' },
+]
+const DEFAULT_EDGE_COLOR = '#64748b'
+const DEFAULT_TEXT_COLOR = '#1e293b'
+const EDGE_HOVER_IGNORE_SELECTOR = 'textarea, input, button, .resize-handle, .rotate-handle, .add-side-btn, .edge-hover-dot, .mind-collapse-btn, .connect-anchor, .node-label-editor, .node-desc-editor, .swimlane-title-line, .swimlane-sub-line, .swimlane-label-resizer, .lane-resizer, .table-col-resizer, .table-row-resizer, .bt-insert, .bt-col-hot, .bt-row-hot'
+const NODE_LINE_STYLE_KINDS = ['lane_divider_h', 'lane_divider_v', 'line']
 const NODE_PRESETS = [
   { name: '白底蓝框', fill: '#ffffff', stroke: '#4f46e5', textColor: '#1e293b' },
   { name: '蓝底白字', fill: '#4f46e5', stroke: '#4338ca', textColor: '#ffffff' },
@@ -1705,6 +1950,7 @@ const local = reactive({
 
 const shellEl = ref(null)
 const viewportEl = ref(null)
+const compositeEditorEl = ref(null)
 const labelEditorEl = ref(null)
 const edgeLabelInputRef = ref(null)
 const edgeLabelEditInputEl = ref(null)
@@ -1737,17 +1983,25 @@ const dragging = reactive({
   primaryId: '',
   originIds: [],
   origins: {},
+  createdIds: [],
+  duplicateSourceIds: [],
+  preDuplicateSelection: [],
   startX: 0,
   startY: 0,
   moved: false,
   duplicate: false,
   ctrlPending: false,
   collapseId: '',
+  grabWorld: null,
 })
-const resizing = reactive({ active: false, nodeId: '', dir: '', moved: false, startX: 0, startY: 0, orig: null })
+const resizing = reactive({ active: false, nodeId: '', dir: '', moved: false, startX: 0, startY: 0, orig: null, grabWorld: null })
 const rotating = reactive({ active: false, nodeId: '', startAngle: 0, orig: 0, moved: false })
 const connecting = reactive({ active: false, from: '', x1: 0, y1: 0, x2: 0, y2: 0 })
 const reconnect = reactive({ active: false, edgeIdx: -1, end: 'to', x: 0, y: 0 })
+// 图形边缘悬停：红色小点 + 大＋号（拖拽拉出连线）
+const edgeHover = reactive({ active: false, nodeId: '', side: '', t: 0.5 })
+// 拖动整条连线调整路径偏移
+const edgePathDrag = reactive({ active: false, edgeIdx: -1, startX: 0, startY: 0, origX: 0, origY: 0, had: false, moved: false })
 const pointerWorld = reactive({ x: 0, y: 0 })
 const pointerClient = reactive({ x: 0, y: 0, seen: false })
 const guides = ref([])
@@ -1758,22 +2012,30 @@ const paletteDrag = reactive({ active: false, kind: '', label: '', x: 0, y: 0, s
 const shapeTip = reactive({ visible: false, kind: 'rect', label: '', desc: '', x: 0, y: 0 })
 const edgeLabelEdit = reactive({ active: false, edgeIdx: -1, x: 0, y: 0, worldX: 0, worldY: 0 })
 const edgeLabelDraft = ref('')
-const edgeLabelDrag = reactive({ active: false, edgeIdx: -1, startX: 0, startY: 0, origX: 0, origY: 0, moved: false })
+const edgeLabelDrag = reactive({ active: false, edgeIdx: -1, startX: 0, startY: 0, origX: 0, origY: 0, had: false, moved: false })
 const sidePicker = reactive({ active: false, nodeId: '', side: 'right', x: 0, y: 0 })
 const contextMenu = reactive({ visible: false, x: 0, y: 0, nodeId: '', worldX: 0, worldY: 0 })
-const compositeEdit = reactive({ active: false, nodeId: '', kind: '', pos: null, drag: { active: false, startX: 0, startY: 0, origX: 0, origY: 0 } })
-const plusDrag = reactive({ active: false, nodeId: '', side: '', startX: 0, startY: 0, moved: false })
+const compositeEdit = reactive({
+  active: false,
+  nodeId: '',
+  kind: '',
+  pos: null,
+  drag: { active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0, hadPos: false, prevPos: null },
+})
+const compositeEditorSize = reactive({ w: 0, h: 0 })
+const plusDrag = reactive({ active: false, nodeId: '', side: '', t: 0.5, hoverMode: false, startX: 0, startY: 0, moved: false })
 const laneEdit = reactive({ active: false, nodeId: '', index: -1, field: 'lane', x: 0, y: 0, width: 0, height: 0 })
 const laneDraft = ref('')
 const laneResize = reactive({ active: false, nodeId: '', index: -1, horizontal: false, startX: 0, orig: [], moved: false })
-const titleLineDrag = reactive({ active: false, nodeId: '', mode: 'move', startX: 0, startY: 0, orig: { x1: 0.04, x2: 0.96, y: 34 }, moved: false })
-const subLineDrag = reactive({ active: false, nodeId: '', startY: 0, orig: 0, moved: false })
+const labelResize = reactive({ active: false, nodeId: '', startX: 0, orig: 0, origRaw: null, moved: false })
+const titleLineDrag = reactive({ active: false, nodeId: '', mode: 'move', startX: 0, startY: 0, orig: { x1: 0.04, x2: 0.96, y: 34 }, origRaw: null, moved: false })
+const subLineDrag = reactive({ active: false, nodeId: '', startY: 0, orig: 0, origRaw: null, moved: false })
 const cellEdit = reactive({ active: false, nodeId: '', r: -1, c: -1 })
 const tableCellSel = reactive({ active: false, nodeId: '', anchorR: -1, anchorC: -1, focusR: -1, focusC: -1, mode: 'cell', multi: [] })
 // 富文本 "/" 快捷菜单
 const tableSlash = reactive({ active: false, nodeId: '', r: -1, c: -1, x: 0, y: 0 })
 // 表格单元格拖选（飞书/Excel 式框选）
-const cellDrag = reactive({ active: false, nodeId: '', startX: 0, startY: 0, moved: false })
+const cellDrag = reactive({ active: false, nodeId: '', startX: 0, startY: 0, moved: false, grabWorld: null })
 const cellDraft = ref('')
 const descEdit = reactive({ active: false, nodeId: '', side: '' })
 const descDraft = ref('')
@@ -1793,6 +2055,7 @@ let pendingSideImage = null
 let suppressCtxUntil = 0
 let suppressSideClickUntil = 0
 let suppressTemplateClickUntil = 0
+let compositeResizeObserver = null
 const templatePreviewCache = new Map()
 function cancelElementMenu() { /* 菜单延迟已移除，保留空函数兼容调用点 */ }
 
@@ -1832,6 +2095,33 @@ const canDeleteSelection = computed(() => {
 })
 const primaryNode = computed(() => selectedNode.value || selectedNodes.value[0] || null)
 const primaryStyle = computed(() => (primaryNode.value ? styleOf(primaryNode.value) : null))
+// 默认样式：未选中任何图形/连线时，格式栏展示并可编辑「新建图形/连线」默认配置
+const boardDefaults = computed(() => {
+  const d = local.settings?.defaults || {}
+  return {
+    textFontFamily: d.textFontFamily || '',
+    textFontSize: Number(d.textFontSize) || 14,
+    textColor: d.textColor || DEFAULT_TEXT_COLOR,
+    edgeColor: d.edgeColor || DEFAULT_EDGE_COLOR,
+    edgeLineStyle: BOARD_LINE_STYLES.some((l) => l.id === d.edgeLineStyle) ? d.edgeLineStyle : 'solid',
+    edgeRouting: ['straight', 'elbow', 'curve'].includes(d.edgeRouting) ? d.edgeRouting : 'elbow',
+  }
+})
+const isDefaultsMode = computed(() => selectedIds.value.size === 0 && selectedEdgeIdx.value < 0)
+const textToolbarDisabled = computed(() => !isDefaultsMode.value && !writableTargets().length)
+const textToolbarFontFamily = computed(() => (primaryNode.value ? (primaryStyle.value?.fontFamily || '') : boardDefaults.value.textFontFamily))
+const textToolbarFontSize = computed(() => (primaryNode.value ? (Number(primaryStyle.value?.fontSize) || 14) : boardDefaults.value.textFontSize))
+const textToolbarColor = computed(() => (primaryNode.value ? (primaryStyle.value?.textColor || DEFAULT_TEXT_COLOR) : boardDefaults.value.textColor))
+const edgeToolbarColor = computed(() => {
+  const edges = targetEdges()
+  if (edges.length) return edges[0].color || boardDefaults.value.edgeColor
+  return boardDefaults.value.edgeColor
+})
+const currentEdgeRouting = computed(() => {
+  const edges = targetEdges()
+  const r = edges.length ? edges[0].routing : boardDefaults.value.edgeRouting
+  return ['straight', 'elbow', 'curve'].includes(r) ? r : 'elbow'
+})
 const panelTitle = computed(() => {
   if (selectedNode.value) return '节点属性'
   if (selectedEdge.value) return '连线属性'
@@ -1841,7 +2131,11 @@ const panelTitle = computed(() => {
 const templateConfirmName = computed(() => BOARD_TEMPLATES.find((t) => t.id === templatePending.value)?.name || '')
 const currentEdgeLineStyle = computed(() => {
   const edges = targetEdges()
-  return edges.length ? edgeLineStyle(edges[0]).id : 'solid'
+  return edges.length ? edgeLineStyle(edges[0]).id : boardDefaults.value.edgeLineStyle
+})
+const currentEdgeUml = computed(() => {
+  const edges = targetEdges()
+  return edges.length ? (edges[0].uml || '') : ''
 })
 const depthMap = computed(() => {
   const parent = new Map()
@@ -1862,20 +2156,60 @@ const depthMap = computed(() => {
 })
 const compositeNode = computed(() => local.nodes.find((n) => n.id === compositeEdit.nodeId) || null)
 const compositeEditorTitle = computed(() => `编辑${compositeEditorLabel(compositeEdit.kind)}`)
+function compositeEditorMetrics() {
+  const vpW = viewportEl.value?.clientWidth || 1000
+  const vpH = viewportEl.value?.clientHeight || 700
+  const w = compositeEditorSize.w || 360
+  const h = compositeEditorSize.h || Math.min(360, Math.max(180, Math.round(vpH * 0.5)))
+  return { vpW, vpH, w, h }
+}
+function clampCompositeEditorPos(x, y) {
+  const { vpW, vpH, w, h } = compositeEditorMetrics()
+  const editorW = compositeEditorEl.value?.offsetWidth || w
+  const editorH = compositeEditorEl.value?.offsetHeight || h
+  return {
+    x: Math.min(Math.max(4, x), Math.max(4, vpW - editorW - 4)),
+    y: Math.min(Math.max(4, y), Math.max(4, vpH - editorH - 4)),
+  }
+}
 const compositeEditorStyle = computed(() => {
   const n = compositeNode.value
   if (!n) return {}
-  const width = Math.max(330, Math.min(560, n.w * view.zoom))
-  const vpW = viewportEl.value?.clientWidth || 1000
-  const vpH = viewportEl.value?.clientHeight || 700
+  const { vpW, vpH, h: height } = compositeEditorMetrics()
+  const maxWidth = Math.max(260, vpW - 16)
+  const width = Math.min(Math.max(330, n.w * view.zoom), Math.min(560, maxWidth))
   if (compositeEdit.pos) {
-    return { left: `${Math.round(compositeEdit.pos.x)}px`, top: `${Math.round(compositeEdit.pos.y)}px`, width: `${width}px` }
+    const left = Math.min(Math.max(4, compositeEdit.pos.x), Math.max(4, vpW - width - 4))
+    const top = Math.min(Math.max(4, compositeEdit.pos.y), Math.max(4, vpH - height - 4))
+    return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(width)}px` }
   }
-  // 默认停靠图形右侧（不覆盖原图形）；放不下时靠右回退
-  let left = Math.round(view.x + (n.x + n.w) * view.zoom + 18)
-  if (left + width > vpW - 10) left = Math.max(10, vpW - width - 10)
-  const top = Math.min(Math.max(8, Math.round(view.y + n.y * view.zoom)), Math.max(8, vpH - 260))
-  return { left: `${left}px`, top: `${top}px`, width: `${width}px` }
+  // 默认停靠在图形相邻空白区域：右 → 左 → 下 → 上，均放不下时夹紧在视口内
+  const nl = view.x + n.x * view.zoom
+  const nt = view.y + n.y * view.zoom
+  const nr = nl + n.w * view.zoom
+  const nb = nt + n.h * view.zoom
+  const gap = 14
+  let left
+  let top
+  if (nr + gap + width <= vpW - 8) {
+    left = nr + gap
+    top = nt
+  } else if (nl - gap - width >= 8) {
+    left = nl - gap - width
+    top = nt
+  } else if (nb + gap + height <= vpH - 8) {
+    left = nl
+    top = nb + gap
+  } else if (nt - gap - height >= 8) {
+    left = nl
+    top = nt - gap - height
+  } else {
+    left = nr + gap <= vpW - width - 8 ? nr + gap : Math.max(8, vpW - width - 8)
+    top = nt
+  }
+  left = Math.min(Math.max(8, left), Math.max(8, vpW - width - 8))
+  top = Math.min(Math.max(8, top), Math.max(8, vpH - height - 8))
+  return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(width)}px` }
 })
 
 const watermarkDensity = computed(() => Math.min(6, Math.max(1, Number(local.settings.watermark?.density) || 3)))
@@ -1896,6 +2230,39 @@ const selectedSwimlane = computed(() => {
   const n = selectedNode.value
   return n && !n.locked && isSwimlaneNode(n) ? n : null
 })
+const selectedSwimlanePoolIndex = ref(0)
+const selectedSwimlanePool = computed(() => {
+  const pools = selectedSwimlane.value?.pools || []
+  return pools[selectedSwimlanePoolIndex.value] || pools[0] || null
+})
+watch(
+  () => selectedSwimlane.value?.pools?.length || 0,
+  (count) => {
+    if (!count) selectedSwimlanePoolIndex.value = 0
+    else if (selectedSwimlanePoolIndex.value >= count) selectedSwimlanePoolIndex.value = count - 1
+  },
+)
+function selectedSwimlanePoolRect(n) {
+  if (!n || !selectedSwimlane.value || selectedSwimlane.value.id !== n.id) return null
+  const lay = swimlaneLayout(n)
+  const lane = lay.lanes[selectedSwimlanePoolIndex.value]
+  if (!lane) return null
+  if (lay.horizontal) {
+    const bodyH = Math.max(1, n.h - lay.bodyTop)
+    return { left: 0, top: lay.bodyTop + lane.start * bodyH, width: n.w, height: lane.frac * bodyH }
+  }
+  return { left: lane.start * n.w, top: lay.titleBandH, width: lane.frac * n.w, height: Math.max(1, n.h - lay.titleBandH) }
+}
+function swimlanePoolSelectedStyle(n) {
+  const r = selectedSwimlanePoolRect(n)
+  if (!r) return {}
+  return {
+    left: `${r.left}px`,
+    top: `${r.top}px`,
+    width: `${Math.max(1, r.width)}px`,
+    height: `${Math.max(1, r.height)}px`,
+  }
+}
 const selectedTable = computed(() => {
   if (selectedIds.value.size !== 1) return null
   const n = selectedNode.value
@@ -1920,17 +2287,45 @@ const swimlaneToolbarStyle = computed(() => {
   if (!n) return {}
   const r = nodeScreenRect(n)
   if (!r) return {}
-  const width = 330
+  const width = 366
   const relLeft = Math.min(Math.max(8, r.left - r.vpLeft), Math.max(8, r.vpWidth - width - 8))
   const relTop = Math.max(8, r.top - r.vpTop - 42)
   return { left: `${Math.round(relLeft)}px`, top: `${Math.round(relTop)}px` }
+})
+const edgeHoverStyle = computed(() => {
+  if (!edgeHover.active) return {}
+  const n = local.nodes.find((x) => x.id === edgeHover.nodeId)
+  if (!n) return {}
+  const lp = anchorLocalPoint(n, { side: edgeHover.side, t: edgeHover.t })
+  const gap = 18 / Math.max(0.25, view.zoom)
+  const plusSize = 26 / Math.max(0.25, view.zoom)
+  return {
+    left: `${lp.x + lp.nx * gap - plusSize / 2}px`,
+    top: `${lp.y + lp.ny * gap - plusSize / 2}px`,
+    width: `${plusSize}px`,
+    height: `${plusSize}px`,
+    fontSize: `${Math.round(18 / Math.max(0.6, view.zoom))}px`,
+  }
+})
+const edgeHoverDotStyle = computed(() => {
+  if (!edgeHover.active) return {}
+  const n = local.nodes.find((x) => x.id === edgeHover.nodeId)
+  if (!n) return {}
+  const lp = anchorLocalPoint(n, { side: edgeHover.side, t: edgeHover.t })
+  const size = 8 / Math.max(0.25, view.zoom)
+  return {
+    left: `${lp.x - size / 2}px`,
+    top: `${lp.y - size / 2}px`,
+    width: `${size}px`,
+    height: `${size}px`,
+  }
 })
 const tableToolbarStyle = computed(() => {
   const n = selectedTable.value
   if (!n) return {}
   const r = nodeScreenRect(n)
   if (!r) return {}
-  const width = 390
+  const width = tableCellSel.active ? 650 : 330
   const relLeft = Math.min(Math.max(8, r.left - r.vpLeft), Math.max(8, r.vpWidth - width - 8))
   // 悬浮菜单放于表格上方足够距离，避免遮挡顶部缩放手柄与旋转按钮
   const relTop = Math.max(8, r.top - r.vpTop - 58)
@@ -2201,7 +2596,7 @@ const edgeViews = computed(() => {
     const from = byId.get(edge.from)
     const to = byId.get(edge.to)
     if (!from || !to) return
-    const geo = edgeGeometry(from, to, edge.routing || 'curve')
+    const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
     const offX = Number(edge.labelOffset?.x) || 0
     const offY = Number(edge.labelOffset?.y) || 0
     const ls = edgeLineStyle(edge)
@@ -2210,7 +2605,7 @@ const edgeViews = computed(() => {
       edge,
       geo,
       selected: selectedEdgeIdx.value === idx,
-      color: edge.color || '#64748b',
+      color: edge.color || boardDefaults.value.edgeColor,
       lineStyle: ls,
       dasharray: ls.dash,
       arrowEnd: edge.arrowEnd !== false,
@@ -2220,6 +2615,22 @@ const edgeViews = computed(() => {
     })
   })
   return out
+})
+/** 连线层级：与所连接的图形保持一致平级（取连接两端图形中较高的 zIndex） */
+const edgeLayers = computed(() => {
+  const zById = new Map()
+  local.nodes.forEach((n, index) => zById.set(n.id, 2 + Number(index || 0)))
+  const grouped = new Map()
+  for (const ev of edgeViews.value) {
+    const zFrom = zById.get(ev.edge.from) ?? 2
+    const zTo = zById.get(ev.edge.to) ?? 2
+    const z = Math.max(zFrom, zTo)
+    if (!grouped.has(z)) grouped.set(z, [])
+    grouped.get(z).push(ev)
+  }
+  return Array.from(grouped.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([z, edges]) => ({ z, edges }))
 })
 const connectPreview = computed(() => {
   if (connecting.active) return { x1: connecting.x1, y1: connecting.y1, x2: connecting.x2, y2: connecting.y2 }
@@ -2239,7 +2650,7 @@ const reconnectPreview = computed(() => {
   const from = byId.get(edge.from)
   const to = byId.get(edge.to)
   if (!from || !to) return null
-  const geo = edgeGeometry(from, to, edge.routing || 'curve')
+  const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
   if (reconnect.end === 'from') return { x1: reconnect.x, y1: reconnect.y, x2: geo.x2, y2: geo.y2 }
   return { x1: geo.x1, y1: geo.y1, x2: reconnect.x, y2: reconnect.y }
 })
@@ -2299,8 +2710,12 @@ function applyHistorySnapshot(snap) {
     connecting.active = false
     reconnect.active = false
     edgeLabelEdit.active = false
+    edgePathDrag.active = false
+    edgePathDrag.edgeIdx = -1
+    clearEdgeHover()
     guides.value = []
     clearAutoConnect()
+    clampSelectedSwimlanePoolIndex()
   } catch (_) {}
 }
 function undo() {
@@ -2327,17 +2742,30 @@ function mapNode(n) {
     w: Math.round(Number(raw.w) || 100),
     h: Math.round(Number(raw.h) || 60),
   }
-  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'desc']) {
+  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'labelW', 'desc', 'titleBg', 'titleFontSize', 'titleColor', 'titleBold', 'headerFontSize', 'headerColor', 'headerBold']) {
     if (raw[k] !== undefined) node[k] = JSON.parse(JSON.stringify(raw[k]))
   }
   return node
 }
 function mapEdge(e) {
   const edge = { from: String(e.from), to: String(e.to), label: String(e.label || '') }
-  for (const k of ['color', 'dashed', 'arrowStart', 'arrowEnd', 'routing', 'labelOffset', 'lineStyle']) {
+  for (const k of ['color', 'dashed', 'arrowStart', 'arrowEnd', 'routing', 'labelOffset', 'lineStyle', 'fromAnchor', 'toAnchor', 'pathOffset']) {
     if (e[k] !== undefined) edge[k] = JSON.parse(JSON.stringify(e[k]))
   }
   return edge
+}
+/** 兼容旧数据：缺少锚点的连线在加载/插入时锁定一次连接点（side+t），后续移动图形不再重算 */
+function lockMissingEdgeAnchors(nodeList, edgeList) {
+  const byId = new Map((nodeList || []).map((n) => [n.id, n]))
+  for (const edge of edgeList || []) {
+    const from = byId.get(edge.from)
+    const to = byId.get(edge.to)
+    if (!from || !to) continue
+    if (edge.fromAnchor && edge.toAnchor) continue
+    const anchors = deriveEdgeAnchors(from, to)
+    if (!edge.fromAnchor) edge.fromAnchor = anchors.fromAnchor
+    if (!edge.toAnchor) edge.toAnchor = anchors.toAnchor
+  }
 }
 function adoptBoard(raw, { keepSettings = false } = {}) {
   const normalized = normalizeBoard(raw) || normalizeBoard(createBoard('mind'))
@@ -2346,7 +2774,34 @@ function adoptBoard(raw, { keepSettings = false } = {}) {
   local.type = layout?.type === 'mind' ? 'mind' : 'flow'
   local.nodes = (layout.nodes || []).map(mapNode)
   local.edges = (layout.edges || []).map(mapEdge)
+  lockMissingEdgeAnchors(local.nodes, local.edges)
   if (!keepSettings) local.settings = normalizeBoardSettings(normalized.settings)
+}
+function resetDraggingState() {
+  dragging.active = false
+  dragging.primaryId = ''
+  dragging.originIds = []
+  dragging.origins = {}
+  dragging.createdIds = []
+  dragging.duplicateSourceIds = []
+  dragging.preDuplicateSelection = []
+  dragging.startX = 0
+  dragging.startY = 0
+  dragging.moved = false
+  dragging.duplicate = false
+  dragging.ctrlPending = false
+  dragging.collapseId = ''
+  dragging.grabWorld = null
+}
+function clampSelectedSwimlanePoolIndex() {
+  const pools = selectedSwimlane.value?.pools || []
+  if (!pools.length) {
+    selectedSwimlanePoolIndex.value = 0
+    return
+  }
+  const max = pools.length - 1
+  if (!Number.isFinite(selectedSwimlanePoolIndex.value) || selectedSwimlanePoolIndex.value < 0) selectedSwimlanePoolIndex.value = 0
+  else if (selectedSwimlanePoolIndex.value > max) selectedSwimlanePoolIndex.value = max
 }
 function clearTransient() {
   editingNodeId.value = ''
@@ -2357,7 +2812,8 @@ function clearTransient() {
   connecting.active = false
   reconnect.active = false
   panning.active = false
-  dragging.active = false
+  resetDraggingState()
+  selectedSwimlanePoolIndex.value = 0
   resizing.active = false
   rotating.active = false
   marquee.active = false
@@ -2365,6 +2821,11 @@ function clearTransient() {
   edgeLabelEdit.edgeIdx = -1
   edgeLabelDrag.active = false
   edgeLabelDrag.edgeIdx = -1
+  edgePathDrag.active = false
+  edgePathDrag.edgeIdx = -1
+  edgePathDrag.moved = false
+  edgePathDrag.had = false
+  clearEdgeHover()
   paletteDrag.active = false
   paletteDrag.moved = false
   autoConnect.active = false
@@ -2380,11 +2841,13 @@ function clearTransient() {
   laneEdit.index = -1
   laneEdit.field = 'lane'
   laneResize.active = false
+  labelResize.active = false
   titleLineDrag.active = false
   subLineDrag.active = false
   cellEdit.active = false
   cellDrag.active = false
   cellDrag.nodeId = ''
+  cellDrag.grabWorld = null
   descEdit.active = false
   descEdit.nodeId = ''
   descEdit.side = ''
@@ -2508,6 +2971,7 @@ function insertTemplateAt(id, worldPos) {
       return copy
     })
     .filter(Boolean)
+  lockMissingEdgeAnchors(newNodes, newEdges)
   local.nodes.push(...newNodes)
   local.edges.push(...newEdges)
   selectedIds.value = new Set(newNodes.map((n) => n.id))
@@ -2653,6 +3117,97 @@ function centerWorld() {
 function snap(v) {
   return snapEnabled.value ? Math.round(v / 10) * 10 : Math.round(v)
 }
+/* ---------- 连线锚点（任意边缘位置 side+t） ---------- */
+function roundAnchorT(t) {
+  return Math.min(1, Math.max(0, Math.round((Number(t) || 0) * 1000) / 1000))
+}
+/** 指针在图形局部坐标系中的位置（考虑旋转与缩放） */
+function nodeLocalPoint(n, clientX, clientY) {
+  const r = nodeScreenRect(n)
+  if (!r) return null
+  const dx = clientX - (r.left + r.width / 2)
+  const dy = clientY - (r.top + r.height / 2)
+  const a = -((Number(n.rotation) || 0) * Math.PI) / 180
+  return {
+    x: (dx * Math.cos(a) - dy * Math.sin(a)) / view.zoom + n.w / 2,
+    y: (dx * Math.sin(a) + dy * Math.cos(a)) / view.zoom + n.h / 2,
+  }
+}
+/** 世界坐标 → 图形最近边缘锚点（任意边缘取最近边，t 为沿边比例 0..1） */
+function anchorFromWorldPoint(n, wx, wy) {
+  const cx = n.x + n.w / 2
+  const cy = n.y + n.h / 2
+  const dx = (Number(wx) - cx) / Math.max(1, n.w)
+  const dy = (Number(wy) - cy) / Math.max(1, n.h)
+  let side = 'right'
+  if (Math.abs(dx) >= Math.abs(dy)) side = dx >= 0 ? 'right' : 'left'
+  else side = dy >= 0 ? 'bottom' : 'top'
+  const lx = Number(wx) - n.x
+  const ly = Number(wy) - n.y
+  let t = 0.5
+  if (side === 'top' || side === 'bottom') t = n.w > 0 ? lx / n.w : 0.5
+  else t = n.h > 0 ? ly / n.h : 0.5
+  return { side, t: roundAnchorT(Math.min(0.98, Math.max(0.02, t))) }
+}
+/** 图形边缘（任意位置）锚点的世界坐标 */
+function anchorWorldPoint(n, anchor) {
+  const p = edgeAnchorPoint(n, anchor)
+  if (p) return p
+  return anchorPoint(n, anchor?.side || 'right')
+}
+function anchorLocalPoint(n, anchor) {
+  const side = anchor?.side || 'right'
+  const t = Number.isFinite(Number(anchor?.t)) ? Math.min(1, Math.max(0, Number(anchor.t))) : 0.5
+  if (side === 'top') return { x: t * n.w, y: 0, nx: 0, ny: -1 }
+  if (side === 'bottom') return { x: t * n.w, y: n.h, nx: 0, ny: 1 }
+  if (side === 'left') return { x: 0, y: t * n.h, nx: -1, ny: 0 }
+  return { x: n.w, y: t * n.h, nx: 1, ny: 0 }
+}
+/** 指针是否悬停在图形任意边缘附近；是则返回 { side, t } */
+function hoverEdgeAnchorAt(n, clientX, clientY, marginPx = 16) {
+  const p = nodeLocalPoint(n, clientX, clientY)
+  if (!p) return null
+  const pad = marginPx / view.zoom
+  if (p.x < -pad || p.x > n.w + pad || p.y < -pad || p.y > n.h + pad) return null
+  const dists = [
+    { side: 'top', d: Math.abs(p.y) },
+    { side: 'bottom', d: Math.abs(p.y - n.h) },
+    { side: 'left', d: Math.abs(p.x) },
+    { side: 'right', d: Math.abs(p.x - n.w) },
+  ]
+  let best = dists[0]
+  for (const it of dists) if (it.d < best.d) best = it
+  // 角落处距离相等时按指针更接近的轴向稳定选择
+  if (best.d > pad) return null
+  const t = best.side === 'top' || best.side === 'bottom'
+    ? (n.w > 0 ? p.x / n.w : 0.5)
+    : (n.h > 0 ? p.y / n.h : 0.5)
+  return { side: best.side, t: roundAnchorT(Math.min(0.98, Math.max(0.02, t))) }
+}
+function clearEdgeHover() {
+  if (edgeHover.active) edgeHover.active = false
+  edgeHover.nodeId = ''
+}
+function onNodeEdgeHoverMove(n, event) {
+  if (!props.open) return
+  if (n.locked || editingNodeId.value === n.id) { clearEdgeHover(); return }
+  // 从边缘＋号拖出连线期间保持锚点/＋号显示，避免鼠标移到＋号上或开始拖动时闪烁消失
+  if (plusDrag.active && plusDrag.hoverMode) return
+  if (dragging.active || resizing.active || rotating.active || panning.active || marquee.active || plusDrag.active || connecting.active || edgePathDrag.active || edgeLabelDrag.active || titleLineDrag.active || subLineDrag.active || laneResize.active || labelResize.active || tableResize.active || cellDrag.active) {
+    clearEdgeHover()
+    return
+  }
+  // 指针正悬停在边缘＋号/红点自身时保持当前连接点
+  if (event.target?.closest?.('.edge-hover-plus, .edge-hover-dot')) return
+  // 交互控件上不显示边缘悬停连接点（四边＋号、缩放手柄、输入框等）
+  if (event.target?.closest?.(EDGE_HOVER_IGNORE_SELECTOR)) { clearEdgeHover(); return }
+  const hit = hoverEdgeAnchorAt(n, event.clientX, event.clientY)
+  if (!hit) { clearEdgeHover(); return }
+  edgeHover.active = true
+  edgeHover.nodeId = n.id
+  edgeHover.side = hit.side
+  edgeHover.t = hit.t
+}
 function zoomAt(clientX, clientY, factor) {
   const rect = viewportEl.value?.getBoundingClientRect()
   if (!rect) return
@@ -2745,8 +3300,18 @@ function anchorPoint(n, side) {
 function nodeIdAt(clientX, clientY, excludeId = '') {
   const el = document.elementFromPoint(clientX, clientY)
   const target = el?.closest?.('[data-board-node]')
-  const id = target?.getAttribute('data-board-node') || ''
-  return id && id !== excludeId ? id : ''
+  if (target) {
+    const id = target.getAttribute('data-board-node') || ''
+    return id && id !== excludeId ? id : ''
+  }
+  // 兜底：释放点落在连线热区/画布 SVG 等非节点元素上时，按世界坐标几何命中
+  const w = toWorld(clientX, clientY)
+  for (let i = local.nodes.length - 1; i >= 0; i--) {
+    const n = local.nodes[i]
+    if (n.id === excludeId) continue
+    if (w.x >= n.x && w.x <= n.x + n.w && w.y >= n.y && w.y <= n.y + n.h) return n.id
+  }
+  return ''
 }
 function nodeCenterScreen(n) {
   const rect = viewportEl.value?.getBoundingClientRect()
@@ -2773,8 +3338,52 @@ function clearAutoConnect() {
   autoConnect.to = ''
   autoConnect.d = ''
 }
+function onAutoConnectToggle(event) {
+  local.settings.autoConnect = !!event.target.checked
+  if (!local.settings.autoConnect) clearAutoConnect()
+  scheduleAutoSave()
+}
+function onAutoConnectDistChange(event) {
+  const raw = Number(event.target.value)
+  if (Number.isFinite(raw)) local.settings.autoConnectDist = Math.min(240, Math.max(8, Math.round(raw)))
+  else local.settings.autoConnectDist = 40
+  if (event.target) event.target.value = local.settings.autoConnectDist
+  scheduleAutoSave()
+}
+/** 新建连线应用默认样式与锁定锚点（兼容传入的显式锚点） */
+function applyDefaultEdge(edge, fromNode, toNode) {
+  const d = boardDefaults.value
+  if (!edge.color) edge.color = d.edgeColor
+  if (!edge.lineStyle) {
+    edge.lineStyle = d.edgeLineStyle
+    if (['dashed', 'dotted', 'dashdot', 'hand-dashed'].includes(edge.lineStyle)) edge.dashed = true
+  }
+  if (!edge.routing) edge.routing = d.edgeRouting
+  if (fromNode && toNode) {
+    if (!edge.fromAnchor || !edge.toAnchor) {
+      const anchors = deriveEdgeAnchors(fromNode, toNode)
+      if (!edge.fromAnchor) edge.fromAnchor = anchors.fromAnchor
+      if (!edge.toAnchor) edge.toAnchor = anchors.toAnchor
+    }
+  }
+  return edge
+}
+function makeEdge(from, to, extra = {}) {
+  const fromNode = local.nodes.find((n) => n.id === from)
+  const toNode = local.nodes.find((n) => n.id === to)
+  const edge = { from, to, label: '', ...extra }
+  return applyDefaultEdge(edge, fromNode, toNode)
+}
+/** 新建文字图形应用默认字体/字号/文字颜色 */
+function applyDefaultTextStyle(node) {
+  if (!node) return
+  const d = boardDefaults.value
+  if (d.textFontFamily) node.fontFamily = d.textFontFamily
+  if (d.textFontSize) node.fontSize = d.textFontSize
+  if (d.textColor) node.textColor = d.textColor
+}
 function updateAutoConnect(primaryId) {
-  if (dragging.originIds.length !== 1) {
+  if (!local.settings.autoConnect || dragging.originIds.length !== 1) {
     if (autoConnect.active) clearAutoConnect()
     return
   }
@@ -2783,6 +3392,7 @@ function updateAutoConnect(primaryId) {
     if (autoConnect.active) clearAutoConnect()
     return
   }
+  const maxDist = Math.min(240, Math.max(8, Number(local.settings.autoConnectDist) || AUTO_CONNECT_DIST))
   let best = null
   const vpRect = viewportEl.value?.getBoundingClientRect()
   for (const target of local.nodes) {
@@ -2796,7 +3406,7 @@ function updateAutoConnect(primaryId) {
     // 仅当两者边缘保持间隙且足够接近时才显示连接虚线；重叠/贴合不显示
     if (gapX <= 0 && gapY <= 0) continue
     const dist = Math.hypot(gapX, gapY)
-    if (dist <= 0 || dist > AUTO_CONNECT_DIST) continue
+    if (dist <= 0 || dist > maxDist) continue
     // 目标被其它图形覆盖时不显示（目标中心必须可直接命中目标自身）
     if (vpRect) {
       const sx = vpRect.left + view.x + (target.x + target.w / 2) * view.zoom
@@ -2809,7 +3419,11 @@ function updateAutoConnect(primaryId) {
     if (!best || dist < best.dist) best = { target, dist }
   }
   if (best) {
-    const geo = edgeGeometry(from, best.target, 'curve')
+    const anchors = deriveEdgeAnchors(from, best.target)
+    const geo = edgeGeometry(from, best.target, boardDefaults.value.edgeRouting, {
+      fromAnchor: anchors.fromAnchor,
+      toAnchor: anchors.toAnchor,
+    })
     autoConnect.active = true
     autoConnect.from = from.id
     autoConnect.to = best.target.id
@@ -2818,21 +3432,8 @@ function updateAutoConnect(primaryId) {
     clearAutoConnect()
   }
 }
-function applyDraggedPositions(dx, dy) {
-  const ids = dragging.originIds
-  const moving = []
-  for (const id of ids) {
-    const n = local.nodes.find((x) => x.id === id)
-    const o = dragging.origins[id]
-    if (n && o) moving.push({ n, o })
-  }
-  if (!moving.length) return
-  const selectedSet = new Set(ids)
-  const others = local.nodes.filter((n) => !selectedSet.has(n.id))
-  const left = Math.min(...moving.map((m) => m.o.x + dx))
-  const right = Math.max(...moving.map((m) => m.o.x + m.n.w + dx))
-  const top = Math.min(...moving.map((m) => m.o.y + dy))
-  const bottom = Math.max(...moving.map((m) => m.o.y + m.n.h + dy))
+/** 对齐参考线计算（拖拽移动与拖拽缩放共用）：返回吸附/对齐结果 */
+function findAlignment(left, right, top, bottom, others) {
   const cx = (left + right) / 2
   const cy = (top + bottom) / 2
   const threshold = 6 / view.zoom
@@ -2856,6 +3457,37 @@ function applyDraggedPositions(dx, dy) {
       }
     }
   }
+  return { bestX, bestY }
+}
+function alignmentGuideLines(bestX, bestY) {
+  const gs = []
+  if (!bestX && !bestY) return gs
+  const all = local.nodes
+  if (!all.length) return gs
+  const minX = Math.min(...all.map((n) => n.x)) - 28
+  const maxX = Math.max(...all.map((n) => n.x + n.w)) + 28
+  const minY = Math.min(...all.map((n) => n.y)) - 28
+  const maxY = Math.max(...all.map((n) => n.y + n.h)) + 28
+  if (bestX) gs.push({ x1: Math.round(bestX.line), y1: minY, x2: Math.round(bestX.line), y2: maxY })
+  if (bestY) gs.push({ x1: minX, y1: Math.round(bestY.line), x2: maxX, y2: Math.round(bestY.line) })
+  return gs
+}
+function applyDraggedPositions(dx, dy) {
+  const ids = dragging.originIds
+  const moving = []
+  for (const id of ids) {
+    const n = local.nodes.find((x) => x.id === id)
+    const o = dragging.origins[id]
+    if (n && o) moving.push({ n, o })
+  }
+  if (!moving.length) return
+  const selectedSet = new Set(ids)
+  const others = local.nodes.filter((n) => !selectedSet.has(n.id))
+  const left = Math.min(...moving.map((m) => m.o.x + dx))
+  const right = Math.max(...moving.map((m) => m.o.x + m.n.w + dx))
+  const top = Math.min(...moving.map((m) => m.o.y + dy))
+  const bottom = Math.max(...moving.map((m) => m.o.y + m.n.h + dy))
+  const { bestX, bestY } = findAlignment(left, right, top, bottom, others)
   const adjX = bestX ? bestX.diff : 0
   const adjY = bestY ? bestY.diff : 0
   for (const m of moving) {
@@ -2866,17 +3498,7 @@ function applyDraggedPositions(dx, dy) {
     m.n.x = Math.round(nx)
     m.n.y = Math.round(ny)
   }
-  const gs = []
-  if (bestX || bestY) {
-    const all = local.nodes
-    const minX = Math.min(...all.map((n) => n.x)) - 28
-    const maxX = Math.max(...all.map((n) => n.x + n.w)) + 28
-    const minY = Math.min(...all.map((n) => n.y)) - 28
-    const maxY = Math.max(...all.map((n) => n.y + n.h)) + 28
-    if (bestX) gs.push({ x1: Math.round(bestX.line), y1: minY, x2: Math.round(bestX.line), y2: maxY })
-    if (bestY) gs.push({ x1: minX, y1: Math.round(bestY.line), x2: maxX, y2: Math.round(bestY.line) })
-  }
-  guides.value = gs
+  guides.value = alignmentGuideLines(bestX, bestY)
 }
 function beginPan(event, nodeId = '') {
   panning.active = true
@@ -2920,7 +3542,7 @@ function onViewportPointerDown(event) {
 }
 function onNodePointerDown(event, n) {
   cancelElementMenu()
-  if (event.target?.closest?.('textarea, input, .resize-handle, .connect-anchor, .rotate-handle, .add-side-btn, .node-label-editor, .node-desc-editor')) return
+  if (event.target?.closest?.('textarea, input, .resize-handle, .connect-anchor, .rotate-handle, .add-side-btn, .edge-hover-plus, .node-label-editor, .node-desc-editor')) return
   if (event.button === 1 || event.button === 2) {
     event.stopPropagation()
     event.preventDefault()
@@ -2941,12 +3563,16 @@ function onNodePointerDown(event, n) {
     return
   }
 
+  resetDraggingState()
+
   if (n.kind === 'table') {
     const cellEl = event.target?.closest?.('[data-table-cell]')
     if (cellEl) {
       const cellAttr = cellEl.getAttribute('data-table-cell') || ''
       const [cr, cc] = cellAttr.split('-').map(Number)
       if (cellAttr && Number.isFinite(cr) && Number.isFinite(cc)) {
+        guides.value = []
+        clearAutoConnect()
         if (event.shiftKey && tableCellSel.active && tableCellSel.nodeId === n.id) {
           tableCellSel.focusR = cr
           tableCellSel.focusC = cc
@@ -2966,6 +3592,7 @@ function onNodePointerDown(event, n) {
         cellDrag.startX = event.clientX
         cellDrag.startY = event.clientY
         cellDrag.moved = false
+        cellDrag.grabWorld = toWorld(event.clientX, event.clientY)
         // 预置节点拖拽数据：拖出表格时无缝转为移动表格
         dragging.originIds = [n.id]
         dragging.primaryId = n.id
@@ -2980,6 +3607,21 @@ function onNodePointerDown(event, n) {
     }
   } else if (tableCellSel.active) {
     tableCellSel.active = false
+  }
+
+  if (isSwimlaneNode(n)) {
+    const r = nodeScreenRect(n)
+    if (r) {
+      const cx = r.left + r.width / 2
+      const cy = r.top + r.height / 2
+      const dx = event.clientX - cx
+      const dy = event.clientY - cy
+      const a = -((Number(n.rotation) || 0) * Math.PI) / 180
+      const localX = (dx * Math.cos(a) - dy * Math.sin(a)) / view.zoom + n.w / 2
+      const localY = (dx * Math.sin(a) + dy * Math.cos(a)) / view.zoom + n.h / 2
+      const hit = swimlanePoolIndexAt(n, localX, localY)
+      if (hit >= 0) selectedSwimlanePoolIndex.value = hit
+    }
   }
 
   const ctrl = event.ctrlKey || event.metaKey
@@ -3012,6 +3654,8 @@ function onNodePointerDown(event, n) {
   dragging.active = true
   dragging.startX = event.clientX
   dragging.startY = event.clientY
+  // 记录按下时的世界坐标：拖拽中滚轮缩放画布时，被拖图形仍严格贴合鼠标指针
+  dragging.grabWorld = toWorld(event.clientX, event.clientY)
   dragging.moved = false
   guides.value = []
   clearAutoConnect()
@@ -3025,6 +3669,31 @@ function toggleNodeInSelection(id) {
 }
 function onNodePointerLeave(n) {
   if (hoverNodeId.value === n.id) hoverNodeId.value = ''
+  // 从边缘＋号拖出连线期间保持锚点可见
+  if (plusDrag.active && plusDrag.hoverMode && plusDrag.nodeId === n.id) return
+  if (edgeHover.nodeId === n.id) clearEdgeHover()
+}
+function onHoverPlusPointerDown(n, event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  event.stopPropagation()
+  event.preventDefault()
+  hideShapeTip()
+  sidePicker.active = false
+  const side = edgeHover.side
+  const t = edgeHover.t
+  // 记录红点位置，拖拽期间保持可见；四边＋号逻辑保留（hoverMode 区分）
+  plusDrag.active = true
+  plusDrag.nodeId = n.id
+  plusDrag.side = side
+  plusDrag.t = t
+  plusDrag.hoverMode = true
+  plusDrag.startX = event.clientX
+  plusDrag.startY = event.clientY
+  plusDrag.moved = false
+  edgeHover.active = true
+  edgeHover.nodeId = n.id
+  edgeHover.side = side
+  edgeHover.t = t
 }
 function swimlaneScreenLayout(n) {
   const r = nodeScreenRect(n)
@@ -3061,9 +3730,12 @@ function swimlaneTitleHandleStyle(n, side) {
 }
 function swimlaneTitleBottomHandleStyle(n) {
   const lay = swimlaneLayout(n)
+  // 分割线左右铺满泳道图形边界（不再只居中在标题线区段，避免高度线偏移出图形）
   return {
     top: `${lay.titleBandH}px`,
-    left: `${((lay.line.x1 + lay.line.x2) / 2) * 100}%`,
+    left: '0px',
+    right: '0px',
+    width: '100%',
   }
 }
 /** 泳道表头高度拖拽线（bodyTop = 主标题带 + 表头高度），拖动持久保存到 node.headerH */
@@ -3087,7 +3759,32 @@ function startSubLineDrag(n, event) {
   subLineDrag.nodeId = n.id
   subLineDrag.startY = event.clientY
   subLineDrag.orig = lay.laneHeaderH
+  subLineDrag.origRaw = n.headerH === undefined ? null : n.headerH
   subLineDrag.moved = false
+}
+function swimlaneLabelResizerStyle(n) {
+  const lay = swimlaneLayout(n)
+  return {
+    left: `${lay.labelW}px`,
+    top: `${lay.bodyTop}px`,
+    height: `calc(100% - ${lay.bodyTop}px)`,
+  }
+}
+function startLabelResize(n, event) {
+  if (n.locked) return
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  const lay = swimlaneLayout(n)
+  if (!lay.horizontal) return
+  event.stopPropagation()
+  event.preventDefault()
+  selectedIds.value = new Set([n.id])
+  selectedEdgeIdx.value = -1
+  labelResize.active = true
+  labelResize.nodeId = n.id
+  labelResize.startX = event.clientX
+  labelResize.orig = lay.labelW
+  labelResize.origRaw = n.labelW === undefined ? null : n.labelW
+  labelResize.moved = false
 }
 function startTitleAreaDrag(n, mode, event) {
   if (n.locked) return
@@ -3103,6 +3800,7 @@ function startTitleAreaDrag(n, mode, event) {
   titleLineDrag.startX = event.clientX
   titleLineDrag.startY = event.clientY
   titleLineDrag.orig = { x1: lay.line.x1, x2: lay.line.x2, y: lay.titleBandH }
+  titleLineDrag.origRaw = n.titleLine && typeof n.titleLine === 'object' ? JSON.parse(JSON.stringify(n.titleLine)) : null
   titleLineDrag.moved = false
 }
 function swimlaneLaneDividers(n) {
@@ -3136,6 +3834,7 @@ function toggleSwimlaneOrientation() {
   const n = selectedSwimlane.value
   if (!n) return
   n.kind = n.kind === 'swimlane_h' ? 'swimlane_pool' : 'swimlane_h'
+  clampSelectedSwimlanePoolIndex()
   pushHistory()
 }
 function startLaneResize(n, index, event) {
@@ -3164,6 +3863,7 @@ function startLaneEdit(n, index) {
   if (!lane || !r || !vp) return
   selectedIds.value = new Set([n.id])
   selectedEdgeIdx.value = -1
+  selectedSwimlanePoolIndex.value = index
   laneEdit.active = true
   laneEdit.nodeId = n.id
   laneEdit.index = index
@@ -3249,6 +3949,41 @@ function cancelLaneEdit() {
 function updateSwimlaneTitle(n, val) {
   n.swimlaneTitle = String(val || '').slice(0, 40)
 }
+/** 泳道主标题 / 泳道表头样式字段（背景色、字号、字色、加粗） */
+function updateSwimlaneField(n, field, val) {
+  if (!n) return
+  if (field === 'titleBg') {
+    if (val && val !== '#ffffff') n.titleBg = val
+    else delete n.titleBg
+    return
+  }
+  if (field === 'titleColor') {
+    if (val && val !== '#334155') n.titleColor = val
+    else delete n.titleColor
+    return
+  }
+  if (field === 'headerColor') {
+    if (val && val !== '#334155') n.headerColor = val
+    else delete n.headerColor
+    return
+  }
+  if (field === 'titleFontSize' || field === 'headerFontSize') {
+    const num = Number(val)
+    if (!Number.isFinite(num)) return
+    const def = field === 'titleFontSize' ? 14 : 12
+    const clamped = Math.max(8, Math.min(72, Math.round(num)))
+    if (clamped === def) delete n[field]
+    else n[field] = clamped
+  }
+}
+function toggleSwimlaneBold(n, field) {
+  if (!n) return
+  const key = field === 'headerBold' ? 'headerBold' : 'titleBold'
+  const cur = n[key] !== false
+  if (!cur) delete n[key]
+  else n[key] = false
+  pushHistory()
+}
 function tableCells(n) {
   return normalizeTable(n.table).cells
 }
@@ -3312,18 +4047,24 @@ function onTableCellPointerDown(n, cell, event) {
 function tableCellStyle(n, cell) {
   const st = nodeResolvedStyle(n)
   const cs = normalizeTable(n.table).cellStyles?.[`${cell.r}-${cell.c}`] || {}
+  // 开启表头后：表头行统一浅灰背景 + 加粗（单元格自定义背景/粗体在表头行也让位给统一表头样式）
+  const isHeader = !!cell.header
   return {
     borderColor: st.stroke,
     color: cs.color || st.textColor || '#1e293b',
     gridRow: `${cell.r + 1} / span ${cell.rs}`,
     gridColumn: `${cell.c + 1} / span ${cell.cs}`,
-    background: cs.bg || undefined,
+    background: isHeader ? '#f1f5f9' : (cs.bg || undefined),
     fontFamily: cs.fontFamily ? `'${cs.fontFamily}', 'PingFang SC', sans-serif` : undefined,
     fontSize: cs.fontSize ? `${cs.fontSize}px` : undefined,
-    fontWeight: cs.bold ? 700 : undefined,
+    fontWeight: isHeader ? 700 : (cs.bold ? 700 : undefined),
     fontStyle: cs.italic ? 'italic' : undefined,
     textDecoration: `${cs.underline ? 'underline' : ''} ${cs.strike ? 'line-through' : ''}`.trim() || undefined,
-    justifyContent: cs.align === 'left' ? 'flex-start' : cs.align === 'right' ? 'flex-end' : undefined,
+    justifyContent: cs.align === 'center'
+      ? 'center'
+      : cs.align === 'right'
+        ? 'flex-end'
+        : 'flex-start',
   }
 }
 /** 插入列触发点位置：对齐第 index 条列分割线（0=最左边界，cols=最右边界） */
@@ -3524,7 +4265,7 @@ function tableSelectedCells() {
   return out
 }
 /** 给选中区域应用单元格样式 */
-function tableApplyStyle(field, value) {
+function tableApplyStyle(field, value, commit = true) {
   const n = selectedTable.value
   if (!n || n.locked) return
   const cells = tableSelectedCells()
@@ -3540,7 +4281,7 @@ function tableApplyStyle(field, value) {
     else delete styles[key]
   }
   n.table = normalizeTable({ ...t, cellStyles: styles })
-  pushHistory()
+  if (commit) pushHistory()
 }
 function tableToggleStyle(field) {
   const n = selectedTable.value
@@ -3569,6 +4310,15 @@ function tableStyleActive(field) {
   const cells = tableSelectedCells()
   const first = cells[0]
   return first ? !!t.cellStyles?.[`${first.r}-${first.c}`]?.[field] : false
+}
+function tableSelectedStyleValue(field, fallback = '') {
+  const n = selectedTable.value
+  if (!n) return fallback
+  const t = normalizeTable(n.table)
+  const first = tableSelectedCells()[0]
+  return first
+    ? (t.cellStyles?.[`${first.r}-${first.c}`]?.[field] ?? fallback)
+    : fallback
 }
 function tableEqualizeSelected() {
   const n = selectedTable.value
@@ -3602,9 +4352,9 @@ function tableColHandles(n) {
   const t = normalizeTable(n.table)
   let acc = 0
   const out = []
-  for (let i = 0; i < t.cols - 1; i++) {
+  for (let i = 0; i < t.cols; i++) {
     acc += t.colWidths[i]
-    out.push({ index: i + 1, ratio: acc })
+    out.push({ index: i + 1, ratio: Math.min(1, acc), edge: i === t.cols - 1 })
   }
   return out
 }
@@ -3612,9 +4362,9 @@ function tableRowHandles(n) {
   const t = normalizeTable(n.table)
   let acc = 0
   const out = []
-  for (let i = 0; i < t.rows - 1; i++) {
+  for (let i = 0; i < t.rows; i++) {
     acc += t.rowHeights[i]
-    out.push({ index: i + 1, ratio: acc })
+    out.push({ index: i + 1, ratio: Math.min(1, acc), edge: i === t.rows - 1 })
   }
   return out
 }
@@ -3669,9 +4419,6 @@ function commitCellEdit(n) {
 function cancelCellEdit() {
   cellEdit.active = false
   cellDraft.value = ''
-}
-function onTableColorInput(n, event) {
-  n.fill = event.target.value
 }
 function onNodeDblclick(event, n) {
   event.stopPropagation()
@@ -3769,6 +4516,7 @@ function startResize(dir, event, n) {
   resizing.startX = event.clientX
   resizing.startY = event.clientY
   resizing.orig = { x: n.x, y: n.y, w: n.w, h: n.h }
+  resizing.grabWorld = toWorld(event.clientX, event.clientY)
 }
 function startRotate(event, n) {
   if (event.button !== 0 && event.pointerType === 'mouse') return
@@ -3801,18 +4549,14 @@ function startConnectFromAnchor(n, side, event) {
   connecting.y2 = w.y
 }
 function startReconnect(edgeIdx, end, event) {
-  if (event.button !== 0 && event.pointerType === 'mouse') return
-  event.stopPropagation()
-  event.preventDefault()
-  const w = toWorld(event.clientX, event.clientY)
-  reconnect.active = true
-  reconnect.edgeIdx = edgeIdx
-  reconnect.end = end
-  reconnect.x = w.x
-  reconnect.y = w.y
+  // 连接点锁定：不允许通过拖动端点改变连接目标/连接点
+  event?.stopPropagation?.()
+  event?.preventDefault?.()
 }
 function beginDuplicateDrag() {
   const oldIds = dragging.originIds.filter((id) => local.nodes.some((n) => n.id === id))
+  dragging.duplicateSourceIds = [...oldIds]
+  dragging.preDuplicateSelection = [...selectedIds.value]
   const oldSet = new Set(oldIds)
   const map = new Map()
   const newly = []
@@ -3832,6 +4576,7 @@ function beginDuplicateDrag() {
       local.edges.push(copy)
     }
   }
+  dragging.createdIds = [...newly]
   dragging.originIds = newly
   dragging.origins = {}
   for (const id of newly) {
@@ -3854,7 +4599,7 @@ function onWindowPointerMove(event) {
     const dist = Math.hypot(event.clientX - plusDrag.startX, event.clientY - plusDrag.startY)
     if (!plusDrag.moved && dist > 6) {
       plusDrag.moved = true
-      const p = anchorPoint(n, plusDrag.side)
+      const p = anchorWorldPoint(n, { side: plusDrag.side, t: plusDrag.t })
       connecting.active = true
       connecting.from = n.id
       connecting.x1 = p.x
@@ -3877,10 +4622,10 @@ function onWindowPointerMove(event) {
     return
   }
   if (compositeEdit.drag.active) {
-    compositeEdit.pos = {
-      x: Math.max(4, compositeEdit.drag.origX + (event.clientX - compositeEdit.drag.startX)),
-      y: Math.max(4, compositeEdit.drag.origY + (event.clientY - compositeEdit.drag.startY)),
-    }
+    const dx = event.clientX - compositeEdit.drag.startX
+    const dy = event.clientY - compositeEdit.drag.startY
+    if (!compositeEdit.drag.moved && Math.hypot(dx, dy) > 2) compositeEdit.drag.moved = true
+    compositeEdit.pos = clampCompositeEditorPos(compositeEdit.drag.origX + dx, compositeEdit.drag.origY + dy)
     return
   }
   if (titleLineDrag.active) {
@@ -3913,6 +4658,15 @@ function onWindowPointerMove(event) {
     subLineDrag.moved = true
     return
   }
+  if (labelResize.active) {
+    const n = local.nodes.find((x) => x.id === labelResize.nodeId)
+    if (!n) { labelResize.active = false; return }
+    const maxLabelW = Math.min(240, Math.max(56, Math.round((Number(n.w) || 400) * 0.45)))
+    const width = labelResize.orig + (event.clientX - labelResize.startX) / view.zoom
+    n.labelW = Math.max(56, Math.min(maxLabelW, Math.round(width)))
+    labelResize.moved = true
+    return
+  }
   if (laneResize.active) {
     const n = local.nodes.find((x) => x.id === laneResize.nodeId)
     if (!n || !Array.isArray(n.pools)) { laneResize.active = false; return }
@@ -3942,18 +4696,27 @@ function onWindowPointerMove(event) {
     const arr = [...tableResize.orig]
     const li = tableResize.boundary - 1
     const ri = tableResize.boundary
-    const left = arr[li]
-    const right = arr[ri]
-    if (left === undefined || right === undefined) return
     const delta = isCol
       ? ((event.clientX - tableResize.startX) / view.zoom) / Math.max(1, n.w)
       : ((event.clientY - tableResize.startY) / view.zoom) / Math.max(1, n.h)
     const minR = 0.06
-    const d = Math.max(minR - left, Math.min(right - minR, delta))
-    arr[li] = left + d
-    arr[ri] = right - d
-    if (isCol) t.colWidths = arr
-    else t.rowHeights = arr
+    if (li < 0 || li >= arr.length) return
+    if (ri >= arr.length) {
+      // 表格最右/最下外边界：直接调整最后一项占比，保持总和为 1
+      const last = arr[li]
+      arr[li] = Math.max(minR, Math.min(1 - minR * (arr.length - 1), last + delta))
+    } else {
+      const left = arr[li]
+      const right = arr[ri]
+      if (left === undefined || right === undefined) return
+      const d = Math.max(minR - left, Math.min(right - minR, delta))
+      arr[li] = left + d
+      arr[ri] = right - d
+    }
+    const sum = arr.reduce((a, b) => a + b, 0) || 1
+    const norm = arr.map((v) => Math.round((v / sum) * 10000) / 10000)
+    if (isCol) t.colWidths = norm
+    else t.rowHeights = norm
     n.table = t
     tableResize.moved = true
     return
@@ -3973,12 +4736,25 @@ function onWindowPointerMove(event) {
       return event.clientX < sx - 18 || event.clientX > sx + sw + 18 || event.clientY < sy - 18 || event.clientY > sy + sh + 18
     })()
     if (cellDrag.moved && farOutside) {
+      const startX = cellDrag.startX
+      const startY = cellDrag.startY
+      const grab = cellDrag.grabWorld || toWorld(startX, startY)
       cellDrag.active = false
       cellDrag.nodeId = ''
+      cellDrag.moved = false
+      cellDrag.grabWorld = null
+      resetDraggingState()
       dragging.active = true
-      dragging.startX = cellDrag.startX
-      dragging.startY = cellDrag.startY
+      dragging.primaryId = n.id
+      dragging.originIds = [n.id]
+      dragging.origins = { [n.id]: { x: n.x, y: n.y } }
+      dragging.startX = startX
+      dragging.startY = startY
+      dragging.grabWorld = grab
       dragging.moved = true
+      const cur = toWorld(event.clientX, event.clientY)
+      applyDraggedPositions(cur.x - grab.x, cur.y - grab.y)
+      updateAutoConnect(n.id)
       return
     }
     if (cellDrag.moved) {
@@ -4016,6 +4792,19 @@ function onWindowPointerMove(event) {
     }
     return
   }
+  if (edgePathDrag.active) {
+    const edge = local.edges[edgePathDrag.edgeIdx]
+    if (!edge) { edgePathDrag.active = false; return }
+    const dx = (event.clientX - edgePathDrag.startX) / view.zoom
+    const dy = (event.clientY - edgePathDrag.startY) / view.zoom
+    if (!edgePathDrag.moved && Math.hypot(dx, dy) < 3) return
+    edgePathDrag.moved = true
+    edge.pathOffset = {
+      x: Math.round(edgePathDrag.origX + dx),
+      y: Math.round(edgePathDrag.origY + dy),
+    }
+    return
+  }
   if (connecting.active) {
     const w = toWorld(event.clientX, event.clientY)
     connecting.x2 = w.x
@@ -4047,8 +4836,9 @@ function onWindowPointerMove(event) {
   if (resizing.active) {
     const n = local.nodes.find((x) => x.id === resizing.nodeId)
     if (!n || !resizing.orig) return
-    const dx = (event.clientX - resizing.startX) / view.zoom
-    const dy = (event.clientY - resizing.startY) / view.zoom
+    const cur = resizing.grabWorld ? toWorld(event.clientX, event.clientY) : null
+    const dx = cur && resizing.grabWorld ? cur.x - resizing.grabWorld.x : (event.clientX - resizing.startX) / view.zoom
+    const dy = cur && resizing.grabWorld ? cur.y - resizing.grabWorld.y : (event.clientY - resizing.startY) / view.zoom
     const o = resizing.orig
     const shape = shapeKindOf(n)
     const minW = shape === 'text' ? 32 : 32
@@ -4073,16 +4863,41 @@ function onWindowPointerMove(event) {
       if (resizing.dir.includes('w')) x = o.x + o.w - width
       if (resizing.dir.includes('n')) y = o.y + o.h - height
     }
+    // 拖拽缩放时与拖拽移动一致：与其它图形对齐参考线 + 自动吸附
+    const others = local.nodes.filter((other) => other.id !== n.id)
+    const { bestX, bestY } = findAlignment(x, x + width, y, y + height, others)
+    let useX = null
+    let useY = null
+    if (bestX && (resizing.dir.includes('e') || resizing.dir.includes('w'))) {
+      if (resizing.dir.includes('w')) {
+        const nw = width - bestX.diff
+        if (nw >= minW) { x += bestX.diff; width = nw; useX = bestX }
+      } else {
+        const nw = width + bestX.diff
+        if (nw >= minW) { width = nw; useX = bestX }
+      }
+    }
+    if (bestY && (resizing.dir.includes('n') || resizing.dir.includes('s'))) {
+      if (resizing.dir.includes('n')) {
+        const nh = height - bestY.diff
+        if (nh >= minH) { y += bestY.diff; height = nh; useY = bestY }
+      } else {
+        const nh = height + bestY.diff
+        if (nh >= minH) { height = nh; useY = bestY }
+      }
+    }
     n.x = Math.round(x)
     n.y = Math.round(y)
     n.w = Math.round(width)
     n.h = Math.round(height)
+    guides.value = alignmentGuideLines(useX, useY)
     resizing.moved = true
     return
   }
   if (dragging.active) {
-    const rawDx = (event.clientX - dragging.startX) / view.zoom
-    const rawDy = (event.clientY - dragging.startY) / view.zoom
+    const cur = dragging.grabWorld ? toWorld(event.clientX, event.clientY) : null
+    const rawDx = cur && dragging.grabWorld ? cur.x - dragging.grabWorld.x : (event.clientX - dragging.startX) / view.zoom
+    const rawDy = cur && dragging.grabWorld ? cur.y - dragging.grabWorld.y : (event.clientY - dragging.startY) / view.zoom
     if (!dragging.moved) {
       if (Math.abs(event.clientX - dragging.startX) + Math.abs(event.clientY - dragging.startY) < 3) return
       dragging.moved = true
@@ -4111,18 +4926,49 @@ function onWindowPointerMove(event) {
 }
 function onWindowPointerUp(event) {
   if (!props.open) return
+  const cancelled = event.type === 'pointercancel'
   if (plusDrag.active) {
     const moved = plusDrag.moved
     const nodeId = plusDrag.nodeId
+    const anchorSide = plusDrag.side
+    const anchorT = plusDrag.t
     plusDrag.active = false
     plusDrag.moved = false
+    plusDrag.hoverMode = false
     if (moved) {
-      suppressSideClickUntil = Date.now() + 350
       connecting.active = false
       connectTargetId.value = ''
-      const target = nodeIdAt(event.clientX, event.clientY, nodeId)
-      if (target) createEdge(nodeId, target)
+      if (!cancelled) {
+        suppressSideClickUntil = Date.now() + 350
+        const target = nodeIdAt(event.clientX, event.clientY, nodeId)
+        if (target) {
+          const extra = { fromAnchor: { side: anchorSide, t: anchorT } }
+          const targetNode = local.nodes.find((x) => x.id === target)
+          if (targetNode) {
+            const w = toWorld(event.clientX, event.clientY)
+            extra.toAnchor = anchorFromWorldPoint(targetNode, w.x, w.y)
+          }
+          createEdge(nodeId, target, extra)
+        }
+      }
     }
+    clearEdgeHover()
+    return
+  }
+  if (edgePathDrag.active) {
+    const moved = edgePathDrag.moved
+    const edge = local.edges[edgePathDrag.edgeIdx]
+    if (cancelled && edge) {
+      if (edgePathDrag.had) edge.pathOffset = { x: edgePathDrag.origX, y: edgePathDrag.origY }
+      else delete edge.pathOffset
+    }
+    edgePathDrag.active = false
+    edgePathDrag.edgeIdx = -1
+    edgePathDrag.had = false
+    edgePathDrag.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (templateDrag.active) {
@@ -4132,60 +4978,126 @@ function onWindowPointerUp(event) {
     templateDrag.active = false
     templateDrag.moved = false
     if (moved) {
-      suppressTemplateClickUntil = Date.now() + 350
       hideTemplatePreview()
       openMenu.value = ''
-      const rect = viewportEl.value?.getBoundingClientRect()
-      if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-        insertTemplateAt(id, toWorld(x, y))
+      if (!cancelled) {
+        suppressTemplateClickUntil = Date.now() + 350
+        const rect = viewportEl.value?.getBoundingClientRect()
+        if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+          insertTemplateAt(id, toWorld(x, y))
+        }
       }
     }
     return
   }
   if (compositeEdit.drag.active) {
-    compositeEdit.pos = {
-      x: Math.max(4, compositeEdit.drag.origX + (event.clientX - compositeEdit.drag.startX)),
-      y: Math.max(4, compositeEdit.drag.origY + (event.clientY - compositeEdit.drag.startY)),
+    const drag = compositeEdit.drag
+    if (cancelled) {
+      compositeEdit.pos = drag.prevPos ? { ...drag.prevPos } : null
+    } else {
+      compositeEdit.pos = clampCompositeEditorPos(
+        drag.origX + (event.clientX - drag.startX),
+        drag.origY + (event.clientY - drag.startY),
+      )
     }
+    drag.active = false
+    drag.moved = false
+    drag.hadPos = false
+    drag.prevPos = null
+    guides.value = []
+    clearAutoConnect()
     return
   }
   if (titleLineDrag.active) {
     const moved = titleLineDrag.moved
+    const n = local.nodes.find((x) => x.id === titleLineDrag.nodeId)
+    if (cancelled && n) {
+      if (titleLineDrag.origRaw === null) delete n.titleLine
+      else n.titleLine = JSON.parse(JSON.stringify(titleLineDrag.origRaw))
+    }
     titleLineDrag.active = false
     titleLineDrag.nodeId = ''
-    if (moved) pushHistory()
-    return
-  }
-  if (compositeEdit.drag.active) {
-    compositeEdit.drag.active = false
+    titleLineDrag.origRaw = null
+    titleLineDrag.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (subLineDrag.active) {
     const moved = subLineDrag.moved
+    const n = local.nodes.find((x) => x.id === subLineDrag.nodeId)
+    if (cancelled && n) {
+      if (subLineDrag.origRaw === null) delete n.headerH
+      else n.headerH = subLineDrag.origRaw
+    }
     subLineDrag.active = false
     subLineDrag.nodeId = ''
-    if (moved) pushHistory()
+    subLineDrag.origRaw = null
+    subLineDrag.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
+    return
+  }
+  if (labelResize.active) {
+    const moved = labelResize.moved
+    const n = local.nodes.find((x) => x.id === labelResize.nodeId)
+    if (cancelled && n) {
+      if (labelResize.origRaw === null) delete n.labelW
+      else n.labelW = labelResize.origRaw
+    }
+    labelResize.active = false
+    labelResize.nodeId = ''
+    labelResize.origRaw = null
+    labelResize.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (laneResize.active) {
     const moved = laneResize.moved
+    const n = local.nodes.find((x) => x.id === laneResize.nodeId)
+    if (cancelled && n) {
+      const orig = laneResize.orig
+      n.pools = (n.pools || []).map((pool, idx) => ({ ...pool, size: Number(orig[idx]) || pool.size }))
+    }
     laneResize.active = false
     laneResize.nodeId = ''
     laneResize.index = -1
-    if (moved) pushHistory()
+    laneResize.orig = []
+    laneResize.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (tableResize.active) {
     const moved = tableResize.moved
+    const n = local.nodes.find((x) => x.id === tableResize.nodeId)
+    if (cancelled && n) {
+      const t = normalizeTable(n.table)
+      if (tableResize.axis === 'col') t.colWidths = [...tableResize.orig]
+      else t.rowHeights = [...tableResize.orig]
+      n.table = normalizeTable(t)
+    }
     tableResize.active = false
     tableResize.nodeId = ''
-    if (moved) pushHistory()
+    tableResize.orig = []
+    tableResize.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (cellDrag.active) {
     cellDrag.active = false
     cellDrag.nodeId = ''
     cellDrag.moved = false
+    resetDraggingState()
+    guides.value = []
+    clearAutoConnect()
     return
   }
   if (paletteDrag.active) {
@@ -4194,7 +5106,7 @@ function onWindowPointerUp(event) {
     const y = event.clientY
     paletteDrag.active = false
     paletteDrag.moved = false
-    if (moved) {
+    if (moved && !cancelled) {
       const rect = viewportEl.value?.getBoundingClientRect()
       if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
         createShapeAtClient(kind, x, y, { edit: !isCompositeKind(kind) && !isTableKind(kind) })
@@ -4204,52 +5116,73 @@ function onWindowPointerUp(event) {
   }
   if (edgeLabelDrag.active) {
     const moved = edgeLabelDrag.moved
+    const edge = local.edges[edgeLabelDrag.edgeIdx]
+    if (cancelled && edge) {
+      if (edgeLabelDrag.had) edge.labelOffset = { x: edgeLabelDrag.origX, y: edgeLabelDrag.origY }
+      else delete edge.labelOffset
+    }
     edgeLabelDrag.active = false
     edgeLabelDrag.edgeIdx = -1
-    if (moved) pushHistory()
+    edgeLabelDrag.had = false
+    edgeLabelDrag.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (connecting.active) {
-    const target = nodeIdAt(event.clientX, event.clientY, connecting.from)
     const from = connecting.from
+    const target = cancelled ? '' : nodeIdAt(event.clientX, event.clientY, from)
     connecting.active = false
+    connecting.from = ''
     connectTargetId.value = ''
-    if (target) createEdge(from, target)
+    if (target) {
+      const extra = {}
+      const targetNode = local.nodes.find((x) => x.id === target)
+      if (targetNode) {
+        const w = toWorld(event.clientX, event.clientY)
+        extra.toAnchor = anchorFromWorldPoint(targetNode, w.x, w.y)
+      }
+      createEdge(from, target, extra)
+    }
     return
   }
   if (reconnect.active) {
-    const edge = local.edges[reconnect.edgeIdx]
-    const end = reconnect.end
-    const exclude = edge ? (end === 'to' ? edge.from : edge.to) : ''
-    const target = nodeIdAt(event.clientX, event.clientY, exclude)
+    // 连接点锁定：拖动图形或连线端点不允许变更连接目标/连接点，仅重置状态
     reconnect.active = false
-    if (edge && target) {
-      const nextFrom = end === 'from' ? target : edge.from
-      const nextTo = end === 'to' ? target : edge.to
-      if (nextFrom !== nextTo) {
-        const duplicate = local.edges.some((e, i) => i !== reconnect.edgeIdx && e.from === nextFrom && e.to === nextTo)
-        if (!duplicate) {
-          edge.from = nextFrom
-          edge.to = nextTo
-          pushHistory()
-        }
-      }
-    }
+    reconnect.edgeIdx = -1
+    reconnect.end = 'to'
     return
   }
   if (rotating.active) {
     const moved = rotating.moved
+    const n = local.nodes.find((x) => x.id === rotating.nodeId)
+    if (cancelled && n) n.rotation = rotating.orig
     rotating.active = false
     rotating.nodeId = ''
-    if (moved) pushHistory()
+    rotating.moved = false
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (resizing.active) {
     const moved = resizing.moved
+    const n = local.nodes.find((x) => x.id === resizing.nodeId)
+    if (cancelled && n && resizing.orig) {
+      n.x = resizing.orig.x
+      n.y = resizing.orig.y
+      n.w = resizing.orig.w
+      n.h = resizing.orig.h
+    }
     resizing.active = false
     resizing.nodeId = ''
     resizing.orig = null
-    if (moved) pushHistory()
+    resizing.moved = false
+    resizing.grabWorld = null
+    guides.value = []
+    clearAutoConnect()
+    if (moved && !cancelled) pushHistory()
     return
   }
   if (dragging.active) {
@@ -4257,22 +5190,35 @@ function onWindowPointerUp(event) {
     const primaryId = dragging.primaryId
     const collapseId = dragging.collapseId
     const ctrlPending = dragging.ctrlPending
+    if (cancelled) {
+      const createdIds = [...dragging.createdIds]
+      if (createdIds.length) {
+        const createdSet = new Set(createdIds)
+        local.nodes = local.nodes.filter((n) => !createdSet.has(n.id))
+        local.edges = local.edges.filter((e) => !createdSet.has(e.from) && !createdSet.has(e.to))
+        selectedIds.value = new Set(dragging.preDuplicateSelection)
+      }
+      for (const [id, orig] of Object.entries(dragging.origins)) {
+        const n = local.nodes.find((x) => x.id === id)
+        if (n && orig) {
+          n.x = orig.x
+          n.y = orig.y
+        }
+      }
+      resetDraggingState()
+      guides.value = []
+      clearAutoConnect()
+      return
+    }
     const shouldAutoConnect = moved && !ctrlPending && autoConnect.active && autoConnect.to && dragging.originIds.includes(primaryId)
     const autoTo = shouldAutoConnect ? autoConnect.to : ''
     dragging.active = false
-    dragging.primaryId = ''
-    dragging.originIds = []
-    dragging.origins = {}
-    dragging.moved = false
-    dragging.duplicate = false
-    dragging.ctrlPending = false
-    dragging.collapseId = ''
     guides.value = []
     clearAutoConnect()
     if (moved) {
       if (autoTo && primaryId) {
         const exists = local.edges.some((e) => e.from === primaryId && e.to === autoTo)
-        if (!exists) local.edges.push({ from: primaryId, to: autoTo, label: '' })
+        if (!exists) local.edges.push(makeEdge(primaryId, autoTo))
       }
       pushHistory()
     } else if (ctrlPending && primaryId) {
@@ -4280,6 +5226,7 @@ function onWindowPointerUp(event) {
     } else if (collapseId) {
       selectedIds.value = new Set([collapseId])
     }
+    resetDraggingState()
     return
   }
   if (marquee.active) {
@@ -4292,6 +5239,12 @@ function onWindowPointerUp(event) {
     const y2 = Math.max(marquee.startY, marquee.curY)
     marquee.active = false
     marquee.moved = false
+    marquee.baseIds = []
+    if (cancelled) {
+      selectedIds.value = new Set(base)
+      selectedEdgeIdx.value = -1
+      return
+    }
     if (moved && rect) {
       const wx1 = (x1 - view.x) / view.zoom
       const wy1 = (y1 - view.y) / view.zoom
@@ -4312,7 +5265,17 @@ function onWindowPointerUp(event) {
     const moved = panning.moved
     const button = panning.button
     const nodeId = panning.nodeId
+    const origX = panning.origX
+    const origY = panning.origY
     panning.active = false
+    panning.moved = false
+    panning.button = 0
+    panning.nodeId = ''
+    if (cancelled) {
+      view.x = origX
+      view.y = origY
+      return
+    }
     if (button === 2) {
       if (moved) suppressCtxUntil = Date.now() + 400
       else openContextMenu(nodeId, event.clientX, event.clientY)
@@ -4333,6 +5296,22 @@ function selectEdge(idx, event) {
   selectedIds.value = new Set()
   connectFrom.value = ''
   closeMenus()
+}
+function onEdgeHitPointerDown(idx, event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  event.stopPropagation()
+  event.preventDefault()
+  selectEdge(idx, event)
+  const edge = local.edges[idx]
+  if (!edge) return
+  edgePathDrag.active = true
+  edgePathDrag.edgeIdx = Number(idx)
+  edgePathDrag.startX = event.clientX
+  edgePathDrag.startY = event.clientY
+  edgePathDrag.origX = Number(edge.pathOffset?.x) || 0
+  edgePathDrag.origY = Number(edge.pathOffset?.y) || 0
+  edgePathDrag.had = !!edge.pathOffset
+  edgePathDrag.moved = false
 }
 function startEditLabel(n) {
   if (n.locked) return
@@ -4437,7 +5416,7 @@ function edgeMidGeometry(edge) {
   const from = local.nodes.find((n) => n.id === edge.from)
   const to = local.nodes.find((n) => n.id === edge.to)
   if (!from || !to) return null
-  return edgeGeometry(from, to, edge.routing || 'curve')
+  return edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
 }
 function startEdgeLabelEditAt(idx, event, fromLabel = false) {
   const edge = local.edges[idx]
@@ -4526,6 +5505,7 @@ function startEdgeLabelDrag(idx, event) {
   edgeLabelDrag.startY = event.clientY
   edgeLabelDrag.moved = false
   const off = edge.labelOffset || { x: 0, y: 0 }
+  edgeLabelDrag.had = !!edge.labelOffset
   edgeLabelDrag.origX = Number(off.x) || 0
   edgeLabelDrag.origY = Number(off.y) || 0
 }
@@ -4544,23 +5524,18 @@ function createShapeAtClient(kind, clientX, clientY, { edit = true, offsetX = 0,
   const w = toWorld(clientX, clientY)
   const x = snap(w.x - meta.w / 2 + offsetX)
   const y = snap(w.y - meta.h / 2 + offsetY)
-  const node = createBoardShape(kind, x, y, meta.label || '节点')
+  // 新建图形不展示默认文字（label 留空，双击后再输入）
+  const node = createBoardShape(kind, x, y, '')
   ensureKindData(node)
-  // 汇合点 / 集合点等不规则图形：取消中间默认文字，附属文字默认放图形下方
-  if (isDescOnlyKind(kind)) {
-    node.desc = { ...(node.desc || {}), bottom: node.label || meta.label || '' }
-    node.label = ''
-  }
+  // 未选中图形时配置的默认文字样式：新建文字/图形默认按此展示
+  applyDefaultTextStyle(node)
   local.nodes.push(node)
   selectedIds.value = new Set([node.id])
   selectedEdgeIdx.value = -1
   editingNodeId.value = ''
   connectFrom.value = ''
   pushHistory()
-  if (edit && !isCompositeKind(node.kind) && !isTableKind(node.kind)) {
-    if (isDescOnlyKind(node.kind)) startDescEdit(node, 'bottom')
-    else startEditLabel(node)
-  }
+  void edit
   return node
 }
 function addShape(kind) {
@@ -4588,7 +5563,7 @@ function insertKind(kind) {
   }
   addShape(kind)
 }
-function createEdge(from, to) {
+function createEdge(from, to, extra = {}) {
   if (!from || !to || from === to) return null
   if (!local.nodes.some((n) => n.id === from) || !local.nodes.some((n) => n.id === to)) return null
   const existingIdx = local.edges.findIndex((e) => e.from === from && e.to === to)
@@ -4596,7 +5571,7 @@ function createEdge(from, to) {
     selectEdge(existingIdx)
     return null
   }
-  local.edges.push({ from, to, label: '' })
+  local.edges.push(makeEdge(from, to, extra))
   selectEdge(local.edges.length - 1)
   pushHistory()
   return local.edges.length - 1
@@ -4719,16 +5694,30 @@ function chooseShape(kind) {
   pushHistory()
 }
 function chooseFontSize(size) {
+  const val0 = Number(size) || 14
   const targets = writableTargets()
-  if (!targets.length) { openDropdown.value = ''; return }
-  const val = Number(size) || 14
-  for (const n of targets) n.fontSize = val
+  if (!targets.length) {
+    openDropdown.value = ''
+    if (isDefaultsMode.value) {
+      local.settings.defaults = { ...(local.settings.defaults || {}), textFontSize: val0 }
+      scheduleAutoSave()
+    }
+    return
+  }
+  for (const n of targets) n.fontSize = val0
   openDropdown.value = ''
   pushHistory()
 }
 function chooseFontFamily(id) {
   const targets = writableTargets()
-  if (!targets.length) { openDropdown.value = ''; return }
+  if (!targets.length) {
+    openDropdown.value = ''
+    if (isDefaultsMode.value) {
+      local.settings.defaults = { ...(local.settings.defaults || {}), textFontFamily: id || '' }
+      scheduleAutoSave()
+    }
+    return
+  }
   for (const n of targets) {
     if (id) n.fontFamily = id
     else delete n.fontFamily
@@ -4748,6 +5737,10 @@ function applyNodePreset(preset) {
 }
 function onNodeColorInput(field, event) {
   const targets = writableTargets()
+  if (field === 'fill' && targets.length === 1 && targets[0].kind === 'table') {
+    tableApplyStyle('bg', event.target.value, false)
+    return
+  }
   for (const n of targets) n[field] = event.target.value
 }
 function onNodeNumberInput(field, event) {
@@ -4758,6 +5751,15 @@ function onNodeNumberInput(field, event) {
 }
 function onToolbarColorInput(field, event) {
   const targets = writableTargets()
+  if (field === 'fill' && targets.length === 1 && targets[0].kind === 'table') {
+    tableApplyStyle('bg', event.target.value, false)
+    return
+  }
+  if (!targets.length && field === 'textColor' && isDefaultsMode.value) {
+    local.settings.defaults = { ...(local.settings.defaults || {}), textColor: event.target.value }
+    scheduleAutoSave()
+    return
+  }
   for (const n of targets) n[field] = event.target.value
 }
 function onToolbarNumberInput(field, event) {
@@ -4765,6 +5767,14 @@ function onToolbarNumberInput(field, event) {
   const val = Number(event.target.value)
   if (!Number.isFinite(val)) return
   for (const n of targets) n[field] = val
+}
+function onToolbarColorChange() {
+  if (!writableTargets().length && isDefaultsMode.value) return
+  pushHistory()
+}
+function onToolbarEdgeColorChange() {
+  if (!targetEdges().length && isDefaultsMode.value) return
+  pushHistory()
 }
 function toggleNodeFlag(field) {
   const targets = writableTargets()
@@ -4813,17 +5823,60 @@ function onEdgeColorInput(event) {
 }
 function onToolbarEdgeColorInput(event) {
   const edges = targetEdges()
+  if (!edges.length && isDefaultsMode.value) {
+    local.settings.defaults = { ...(local.settings.defaults || {}), edgeColor: event.target.value }
+    scheduleAutoSave()
+    return
+  }
   for (const e of edges) e.color = event.target.value
+}
+/** 应用 UML 关系样式（继承/实现/关联/聚合/组合/依赖），自动匹配实线/虚线 */
+function applyEdgeUml(id) {
+  const edges = targetEdges()
+  openDropdown.value = ''
+  if (!edges.length) return
+  const spec = BOARD_UML_STYLES.find((s) => s.id === id)
+  for (const e of edges) {
+    if (!id || e.uml === id) delete e.uml
+    else e.uml = id
+    if (spec) {
+      e.lineStyle = spec.dash ? 'dashed' : 'solid'
+      if (spec.dash) e.dashed = true
+      else delete e.dashed
+      e.arrowEnd = true
+    }
+  }
+  pushHistory()
 }
 function applyEdgeLineStyle(id) {
   const edges = targetEdges()
   openDropdown.value = ''
-  if (!edges.length) return
+  if (!edges.length) {
+    if (isDefaultsMode.value) {
+      local.settings.defaults = { ...(local.settings.defaults || {}), edgeLineStyle: id }
+      scheduleAutoSave()
+    }
+    return
+  }
   for (const e of edges) {
     e.lineStyle = id
     if (['dashed', 'dotted', 'dashdot', 'hand-dashed'].includes(id)) e.dashed = true
     else delete e.dashed
   }
+  pushHistory()
+}
+function applyEdgeRouting(id) {
+  if (!['straight', 'elbow', 'curve'].includes(id)) id = 'elbow'
+  const edges = targetEdges()
+  openDropdown.value = ''
+  if (!edges.length) {
+    if (isDefaultsMode.value) {
+      local.settings.defaults = { ...(local.settings.defaults || {}), edgeRouting: id }
+      scheduleAutoSave()
+    }
+    return
+  }
+  for (const e of edges) e.routing = id
   pushHistory()
 }
 function onEdgeFlagChange(field, value) {
@@ -4951,6 +6004,8 @@ function onPlusPointerDown(n, side, event) {
   plusDrag.active = true
   plusDrag.nodeId = n.id
   plusDrag.side = side
+  plusDrag.t = 0.5
+  plusDrag.hoverMode = false
   plusDrag.startX = event.clientX
   plusDrag.startY = event.clientY
   plusDrag.moved = false
@@ -4983,7 +6038,7 @@ function copyNodeContentForClone(src, dest) {
   dest.label = src.label
   dest.w = src.w
   dest.h = src.h
-  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'desc']) {
+  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'labelW', 'desc', 'titleBg', 'titleFontSize', 'titleColor', 'titleBold', 'headerFontSize', 'headerColor', 'headerBold']) {
     if (src[k] !== undefined) dest[k] = JSON.parse(JSON.stringify(src[k]))
   }
 }
@@ -4994,7 +6049,11 @@ function createFromSide(sourceId, side, kind = '') {
   if (useKind === 'image' && kind === 'image') return null
   const meta = getShapeMeta(useKind)
   const node = createBoardShape(useKind, 0, 0, meta.label || '节点')
-  if (useKind === shapeKindOf(src)) copyNodeContentForClone(src, node)
+  if (useKind === shapeKindOf(src)) {
+    copyNodeContentForClone(src, node)
+  } else if (shapeKindOf(node) === 'text') {
+    applyDefaultTextStyle(node)
+  }
   ensureKindData(node)
   const pos = sidePosition(src, side, node.w, node.h)
   node.x = snap(pos.x)
@@ -5002,7 +6061,7 @@ function createFromSide(sourceId, side, kind = '') {
   local.nodes.push(node)
   const from = (side === 'left' || side === 'top') ? node.id : src.id
   const to = (side === 'left' || side === 'top') ? src.id : node.id
-  local.edges.push({ from, to, label: '' })
+  local.edges.push(makeEdge(from, to))
   selectedIds.value = new Set([node.id])
   selectedEdgeIdx.value = -1
   pushHistory()
@@ -5041,23 +6100,28 @@ function openCompositeEditor(n) {
 /** 拖动复合图形编辑浮层（按住标题栏），不覆盖原图形位置由用户自由摆放 */
 function startCompositeEditorDrag(event) {
   if (event.button !== 0 && event.pointerType === 'mouse') return
-  const style = compositeEditorStyle
-  compositeEdit.pos = compositeEdit.pos || { x: parseFloat(style.left) || 20, y: parseFloat(style.top) || 20 }
+  event.preventDefault()
+  const vpRect = viewportEl.value?.getBoundingClientRect()
+  const editorRect = compositeEditorEl.value?.getBoundingClientRect()
+  const style = compositeEditorStyle.value || {}
+  const x = vpRect && editorRect ? editorRect.left - vpRect.left : parseFloat(style.left) || 20
+  const y = vpRect && editorRect ? editorRect.top - vpRect.top : parseFloat(style.top) || 20
+  const hadPos = compositeEdit.pos !== null
+  const prevPos = compositeEdit.pos ? { ...compositeEdit.pos } : null
+  compositeEdit.pos = { x, y }
   compositeEdit.drag.active = true
+  compositeEdit.drag.moved = false
   compositeEdit.drag.startX = event.clientX
   compositeEdit.drag.startY = event.clientY
   compositeEdit.drag.origX = compositeEdit.pos.x
   compositeEdit.drag.origY = compositeEdit.pos.y
+  compositeEdit.drag.hadPos = hadPos
+  compositeEdit.drag.prevPos = prevPos
 }
 function tableAddRow(n) {
   const t = normalizeTable(n.table)
   if (t.rows >= 20) return
-  const oldRows = t.rows
-  t.rows += 1
-  t.cells.push(Array.from({ length: t.cols }, () => ''))
-  t.rowHeights = t.rowHeights.map((v) => v * (oldRows / t.rows))
-  t.rowHeights.push(1 / t.rows)
-  n.table = normalizeTable(t)
+  n.table = tableInsertRow(t, t.rows)
   pushHistory()
 }
 function tableDelRow(n) {
@@ -5072,12 +6136,7 @@ function tableDelRow(n) {
 function tableAddCol(n) {
   const t = normalizeTable(n.table)
   if (t.cols >= 12) return
-  const oldCols = t.cols
-  t.cols += 1
-  for (const row of t.cells) row.push('')
-  t.colWidths = t.colWidths.map((v) => v * (oldCols / t.cols))
-  t.colWidths.push(1 / t.cols)
-  n.table = normalizeTable(t)
+  n.table = tableInsertCol(t, t.cols)
   pushHistory()
 }
 function tableDelCol(n) {
@@ -5160,7 +6219,76 @@ function ensurePools(n) {
 /** 重置泳池背景色为默认（恢复素净底色） */
 function resetPoolColor(n) {
   if (!n || n.locked || !Array.isArray(n.pools) || !n.pools.length) return
-  for (const p of n.pools) p.color = '#4f46e5'
+  const i = selectedSwimlanePoolIndex.value
+  if (n.pools[i]) n.pools[i].color = 'transparent'
+  pushHistory()
+}
+/** UML 类/枚举/接口编辑 */
+function updateUmlName(n, val) {
+  if (!n || n.locked) return
+  n.uml = normalizeUmlData({ ...(n.uml || defaultUmlData(n.kind)), name: val }, n.kind)
+}
+function updateUmlLine(n, field, index, val) {
+  if (!n || n.locked) return
+  const data = normalizeUmlData(n.uml, n.kind)
+  if (!Array.isArray(data[field])) return
+  data[field][index] = String(val || '').slice(0, 120)
+  n.uml = data
+}
+function umlAddLine(n, field, seed) {
+  if (!n || n.locked) return
+  const data = normalizeUmlData(n.uml, n.kind)
+  if (!Array.isArray(data[field])) return
+  data[field].push(String(seed || ''))
+  n.uml = data
+  pushHistory()
+}
+function umlDelLine(n, field, index) {
+  if (!n || n.locked) return
+  const data = normalizeUmlData(n.uml, n.kind)
+  if (!Array.isArray(data[field])) return
+  data[field].splice(index, 1)
+  n.uml = data
+  pushHistory()
+}
+/** 思维导图 / 树形图节点操作 */
+function mindHasChildren(n) {
+  return local.edges.some((e) => e.from === n.id)
+}
+function mindHasParent(n) {
+  return local.edges.some((e) => e.to === n.id)
+}
+function mindAddChild(parent) {
+  if (!parent || parent.locked) return
+  const horizontal = parent.dir === 'v' || parent.dir === 'vertical'
+  const child = createBoardShape(parent.kind, parent.x + (horizontal ? 0 : parent.w + 60), parent.y + (horizontal ? parent.h + 52 : 0), '')
+  child.dir = parent.dir || 'h'
+  ensureKindData(child)
+  local.nodes.push(child)
+  local.edges.push({ from: parent.id, to: child.id, label: '' })
+  delete parent.collapsed
+  selectedIds.value = new Set([child.id])
+  pushHistory()
+}
+function mindToggleCollapse(n) {
+  if (!n || n.locked) return
+  if (n.collapsed) delete n.collapsed
+  else n.collapsed = true
+  pushHistory()
+}
+function mindDelNode(n) {
+  if (!n || n.locked) return
+  const removeIds = new Set([n.id])
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const e of local.edges) {
+      if (removeIds.has(e.from) && !removeIds.has(e.to)) { removeIds.add(e.to); changed = true }
+    }
+  }
+  local.nodes = local.nodes.filter((x) => !removeIds.has(x.id))
+  local.edges = local.edges.filter((e) => !removeIds.has(e.from) && !removeIds.has(e.to))
+  selectedIds.value = new Set()
   pushHistory()
 }
 function updatePool(n, i, field, val) {
@@ -5173,12 +6301,16 @@ function poolAdd(n) {
   const pools = ensurePools(n)
   if (pools.length >= 8) return
   pools.push({ id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: `泳池 ${pools.length + 1}`, color: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6'][pools.length % 6], size: 1 })
+  clampSelectedSwimlanePoolIndex()
   pushHistory()
 }
 function poolDel(n, i) {
   const pools = ensurePools(n)
   if (pools.length <= 1) return
+  const selected = selectedSwimlane.value?.id === n.id ? selectedSwimlanePoolIndex.value : -1
   pools.splice(i, 1)
+  if (selected > i) selectedSwimlanePoolIndex.value = selected - 1
+  clampSelectedSwimlanePoolIndex()
   pushHistory()
 }
 
@@ -5249,7 +6381,7 @@ async function insertImageFile(file) {
       local.nodes.push(node)
       const from = (sideInfo.side === 'left' || sideInfo.side === 'top') ? node.id : src.id
       const to = (sideInfo.side === 'left' || sideInfo.side === 'top') ? src.id : node.id
-      local.edges.push({ from, to, label: '' })
+      local.edges.push(makeEdge(from, to))
     }
   }
   if (!node.x && !node.y) {
@@ -5468,6 +6600,44 @@ watch(
   (isOpen) => { if (isOpen) attachWheel(); else detachWheel() },
 )
 
+function disconnectCompositeResizeObserver() {
+  if (compositeResizeObserver) {
+    compositeResizeObserver.disconnect()
+    compositeResizeObserver = null
+  }
+}
+function syncCompositeEditorSize() {
+  const el = compositeEditorEl.value
+  if (!el) return
+  compositeEditorSize.w = el.offsetWidth
+  compositeEditorSize.h = el.offsetHeight
+}
+watch(
+  [() => compositeEdit.active, () => compositeEdit.nodeId],
+  ([active, nodeId]) => {
+    disconnectCompositeResizeObserver()
+    if (!active || !nodeId) {
+      compositeEditorSize.w = 0
+      compositeEditorSize.h = 0
+      return
+    }
+    nextTick(() => {
+      if (!compositeEdit.active || compositeEdit.nodeId !== nodeId) return
+      const el = compositeEditorEl.value
+      if (!el) return
+      syncCompositeEditorSize()
+      if (typeof ResizeObserver === 'undefined') return
+      compositeResizeObserver = new ResizeObserver(() => {
+        const current = compositeEditorEl.value
+        if (!current) return
+        compositeEditorSize.w = current.offsetWidth
+        compositeEditorSize.h = current.offsetHeight
+      })
+      compositeResizeObserver.observe(el)
+    })
+  },
+)
+
 onMounted(() => {
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
@@ -5486,6 +6656,7 @@ onUnmounted(() => {
   window.removeEventListener('paste', onWindowPaste)
   window.removeEventListener('pointerdown', onDocPointerDownCapture, true)
   window.removeEventListener('fullscreenchange', onFullscreenChange)
+  disconnectCompositeResizeObserver()
   detachWheel()
   if (document.fullscreenElement === shellEl.value && document.exitFullscreen) {
     try { document.exitFullscreen()?.catch?.(() => {}) } catch (_) {}
@@ -5612,6 +6783,9 @@ onUnmounted(() => {
   pointer-events: none;
   z-index: 1;
 }
+.board-edges.board-edge-layer {
+  z-index: 2;
+}
 .board-edges .edge-hit {
   stroke: transparent;
   stroke-width: 14;
@@ -5627,8 +6801,55 @@ onUnmounted(() => {
   fill: #ffffff;
   stroke: #2563eb;
   stroke-width: 2;
+  pointer-events: none;
+  cursor: default;
+}
+.board-edges .edge-endpoint.is-locked {
+  fill: #eff6ff;
+  stroke: #93c5fd;
+  stroke-width: 1.5;
+}
+.edge-hover-dot {
+  position: absolute;
+  border-radius: 9999px;
+  background: #ef4444;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22);
   pointer-events: all;
   cursor: crosshair;
+  z-index: 12;
+  transition: transform 0.1s ease;
+}
+.edge-hover-dot::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.edge-hover-dot:hover {
+  transform: scale(1.25);
+}
+.edge-hover-plus {
+  position: absolute;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1.5px solid #60a5fa;
+  background: #eff6ff;
+  color: #2563eb;
+  font-weight: 600;
+  line-height: 1;
+  cursor: crosshair;
+  pointer-events: all;
+  z-index: 13;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28), 0 0 0 3px rgba(255, 255, 255, 0.85);
+  transition: transform 0.1s ease, background-color 0.1s ease;
+}
+.edge-hover-plus:hover {
+  background: #dbeafe;
+  transform: scale(1.06);
 }
 
 .board-node-el {
@@ -6057,7 +7278,7 @@ onUnmounted(() => {
   padding: 4px 6px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   border-right: 1px solid;
   border-bottom: 1px solid;
   font-size: 12px;
@@ -6110,6 +7331,13 @@ onUnmounted(() => {
 .table-col-resizer:hover::after {
   background: #3b82f6;
 }
+/* 最外边界手柄：向内收，避免被表格 overflow 裁切 */
+.table-col-resizer.is-edge {
+  margin-left: -10px;
+}
+.table-col-resizer.is-edge:hover::after {
+  background: #3b82f6;
+}
 .table-row-resizer {
   position: absolute;
   left: 0;
@@ -6132,6 +7360,9 @@ onUnmounted(() => {
 }
 .table-row-resizer:hover::after {
   background: #3b82f6;
+}
+.table-row-resizer.is-edge {
+  margin-top: -10px;
 }
 
 /* ---------- 泳道：分隔线拖拽 / 内联文字编辑 / 快捷工具栏 ---------- */
@@ -6190,6 +7421,16 @@ onUnmounted(() => {
   font-size: 11px;
   color: #475569;
   white-space: nowrap;
+}
+.board-table-toolbar {
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.board-table-toolbar::-webkit-scrollbar {
+  display: none;
 }
 .board-stb-label {
   padding: 0 3px;
@@ -6290,14 +7531,39 @@ onUnmounted(() => {
 /* ---------- 泳道标题横线 / 横向泳道分隔线 / 表格单元格选中 / 面板内联排版 ---------- */
 .swimlane-title-area {
   position: absolute;
-  z-index: 10;
-  cursor: move;
-  pointer-events: all;
+  z-index: 3;
+  cursor: default;
+  pointer-events: none;
   border-radius: 3px;
 }
-.swimlane-title-area:hover {
-  background: rgba(59, 130, 246, 0.08);
-  outline: 1px dashed rgba(59, 130, 246, 0.5);
+/* 主标题区底边边界线：仅这条线响应高度拖拽 */
+.swimlane-title-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: 10px;
+  margin-top: -5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  z-index: 11;
+  pointer-events: all;
+  cursor: ns-resize;
+}
+.swimlane-title-line::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.swimlane-title-line:hover::after {
+  background: rgba(59, 130, 246, 0.65);
 }
 .swimlane-title-handle {
   position: absolute;
@@ -6342,103 +7608,50 @@ onUnmounted(() => {
 .swimlane-sub-line:hover::after {
   background: rgba(59, 130, 246, 0.6);
 }
-.lane-row-resizer {
-  position: absolute;
-  height: 12px;
-  margin-top: -6px;
-  z-index: 9;
-  cursor: row-resize;
-  pointer-events: all;
-}
-.lane-row-resizer::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 5px;
-  height: 2px;
-  background: transparent;
-  transition: background-color 0.12s ease;
-}
-.lane-row-resizer:hover::after {
-  background: #3b82f6;
-}
-.board-panel-inline-menu {
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #f8fafc;
-  padding: 10px;
-}
-.board-table-cell.is-header {
-  background: #f1f5f9;
-  font-weight: 600;
-}
-.board-table-cell.is-cell-selected {
-  background: rgba(59, 130, 246, 0.12);
-  box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.65);
-  z-index: 2;
-}
-
-/* ---------- 泳道标题横线 / 横向泳道分隔线 / 表格单元格选中 / 面板内联排版 ---------- */
-.swimlane-title-area {
-  position: absolute;
-  z-index: 10;
-  cursor: move;
-  pointer-events: all;
-  border-radius: 3px;
-}
-.swimlane-title-area:hover {
-  background: rgba(59, 130, 246, 0.08);
-  outline: 1px dashed rgba(59, 130, 246, 0.5);
-}
-.swimlane-title-handle {
+.swimlane-label-resizer {
   position: absolute;
   width: 10px;
-  height: 10px;
   margin-left: -5px;
-  margin-top: -5px;
+  z-index: 14;
   padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid #2563eb;
-  background: #ffffff;
-  z-index: 11;
-  pointer-events: all;
-  cursor: ew-resize;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
-}
-.swimlane-title-handle-h {
-  cursor: ns-resize;
-}
-.swimlane-sub-line {
-  position: absolute;
-  height: 10px;
-  margin-top: -5px;
-  z-index: 10;
-  cursor: ns-resize;
-  pointer-events: all;
-  background: transparent;
   border: 0;
-  padding: 0;
+  background: transparent;
+  cursor: ew-resize;
+  pointer-events: all;
 }
-.swimlane-sub-line::after {
+.swimlane-label-resizer::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 4px;
-  height: 2px;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
   border-radius: 2px;
   background: transparent;
   transition: background-color 0.12s ease;
 }
-.swimlane-sub-line:hover::after {
-  background: rgba(59, 130, 246, 0.6);
+.swimlane-label-resizer:hover::after {
+  background: #3b82f6;
+}
+.swimlane-pool-selected {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border: 2px solid rgba(37, 99, 235, 0.75);
+  background: rgba(59, 130, 246, 0.08);
+  box-sizing: border-box;
 }
 .lane-row-resizer {
   position: absolute;
+  top: auto;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
   height: 12px;
+  margin-left: 0;
   margin-top: -6px;
-  z-index: 9;
+  z-index: 12;
   cursor: row-resize;
   pointer-events: all;
 }
@@ -6448,6 +7661,8 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   top: 5px;
+  bottom: auto;
+  width: auto;
   height: 2px;
   background: transparent;
   transition: background-color 0.12s ease;
@@ -6466,7 +7681,6 @@ onUnmounted(() => {
   font-weight: 600;
 }
 .board-table-cell.is-cell-selected {
-  background: rgba(59, 130, 246, 0.12);
   box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.65);
   z-index: 2;
 }
@@ -6525,10 +7739,6 @@ onUnmounted(() => {
 }
 .bt-row-hot.is-active {
   background: rgba(59, 130, 246, 0.55);
-}
-.board-table-cell.is-cell-selected {
-  background: rgba(219, 234, 254, 0.95) !important;
-  box-shadow: inset 0 0 0 1.5px #60a5fa;
 }
 .bt-insert {
   position: absolute;
@@ -6631,7 +7841,7 @@ onUnmounted(() => {
 }
 .board-table-toolbar.bt-context-bar {
   width: auto;
-  min-width: 320px;
+  min-width: min(320px, calc(100% - 16px));
 }
 .bt-fsel, .bt-fsize {
   height: 24px;
@@ -6682,4 +7892,24 @@ onUnmounted(() => {
   background: #fff;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
 }
+.mind-node-btn {
+  position: absolute;
+  z-index: 14;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  pointer-events: all;
+}
+.mind-node-btn:hover { background: #eff6ff; color: #2563eb; border-color: #93c5fd; }
+.mind-add-child { right: 4px; bottom: -9px; }
+.mind-collapse-btn { left: 50%; bottom: -9px; transform: translateX(-50%); }
+.mind-del-child { left: 4px; bottom: -9px; }
+.mind-del-child:hover { background: #fef2f2; color: #dc2626; border-color: #fca5a5; }
 </style>

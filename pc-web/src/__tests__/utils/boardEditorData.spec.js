@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BOARD_LINE_STYLES,
+  BOARD_UML_STYLES,
   BOARD_SHAPE_GROUPS,
   BOARD_TEMPLATES,
   boardSvg,
@@ -11,7 +12,11 @@ import {
   defaultChart,
   defaultGantt,
   defaultPools,
+  DEFAULT_BOARD_DEFAULTS,
   defaultTable,
+  deriveEdgeAnchors,
+  edgeAnchorPoint,
+  edgeGeoOptions,
   edgeGeometry,
   edgeLineStyle,
   getBoardTemplate,
@@ -19,6 +24,7 @@ import {
   isDescOnlyKind,
   layoutBoard,
   swimlaneLayout,
+  swimlanePoolIndexAt,
   tableInsertRow,
   tableInsertCol,
   tableEqualizeCols,
@@ -290,7 +296,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
       edges: [{ from: 'a', to: 't', label: '虚线', lineStyle: 'hand-dashed' }],
     }
     const norm = normalizeBoard(board)
-    expect(norm.settings).toEqual({ bgColor: '#f0f9ff', grid: false, crossLine: true, watermark: { enabled: true, text: '内部资料', density: 3, depth: 0.07 } })
+    expect(norm.settings).toEqual({ bgColor: '#f0f9ff', grid: false, crossLine: true, autoConnect: true, autoConnectDist: 40, defaults: { textFontFamily: '', textFontSize: 14, textColor: '#1e293b', edgeColor: '#64748b', edgeLineStyle: 'solid', edgeRouting: 'elbow' }, watermark: { enabled: true, text: '内部资料', density: 3, depth: 0.07 } })
     const a = norm.nodes.find((n) => n.id === 'a')
     expect(a.rotation).toBe(32.5)
     expect(a.locked).toBe(true)
@@ -320,7 +326,7 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(round.nodes.find((n) => n.id === 'a')).toMatchObject({ rotation: 32.5, locked: true, textAlign: 'right', textDir: 'vertical', bold: true, italic: true, underline: true })
     expect(round.edges[0].lineStyle).toBe('hand-dashed')
     // 缺省设置：白色、默认不开启网格、关闭跨线与水印
-    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: false, crossLine: false, watermark: { enabled: false, text: 'AI Cast Hub', density: 3, depth: 0.07 } })
+    expect(normalizeBoardSettings()).toEqual({ bgColor: '#ffffff', grid: false, crossLine: false, autoConnect: true, autoConnectDist: 40, defaults: { textFontFamily: '', textFontSize: 14, textColor: '#1e293b', edgeColor: '#64748b', edgeLineStyle: 'solid', edgeRouting: 'elbow' }, watermark: { enabled: false, text: 'AI Cast Hub', density: 3, depth: 0.07 } })
     expect(normalizeBoardSettings({ watermark: { density: 5, depth: 0.2 } }).watermark).toMatchObject({ density: 5, depth: 0.2 })
     // 复合图形默认数据
     expect(defaultTable().cells).toHaveLength(3)
@@ -474,6 +480,42 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(normHoriz.nodes[0].titleLine).toEqual({ x1: 0.1, x2: 0.9, y: 40 })
   })
 
+  it('表格 SVG 导出应用选中单元格的背景与文字样式', () => {
+    const table = normalizeTable({
+      ...defaultTable(2, 2),
+      header: true,
+      cells: [['标题', 'B'], ['C', '右对齐']],
+      cellStyles: {
+        '0-0': {
+          bg: '#fee2e2',
+          color: '#b91c1c',
+          fontFamily: 'SimSun',
+          fontSize: 16,
+          bold: true,
+          italic: true,
+          underline: true,
+          strike: true,
+          align: 'left',
+        },
+        '1-1': { bg: '#dcfce7', align: 'right' },
+      },
+    })
+    const inner = compositeSvgInner({ id: 'ts', label: '', kind: 'table', w: 200, h: 100, table })
+    expect(inner).toContain('<rect x="0.00" y="0.00" width="100.00" height="50.00" fill="#fee2e2"></rect>')
+    expect(inner.indexOf('fill="#fee2e2"')).toBeGreaterThan(inner.indexOf('fill="#f1f5f9"'))
+    expect(inner).toContain('x="4.00"')
+    expect(inner).toContain('text-anchor="start"')
+    expect(inner).toContain('font-size="16"')
+    expect(inner).toContain('font-family="SimSun, Microsoft YaHei, PingFang SC, Arial, sans-serif"')
+    expect(inner).toContain('font-weight="700"')
+    expect(inner).toContain('font-style="italic"')
+    expect(inner).toContain('text-decoration="underline line-through"')
+    expect(inner).toContain('fill="#b91c1c"')
+    expect(inner).toContain('<rect x="100.00" y="50.00" width="100.00" height="50.00" fill="#dcfce7"></rect>')
+    expect(inner).toContain('x="196.00"')
+    expect(inner).toContain('text-anchor="end"')
+  })
+
   it('表格不再自带默认文字，每个单元格独立可编辑', () => {
     const t = defaultTable(3, 3)
     expect(t.cells.flat().every((c) => c === '')).toBe(true)
@@ -564,6 +606,81 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(svg).toContain('fill="#0ea5e9"')
   })
 
+  it('横向泳道：无多余表头带，主标题区与泳池区域外不命中泳池', () => {
+    const node = {
+      id: 'sh', kind: 'swimlane_h', w: 400, h: 300,
+      swimlaneTitle: '流程', titleLine: { x1: 0, x2: 1, y: 26 },
+      pools: [
+        { name: 'A', size: 1 },
+        { name: 'B', size: 2 },
+        { name: 'C', size: 1 },
+      ],
+    }
+    const lay = swimlaneLayout(node)
+    expect(lay.horizontal).toBe(true)
+    expect(lay.laneHeaderH).toBe(0)
+    expect(lay.bodyTop).toBe(lay.titleBandH)
+    expect(lay.bodyTop).toBe(26)
+
+    const bodyH = 300 - lay.bodyTop
+    expect(swimlanePoolIndexAt(node, 20, lay.bodyTop + bodyH * 0.1)).toBe(0)
+    expect(swimlanePoolIndexAt(node, 200, lay.bodyTop + bodyH * 0.5)).toBe(1)
+    expect(swimlanePoolIndexAt(node, 380, lay.bodyTop + bodyH * 0.9)).toBe(2)
+    // 主标题区、画布外均不命中泳池
+    expect(swimlanePoolIndexAt(node, 200, 10)).toBe(-1)
+    expect(swimlanePoolIndexAt(node, 200, 301)).toBe(-1)
+  })
+
+  it('横向泳道：名称列宽可拖动持久化并限制在有效范围', () => {
+    const node = {
+      id: 'shw', kind: 'swimlane_h', w: 400, h: 300, labelW: 150,
+      swimlaneTitle: '流程', titleLine: { x1: 0, x2: 1, y: 26 },
+      pools: [{ name: 'A' }, { name: 'B' }],
+    }
+    expect(swimlaneLayout(node).labelW).toBe(150)
+    expect(swimlaneLayout({ ...node, labelW: 20 }).labelW).toBe(56)
+    expect(swimlaneLayout({ ...node, labelW: 999 }).labelW).toBe(180)
+    const normalized = normalizeBoard({ nodes: [node], edges: [] })
+    expect(normalized.nodes[0].labelW).toBe(150)
+    expect(compositeSvgInner(node)).toContain('x1="150"')
+  })
+
+  it('纵向泳道：按池比例命中，表头仍归属对应泳池', () => {
+    const node = {
+      id: 'sv', kind: 'swimlane_pool', w: 500, h: 300,
+      swimlaneTitle: '泳池', titleLine: { x1: 0, x2: 1, y: 26 }, headerH: 30,
+      pools: [
+        { name: 'A', size: 1 },
+        { name: 'B', size: 3 },
+      ],
+    }
+    const lay = swimlaneLayout(node)
+    expect(lay.horizontal).toBe(false)
+    expect(lay.laneHeaderH).toBe(30)
+    expect(lay.bodyTop).toBe(56)
+    // 左侧 1/4 属泳池 A，右侧 3/4 属泳池 B
+    expect(swimlanePoolIndexAt(node, 50, 150)).toBe(0)
+    expect(swimlanePoolIndexAt(node, 400, 150)).toBe(1)
+    // 纵向泳道的表头区也归属泳池
+    expect(swimlanePoolIndexAt(node, 400, 40)).toBe(1)
+    // 主标题区与横向越界不命中
+    expect(swimlanePoolIndexAt(node, 400, 10)).toBe(-1)
+    expect(swimlanePoolIndexAt(node, 520, 150)).toBe(-1)
+  })
+
+  it('图形库已移除泳道表格，但旧泳道表格数据仍可渲染', () => {
+    const ids = BOARD_SHAPE_GROUPS.flatMap((g) => g.items.map((item) => item.id))
+    expect(ids).not.toContain('swimlane_table')
+    const legacy = {
+      id: 'legacy', kind: 'swimlane_table', w: 400, h: 260,
+      swimlaneTitle: '旧泳道表格', pools: [{ name: '池一' }, { name: '池二' }],
+    }
+    const svg = compositeSvgInner(legacy)
+    expect(svg).toContain('旧泳道表格')
+    expect(svg).toContain('池一')
+    expect(svg).toContain('池二')
+  })
+
   it('表格：插入行列 / 合并拆分 / 均分列宽 / 单元格样式归一化', () => {
     let t = defaultTable(3, 3)
     t = normalizeTable({ ...t, cells: [['A', 'B', 'C'], ['D', 'E', 'F'], ['G', 'H', 'I']] })
@@ -582,5 +699,141 @@ describe('画板 v2：自由坐标/图形/连线样式', () => {
     expect(new Set(eq.colWidths).size).toBe(1)
     const styled = normalizeTable({ ...t, cellStyles: { '0-0': { bold: true, color: '#ff0000', fontSize: 18, align: 'center' } } })
     expect(styled.cellStyles['0-0']).toMatchObject({ bold: true, color: '#ff0000', fontSize: 18, align: 'center' })
+  })
+
+  it('表格：非均匀比例下插入行或列后自动均分', () => {
+    const base = normalizeTable({
+      ...defaultTable(3, 3),
+      colWidths: [0.15, 0.55, 0.3],
+      rowHeights: [0.2, 0.3, 0.5],
+    })
+    const afterRow = tableInsertRow(base, 1)
+    expect(afterRow.rows).toBe(4)
+    expect(new Set(afterRow.rowHeights).size).toBe(1)
+    expect(afterRow.rowHeights.reduce((sum, v) => sum + v, 0)).toBeCloseTo(1, 5)
+    expect(afterRow.colWidths).toEqual(base.colWidths)
+
+    const afterCol = tableInsertCol(base, 1)
+    expect(afterCol.cols).toBe(4)
+    expect(new Set(afterCol.colWidths).size).toBe(1)
+    expect(afterCol.colWidths.reduce((sum, v) => sum + v, 0)).toBeCloseTo(1, 5)
+    expect(afterCol.rowHeights).toEqual(base.rowHeights)
+  })
+
+  it('连线锚点锁定：任意边缘位置（side + t）可定位，拖动节点后锚点随节点移动但不改连接点', () => {
+    const a = { id: 'a', x: 0, y: 0, w: 100, h: 60 }
+    expect(edgeAnchorPoint(a, { side: 'right', t: 0.25 })).toEqual({ x: 100, y: 15, side: 'right' })
+    expect(edgeAnchorPoint(a, { side: 'top', t: 1.5 })).toEqual({ x: 100, y: 0, side: 'top' })
+    expect(edgeAnchorPoint(a, { side: 'bad' })).toBeNull()
+    const b = { id: 'b', x: 240, y: 0, w: 100, h: 60 }
+    const derived = deriveEdgeAnchors(a, b)
+    expect(derived).toEqual({ fromAnchor: { side: 'right', t: 0.5 }, toAnchor: { side: 'left', t: 0.5 } })
+    const opts = { fromAnchor: { side: 'right', t: 0.25 }, toAnchor: { side: 'left', t: 0.75 } }
+    const geo1 = edgeGeometry(a, b, 'elbow', opts)
+    expect(geo1.x1).toBe(100)
+    expect(geo1.y1).toBe(15)
+    expect(geo1.x2).toBe(240)
+    expect(geo1.y2).toBe(45)
+    // 节点移动后连接点（side/t）不变，端点跟随节点新位置
+    const aMoved = { ...a, x: 0, y: 100 }
+    const geo2 = edgeGeometry(aMoved, b, 'elbow', opts)
+    expect(geo2.x1).toBe(100)
+    expect(geo2.y1).toBe(115)
+    // 旧数据无 routing 时默认按折线渲染（不再是曲线 M...C）
+    expect(edgeGeometry(a, b, undefined).d).not.toContain(' C')
+    expect(edgeGeometry(a, b, 'bogus').d).not.toContain(' C')
+    expect(edgeGeometry(a, b, 'curve').d).toContain(' C')
+    expect(edgeGeometry(a, b, 'straight').d).toMatch(/^M100 30 L240 30$/)
+    // 整条连线路径偏移
+    const edge = { from: 'a', to: 'b', fromAnchor: opts.fromAnchor, toAnchor: opts.toAnchor, pathOffset: { x: 12, y: -8 } }
+    expect(edgeGeoOptions(edge)).toEqual({ fromAnchor: opts.fromAnchor, toAnchor: opts.toAnchor, offset: { x: 12, y: -8 } })
+    const geoOff = edgeGeometry(a, b, 'elbow', edgeGeoOptions(edge))
+    expect(geoOff.d).not.toBe(geo1.d)
+  })
+
+  it('连线 routing / 锚点 / pathOffset 归一化往返；旧数据默认折线', () => {
+    const old = normalizeBoard({
+      nodes: [
+        { id: 'a', label: 'A', x: 0, y: 0, w: 100, h: 60 },
+        { id: 'b', label: 'B', x: 260, y: 0, w: 100, h: 60 },
+      ],
+      edges: [{ from: 'a', to: 'b' }],
+    })
+    expect(old.edges[0].routing).toBeUndefined()
+    const svg = boardSvg(old)
+    expect(svg).toContain('<path d="M124 54 L204 54 L204 54 L284 54"')
+    expect(svg).not.toContain(' C')
+    const locked = normalizeBoard({
+      nodes: [
+        { id: 'a', label: 'A', x: 0, y: 0, w: 100, h: 60 },
+        { id: 'b', label: 'B', x: 260, y: 0, w: 100, h: 60 },
+      ],
+      edges: [{ from: 'a', to: 'b', routing: 'curve', fromAnchor: { side: 'bottom', t: 0.3 }, toAnchor: { side: 'top', t: 0.7 }, pathOffset: { x: 10, y: 20 } }],
+    })
+    expect(locked.edges[0]).toMatchObject({
+      routing: 'curve',
+      fromAnchor: { side: 'bottom', t: 0.3 },
+      toAnchor: { side: 'top', t: 0.7 },
+      pathOffset: { x: 10, y: 20 },
+    })
+    const round = parseBoard(serializeBoard(locked))
+    expect(round.edges[0]).toMatchObject({ fromAnchor: { side: 'bottom', t: 0.3 }, toAnchor: { side: 'top', t: 0.7 }, pathOffset: { x: 10, y: 20 } })
+  })
+
+  it('默认样式配置：文字/连线默认值可归一化，非法值回落', () => {
+    expect(DEFAULT_BOARD_DEFAULTS).toMatchObject({ textFontSize: 14, edgeLineStyle: 'solid', edgeRouting: 'elbow' })
+    const s = normalizeBoardSettings({
+      autoConnect: false,
+      autoConnectDist: 1000,
+      defaults: { textFontSize: 999, edgeLineStyle: 'dashed', edgeRouting: 'curve', textColor: '#ff0000' },
+    })
+    expect(s.autoConnect).toBe(false)
+    expect(s.autoConnectDist).toBe(240)
+    expect(s.defaults.textFontSize).toBe(14)
+    expect(s.defaults.edgeLineStyle).toBe('dashed')
+    expect(s.defaults.edgeRouting).toBe('curve')
+    expect(s.defaults.textColor).toBe('#ff0000')
+    expect(normalizeBoardSettings({ autoConnectDist: 1 }).autoConnectDist).toBe(8)
+    expect(normalizeBoardSettings({ defaults: { edgeRouting: 'zigzag' } }).defaults.edgeRouting).toBe('elbow')
+  })
+
+  it('泳道样式字段：主标题背景/字号/字色/加粗与表头字号/字色/加粗归一化并参与渲染', () => {
+    const node = {
+      id: 's', label: '', kind: 'swimlane_v', x: 0, y: 0, w: 420, h: 260,
+      pools: [{ name: 'A', color: '#2563eb' }, { name: 'B', color: '#16a34a' }],
+      swimlaneTitle: '主标题',
+      titleBg: '#ffe4e6', titleFontSize: 20, titleColor: '#be123c', titleBold: false,
+      headerFontSize: 16, headerColor: '#1d4ed8', headerBold: false,
+    }
+    const norm = normalizeBoard({ nodes: [node], edges: [] })
+    const sn = norm.nodes[0]
+    expect(sn).toMatchObject({ titleBg: '#ffe4e6', titleFontSize: 20, titleColor: '#be123c', titleBold: false, headerFontSize: 16, headerColor: '#1d4ed8', headerBold: false })
+    const lay = swimlaneLayout(sn)
+    expect(lay).toMatchObject({ titleBg: '#ffe4e6', titleFontSize: 20, titleColor: '#be123c', titleBold: false, headerFontSize: 16, headerColor: '#1d4ed8', headerBold: false })
+    const svg = compositeSvgInner(sn)
+    expect(svg).toContain('#ffe4e6')
+    expect(svg).toContain('font-size="20"')
+    expect(svg).toContain('font-size="16"')
+    const round = parseBoard(serializeBoard(norm))
+    expect(round.nodes[0]).toMatchObject({ titleBg: '#ffe4e6', titleFontSize: 20, titleColor: '#be123c', titleBold: false, headerFontSize: 16, headerColor: '#1d4ed8', headerBold: false })
+    // 非法样式回落默认
+    expect(swimlaneLayout({ kind: 'swimlane_v', w: 400, h: 200, titleFontSize: 999, titleColor: 'bad', headerBold: undefined })).toMatchObject({ titleFontSize: 14, titleColor: '#334155', headerBold: true })
+  })
+
+  it('UML 图形与样式：类/枚举/接口/角色/生命线入图形库，6 种 UML 关系由样式下拉管理', () => {
+    const allIds = BOARD_SHAPE_GROUPS.flatMap((g) => g.items.map((i) => i.id))
+    expect(allIds).toEqual(expect.arrayContaining(['uml_class', 'uml_enum', 'uml_interface', 'uml_actor', 'uml_lifeline', 'uml_actor_lifeline', 'line']))
+    // UML 关系由下拉框样式管理，不再作为图形放入图形库
+    for (const id of ['uml_inherit', 'uml_realize', 'uml_assoc', 'uml_aggregate', 'uml_compose', 'uml_depend']) {
+      expect(allIds).not.toContain(id)
+    }
+    expect(BOARD_UML_STYLES.map((s) => s.id)).toEqual(['inherit', 'realize', 'assoc', 'aggregate', 'compose', 'depend'])
+    expect(getShapeMeta('uml_class')).toBeTruthy()
+    expect(shapeKindOf(createBoardShape('uml_class', 0, 0))).toBe('uml_class')
+    const tpl = getBoardTemplate('class')
+    const kinds = tpl.nodes.map((n) => n.kind)
+    expect(kinds).toEqual(expect.arrayContaining(['uml_class', 'uml_interface']))
+    expect(tpl.edges.length).toBeGreaterThanOrEqual(2)
+    expect(BOARD_TEMPLATES.map((t) => t.id)).toEqual(expect.arrayContaining(['class', 'sequence', 'state', 'network', 'kanban']))
   })
 })

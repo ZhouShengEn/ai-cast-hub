@@ -31,12 +31,8 @@
             data-md-search
           />
         </div>
-        <!-- 目录列表操作栏：新建（主操作） / 收起展开 / 导入导出（次操作），视觉层级清晰 -->
+        <!-- 目录列表操作栏：收起展开 / 导入导出，新建文档与目录入口保留在各行 hover 操作中 -->
         <div class="mt-2 flex items-center justify-between gap-2" data-md-tree-toolbar>
-          <div class="flex items-center gap-1.5 min-w-0">
-            <button type="button" class="md-tree-action-btn" title="在根目录新建文档" data-md-tree-newfile @click.stop="createNewFile(null)">＋ 文档</button>
-            <button type="button" class="md-tree-action-btn" title="在根目录新建子目录" data-md-tree-newsub @click.stop="createRootFolder">＋ 目录</button>
-          </div>
           <div class="flex items-center gap-1 shrink-0">
             <button
               type="button"
@@ -152,6 +148,20 @@
             <span class="shrink-0 text-[13px] leading-none" aria-hidden="true">🗂</span>
             <span class="flex-1 min-w-0 text-xs font-semibold text-gray-700 truncate">根目录</span>
             <div class="relative hidden group-hover:flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                class="md-row-act"
+                title="新建文档"
+                data-md-root-newfile
+                @click.stop="createNewFile(null)"
+              >＋📄</button>
+              <button
+                type="button"
+                class="md-row-act"
+                title="新建目录"
+                data-md-root-newsub
+                @click.stop="createRootFolder()"
+              >＋📁</button>
               <div class="relative" data-md-dir-export="all">
                 <button
                   type="button"
@@ -172,25 +182,11 @@
                   <button type="button" class="md-dropdown-item" data-md-dir-export-option="word" @click="chooseDirExport('all', 'word')">导出为 Word(.docx)</button>
                 </FloatingMenu>
               </div>
-              <button
-                type="button"
-                class="md-row-act"
-                title="在根目录新建文件"
-                data-md-root-newfile
-                @click.stop="createNewFile(null)"
-              >＋📄</button>
-              <button
-                type="button"
-                class="md-row-act"
-                title="在根目录新建子目录"
-                data-md-root-newsub
-                @click.stop="createRootFolder"
-              >＋📁</button>
             </div>
           </div>
 
           <div v-if="!visibleRows.length" class="px-3 py-4 text-center text-xs text-gray-400 leading-5">
-            暂无内容，悬停「根目录」右侧可新建文档或目录
+            暂无内容，悬停根目录行右侧可新建文档 / 目录，或悬停已有目录行右侧新建文档 / 子目录
           </div>
 
           <template v-for="row in visibleRows" :key="row.type + ':' + row.id">
@@ -238,9 +234,6 @@
                 </template>
                 <template v-else>
                   <div class="text-[13px] text-gray-800 truncate leading-5">{{ row.name }}</div>
-                  <div class="text-[10px] text-gray-400 truncate leading-4" data-row-times>
-                    创建 {{ formatDateTime(row.createdAt) }} · 更新 {{ formatDateTime(row.updatedAt) }}
-                  </div>
                 </template>
               </div>
               <div class="relative hidden group-hover:flex items-center gap-0.5 shrink-0 pt-0.5" data-md-folder-actions>
@@ -296,10 +289,10 @@
               </div>
             </div>
 
-            <!-- 文档行 -->
+            <!-- 文档行（与目录行左对齐：补 16px 展开箭头占位 + 同间距，使文档图标与目录图标垂直对齐） -->
             <div
               v-else
-              class="group flex items-start gap-1.5 rounded-lg pr-1.5 pl-1 py-1.5 cursor-pointer select-none transition-colors"
+              class="group flex items-start gap-1 rounded-lg pr-1.5 pl-1 py-1.5 cursor-pointer select-none transition-colors"
               :class="[
                 String(row.id) === String(activeId) ? 'bg-primary-50' : 'hover:bg-white',
                 rowDropClass(row),
@@ -313,6 +306,7 @@
               @drop.stop.prevent="onDrop(row, $event)"
               @click="openFile(row.id)"
             >
+              <span class="w-4 shrink-0" aria-hidden="true"></span>
               <span class="shrink-0 pt-0.5 text-[12px] leading-none opacity-70" aria-hidden="true">📄</span>
               <div class="flex-1 min-w-0">
                 <template v-if="renamingFileId === String(row.id)">
@@ -333,9 +327,6 @@
                     class="text-[13px] truncate leading-5"
                     :class="String(row.id) === String(activeId) ? 'text-primary-700 font-medium' : 'text-gray-800'"
                   >{{ row.title }}</div>
-                  <div class="text-[10px] text-gray-400 truncate leading-4" data-row-times>
-                    创建 {{ formatDateTime(row.createdAt) }} · 更新 {{ formatDateTime(row.updatedAt) }}
-                  </div>
                 </template>
               </div>
               <div class="hidden group-hover:flex items-center gap-0.5 shrink-0 pt-0.5">
@@ -437,7 +428,7 @@
         <button type="button" class="md-tool-btn" title="无序列表" data-md-cmd="ul" @click="execCmd('insertUnorderedList')">•≡</button>
         <button type="button" class="md-tool-btn" title="有序列表" data-md-cmd="ol" @click="execCmd('insertOrderedList')">1≡</button>
         <button type="button" class="md-tool-btn" title="链接" data-md-cmd="link" @click="insertLink">🔗</button>
-        <button type="button" class="md-tool-btn" title="表格" data-md-cmd="table" @click="insertTable">▦</button>
+        <button type="button" class="md-tool-btn" title="表格" data-md-cmd="table" @click="insertTable(3, 3)">▦</button>
         <button type="button" class="md-tool-btn" title="分割线" data-md-cmd="hr" @click="insertHr">—</button>
         <span class="md-tool-sep"></span>
         <div class="relative max-md:hidden" data-md-import>
@@ -520,21 +511,23 @@
       <!-- 文档画布 -->
       <div class="flex-1 min-h-0 overflow-y-auto" data-md-scroll>
         <template v-if="currentFile">
-          <div class="mx-auto w-full max-w-[860px] px-4 pt-6 pb-28 md:px-10 md:pt-10">
-            <input
-              v-model="draftTitle"
+          <div class="mx-auto w-full max-w-[860px] px-4 pt-6 pb-28 md:px-10 md:pt-10 flex flex-col">
+            <div
+              ref="titleRef"
               class="md-doc-title w-full"
-              placeholder="无标题文档"
+              :class="{ 'is-empty': !draftTitle }"
+              contenteditable="true"
+              spellcheck="false"
+              role="textbox"
               aria-label="文档标题"
               data-md-title
-              @input="markChanged"
+              data-placeholder="无标题文档"
+              style="order: 1"
+              @input="onTitleInput"
               @keydown="handleTitleKeydown"
-            />
-            <div class="mt-1.5 mb-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400">
-              <span data-md-created>创建 {{ formatDateTime(currentFile.createdAt) }}</span>
-              <span data-md-updated>更新 {{ formatDateTime(currentFile.updatedAt) }}</span>
-              <span>{{ draftContent.length }} 字符</span>
-            </div>
+              @paste="onTitlePaste"
+              @focus="activeOutlineId = 'md-doc-title'"
+            ></div>
             <div
               ref="editorRef"
               class="md-doc-editor"
@@ -545,19 +538,29 @@
               aria-label="Markdown 文档编辑区"
               data-md-editor
               data-placeholder="输入内容，直接粘贴或输入 Markdown（# / **粗体** / `代码` / - [ ] 待办）即可实时渲染…"
+              style="order: 3"
               @input="handleEditorInput"
+              @pointerdown="onEditorPointerDown"
               @keydown="handleEditorKeydown"
               @paste="handlePaste"
               @click="onEditorClick"
               @dblclick="onEditorDblClick"
               @contextmenu.prevent="onEditorContextMenu"
+              @mousemove="onEditorMouseMove"
+              @mouseleave="onEditorMouseLeave"
             ></div>
+            <!-- 元信息放在 DOM 末尾（flex order 仍显示在标题下方），Ctrl+A 跨标题与正文选择时不夹带元信息 -->
+            <div class="mt-1.5 mb-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400" style="order: 2">
+              <span data-md-created>创建 {{ formatDateTime(currentFile.createdAt) }}</span>
+              <span data-md-updated>更新 {{ formatDateTime(currentFile.updatedAt) }}</span>
+              <span>{{ draftContent.length }} 字符</span>
+            </div>
           </div>
         </template>
 
         <div v-else class="h-full flex flex-col items-center justify-center gap-2 text-gray-400 p-6 text-center">
           <span class="text-4xl">📝</span>
-          <p class="text-sm">选择左侧文档，或悬停「根目录」右侧新建文档开始写作</p>
+          <p class="text-sm">选择左侧文档开始写作，或通过目录行 hover 操作新建文档</p>
           <p class="text-xs">内容自动保存到服务端，刷新页面不会丢失</p>
         </div>
       </div>
@@ -604,15 +607,277 @@
           :key="item.id"
           type="button"
           class="w-full text-left px-2 py-1 rounded text-xs truncate transition-colors"
-          :class="activeOutlineId === item.id ? 'text-primary-600 bg-primary-50' : 'text-gray-600 hover:bg-surface-50'"
-          :style="{ paddingLeft: (8 + (item.level - 1) * 12) + 'px' }"
+          :class="[
+            activeOutlineId === item.id ? 'text-primary-600 bg-primary-50' : 'text-gray-600 hover:bg-surface-50',
+            item.level === 0 ? 'font-semibold' : '',
+          ]"
+          :style="{ paddingLeft: (item.level === 0 ? 8 : 8 + (item.level - 1) * 12) + 'px' }"
           :data-outline-item="item.id"
           :data-outline-level="item.level"
+          :data-outline-title="item.level === 0 ? 'true' : undefined"
           :title="item.text"
           @click="jumpToHeading(item)"
         >{{ item.text }}</button>
       </div>
     </aside>
+
+    <!-- 行首悬浮按钮：空行显示 ＋（插入），有内容行显示块类型图标（操作 / 拖拽） -->
+    <button
+      v-if="currentFile && rowPlus.visible && leadIcon.mode === 'insert'"
+      type="button"
+      class="md-row-plus"
+      :style="{ top: rowPlus.top + 'px', left: rowPlus.left + 'px' }"
+      title="在下方插入内容"
+      aria-label="插入内容"
+      data-md-row-plus
+      @mousedown.stop.prevent
+      @mouseenter="cancelRowPlusHide"
+      @mouseleave="scheduleRowPlusHide"
+      @click.stop="openRowInsertMenu"
+    >＋</button>
+
+    <button
+      v-else-if="currentFile && rowPlus.visible && leadIcon.mode === 'block'"
+      type="button"
+      class="md-row-lead"
+      :class="{ 'is-dragging': leadDrag.active, 'is-board': leadIcon.kind === 'board', 'is-table': leadIcon.kind === 'table' }"
+      :style="{ top: rowPlus.top + 'px', left: rowPlus.left + 'px' }"
+      :title="leadIcon.title"
+      :aria-label="leadIcon.title"
+      :data-md-row-lead-kind="leadIcon.kind"
+      data-md-row-lead-icon
+      @mousedown.stop.prevent="onLeadIconPointerDown"
+      @mouseenter="cancelRowPlusHide"
+      @mouseleave="scheduleRowPlusHide"
+    >
+      <svg v-if="leadIcon.kind === 'table'" class="md-row-lead-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16M15 4v16" />
+      </svg>
+      <svg v-else-if="leadIcon.kind === 'board'" class="md-row-lead-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="9" width="6" height="6" rx="1.4" /><rect x="15" y="3" width="6" height="6" rx="1.4" /><rect x="15" y="15" width="6" height="6" rx="1.4" /><path d="M9 12h3M12 12V6h3M12 12v6h3" />
+      </svg>
+      <svg v-else-if="leadIcon.kind === 'image'" class="md-row-lead-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5-9 9" />
+      </svg>
+      <svg v-else-if="leadIcon.kind === 'textdraw'" class="md-row-lead-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="7" height="5" rx="1" /><rect x="14" y="15" width="7" height="5" rx="1" /><path d="M10 6.5h5.5v8.5M8.5 9v4.5H14" />
+      </svg>
+      <span v-else class="md-row-lead-text">{{ leadIcon.text }}</span>
+    </button>
+
+    <!-- 行首文本操作菜单：字体 / 字号 / 字色 / 加粗斜体下划线删除线 / 列表 / 缩进 / 对齐 / 清除格式 -->
+    <div
+      v-if="currentFile && leadMenu.visible && leadMenu.mode === 'text'"
+      class="md-lead-panel"
+      :style="{ top: leadMenu.top + 'px', left: leadMenu.left + 'px' }"
+      data-md-lead-menu="text"
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <div class="md-lead-row">
+        <span class="md-lead-label">字体</span>
+        <select class="md-lead-select" title="字体" aria-label="字体" data-md-lead-fontfamily :value="leadMenu.fontFamily" @change="onLeadFontFamily($event.target.value)">
+          <option value="">默认</option>
+          <option v-for="f in BOARD_FONT_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
+        </select>
+        <span class="md-lead-label">字号</span>
+        <select class="md-lead-select md-lead-size" title="字号" aria-label="字号" data-md-lead-fontsize :value="leadMenu.fontSize" @change="onLeadFontSize($event.target.value)">
+          <option v-for="s in LEAD_FONT_SIZES" :key="s" :value="String(s)">{{ s }}</option>
+        </select>
+        <label class="md-row-btn md-lead-color" title="字体颜色" :style="{ color: leadMenu.fontColor || '' }">A<input type="color" data-md-lead-color :value="docColorInputValue(leadMenu.fontColor || '#1e293b', '#1e293b')" @input="onLeadColor($event.target.value)" /></label>
+      </div>
+      <div class="md-lead-row">
+        <button type="button" class="md-row-btn font-bold" :class="leadMenu.bold ? 'is-active' : ''" title="加粗" data-md-lead-action="bold" @click="onLeadAction('bold')">B</button>
+        <button type="button" class="md-row-btn italic" :class="leadMenu.italic ? 'is-active' : ''" title="斜体" data-md-lead-action="italic" @click="onLeadAction('italic')">I</button>
+        <button type="button" class="md-row-btn underline" :class="leadMenu.underline ? 'is-active' : ''" title="下划线" data-md-lead-action="underline" @click="onLeadAction('underline')">U</button>
+        <button type="button" class="md-row-btn line-through" :class="leadMenu.strike ? 'is-active' : ''" title="删除线" data-md-lead-action="strike" @click="onLeadAction('strike')">S</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="无序列表" data-md-lead-action="list-ul" @click="onLeadAction('list-ul')">•≡</button>
+        <button type="button" class="md-row-btn" title="有序列表" data-md-lead-action="list-ol" @click="onLeadAction('list-ol')">1≡</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="减少缩进" data-md-lead-action="outdent" @click="onLeadAction('outdent')">⇤</button>
+        <button type="button" class="md-row-btn" title="增加缩进" data-md-lead-action="indent" @click="onLeadAction('indent')">⇥</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" :class="leadMenu.align === 'left' ? 'is-active' : ''" title="左对齐" data-md-lead-action="align-left" @click="onLeadAction('align-left')">◧</button>
+        <button type="button" class="md-row-btn" :class="leadMenu.align === 'center' ? 'is-active' : ''" title="居中对齐" data-md-lead-action="align-center" @click="onLeadAction('align-center')">▣</button>
+        <button type="button" class="md-row-btn" :class="leadMenu.align === 'right' ? 'is-active' : ''" title="右对齐" data-md-lead-action="align-right" @click="onLeadAction('align-right')">◨</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="清除格式" data-md-lead-action="clear-format" @click="onLeadAction('clear-format')">⌫</button>
+      </div>
+      <div class="md-lead-row">
+        <button type="button" class="md-row-btn" title="复制" data-md-lead-action="copy" @click="onLeadAction('copy')">⧉ 复制</button>
+        <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂ 剪切</button>
+        <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑 删除</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
+        <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
+        <span v-if="rowFeedback" class="md-row-feedback" data-md-row-feedback>{{ rowFeedback }}</span>
+      </div>
+    </div>
+
+    <!-- 行首标题操作菜单：H1~H6 切换 / 段落颜色 / 缩进 / 对齐 -->
+    <div
+      v-else-if="currentFile && leadMenu.visible && leadMenu.mode === 'heading'"
+      class="md-lead-panel"
+      :style="{ top: leadMenu.top + 'px', left: leadMenu.left + 'px' }"
+      data-md-lead-menu="heading"
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <div class="md-lead-row">
+        <button
+          v-for="lv in [1, 2, 3, 4, 5, 6]"
+          :key="'hl' + lv"
+          type="button"
+          class="md-row-btn md-lead-h-btn"
+          :class="leadMenu.heading === 'h' + lv ? 'is-active' : ''"
+          :title="'标题 ' + lv"
+          :data-md-lead-heading-level="lv"
+          @click="onLeadAction('heading-h' + lv)"
+        >H{{ lv }}</button>
+        <span class="md-row-sep"></span>
+        <label class="md-row-btn md-lead-color" title="段落颜色" :style="{ color: leadMenu.fontColor || '' }">A<input type="color" data-md-lead-color :value="docColorInputValue(leadMenu.fontColor || '#1e293b', '#1e293b')" @input="onLeadColor($event.target.value)" /></label>
+      </div>
+      <div class="md-lead-row">
+        <button type="button" class="md-row-btn" title="减少缩进" data-md-lead-action="outdent" @click="onLeadAction('outdent')">⇤</button>
+        <button type="button" class="md-row-btn" title="增加缩进" data-md-lead-action="indent" @click="onLeadAction('indent')">⇥</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" :class="leadMenu.align === 'left' ? 'is-active' : ''" title="左对齐" data-md-lead-action="align-left" @click="onLeadAction('align-left')">◧</button>
+        <button type="button" class="md-row-btn" :class="leadMenu.align === 'center' ? 'is-active' : ''" title="居中对齐" data-md-lead-action="align-center" @click="onLeadAction('align-center')">▣</button>
+        <button type="button" class="md-row-btn" :class="leadMenu.align === 'right' ? 'is-active' : ''" title="右对齐" data-md-lead-action="align-right" @click="onLeadAction('align-right')">◨</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="复制" data-md-lead-action="copy" @click="onLeadAction('copy')">⧉</button>
+        <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂</button>
+        <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
+        <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
+      </div>
+    </div>
+
+    <!-- 行首表格操作菜单：行列增删 / 合并拆分 / 表头 / 背景色 / 均分 -->
+    <div
+      v-else-if="currentFile && leadMenu.visible && leadMenu.mode === 'table'"
+      class="md-lead-panel"
+      :style="{ top: leadMenu.top + 'px', left: leadMenu.left + 'px' }"
+      data-md-lead-menu="table"
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <div class="md-lead-row">
+        <span class="md-lead-label">行</span>
+        <button type="button" class="md-row-btn" title="增加一行" data-md-lead-action="row-add" @click="onLeadAction('row-add')">＋行</button>
+        <button type="button" class="md-row-btn" title="删除一行" data-md-lead-action="row-del" @click="onLeadAction('row-del')">－行</button>
+        <span class="md-lead-label">列</span>
+        <button type="button" class="md-row-btn" title="增加一列" data-md-lead-action="col-add" @click="onLeadAction('col-add')">＋列</button>
+        <button type="button" class="md-row-btn" title="删除一列" data-md-lead-action="col-del" @click="onLeadAction('col-del')">－列</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="合并选中单元格" data-md-lead-action="merge" @click="onLeadAction('merge')">合并</button>
+        <button type="button" class="md-row-btn" title="拆分单元格" data-md-lead-action="split" @click="onLeadAction('split')">拆分</button>
+      </div>
+      <div class="md-lead-row">
+        <button type="button" class="md-row-btn" :class="leadMenu.tableHeader ? 'is-active' : ''" title="首行表头" data-md-lead-action="header" @click="onLeadAction('header')">表头</button>
+        <label class="md-row-btn md-lead-color" title="表格背景色">填充<input type="color" data-md-lead-table-bg :value="docColorInputValue('#ffffff', '#ffffff')" @input="onLeadTableBg($event.target.value)" /></label>
+        <button type="button" class="md-row-btn" title="均分列宽" data-md-lead-action="equal" @click="onLeadAction('equal')">均分</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="复制" data-md-lead-action="copy" @click="onLeadAction('copy')">⧉</button>
+        <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂</button>
+        <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
+        <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
+      </div>
+    </div>
+
+    <!-- 行首块操作菜单：画板（进入编辑）/ 文本绘图 / 图片：复制 / 剪切 / 删除 / 上方插入 / 下方插入 -->
+    <div
+      v-else-if="currentFile && leadMenu.visible && leadMenu.mode === 'block'"
+      class="md-lead-panel"
+      :style="{ top: leadMenu.top + 'px', left: leadMenu.left + 'px' }"
+      data-md-lead-menu="block"
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <div class="md-lead-row">
+        <span class="md-lead-kind">{{ leadMenu.kindLabel }}</span>
+        <span class="md-row-sep"></span>
+        <button v-if="leadMenu.kind === 'board'" type="button" class="md-row-btn" title="进入画板编辑" data-md-lead-action="enter-board" @click="onLeadAction('enter-board')">✎ 进入编辑</button>
+        <button v-else-if="leadMenu.kind === 'textdraw'" type="button" class="md-row-btn" title="编辑 Mermaid 源码" data-md-lead-action="edit-source" @click="onLeadAction('edit-source')">✎ 编辑源码</button>
+        <button type="button" class="md-row-btn" title="复制" data-md-lead-action="copy" @click="onLeadAction('copy')">⧉ 复制</button>
+        <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂ 剪切</button>
+        <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑 删除</button>
+        <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
+        <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
+      </div>
+    </div>
+
+    <div
+      v-if="currentFile && rowInsertMenu.visible"
+      class="md-row-insert-menu"
+      :style="{ top: rowInsertMenu.top + 'px', left: rowInsertMenu.left + 'px' }"
+      data-md-row-insert-menu
+      @mousedown.stop
+      @mouseenter="cancelRowPlusHide"
+      @mouseleave="scheduleRowPlusHide"
+      @contextmenu.prevent
+    >
+      <div class="md-row-insert-heading">插入内容</div>
+      <div class="md-row-insert-section">基础模块</div>
+      <div class="md-row-insert-basic" data-md-insert-basic @mouseleave="closeTablePickerSoon">
+        <div
+          v-for="item in INSERT_MENU_ITEMS"
+          :key="'ins-' + item.kind"
+          class="md-row-insert-tile-wrap"
+          @mouseenter="onInsertItemEnter(item)"
+        >
+          <button
+            type="button"
+            class="md-row-insert-chip"
+            :class="{ 'is-wide': item.wide }"
+            :title="item.title"
+            :data-md-row-insert="item.kind"
+            @click="onInsertItemClick(item)"
+          >
+            <span v-if="item.glyph" class="md-row-insert-glyph">{{ item.glyph }}</span>
+            <svg v-else class="md-row-insert-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path v-for="(d, di) in item.paths" :key="di" :d="d" />
+            </svg>
+            <span class="md-row-insert-chip-label">{{ item.label }}</span>
+          </button>
+          <div
+            v-if="item.kind === 'table' && tablePicker.open"
+            class="md-table-picker"
+            :class="{ 'is-left': rowInsertMenu.pickerLeft }"
+            data-md-table-picker
+            @mousedown.stop
+            @mouseenter="cancelTablePickerClose"
+          >
+            <div class="md-table-picker-title" data-md-table-picker-title>{{ tablePicker.rows }} × {{ tablePicker.cols }}</div>
+            <div class="md-table-picker-grid" @mouseleave="resetTablePickerHover">
+              <button
+                v-for="cell in INSERT_PICKER_CELLS"
+                :key="cell.r + '-' + cell.c"
+                type="button"
+                class="md-table-picker-cell"
+                :class="{ 'is-active': cell.r <= tablePicker.rows && cell.c <= tablePicker.cols }"
+                :data-md-table-picker-cell="cell.r + '-' + cell.c"
+                @mouseenter="onTablePickerHover(cell.r, cell.c)"
+                @click="insertRowBlock('table', cell.r, cell.c)"
+              ></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 行首拖拽指示线：长按行首图标拖拽块时显示落位位置 -->
+    <div
+      v-if="leadDrag.active"
+      class="md-row-drag-indicator"
+      :style="{ top: leadDrag.lineTop + 'px', left: leadDrag.lineLeft + 'px', width: leadDrag.lineWidth + 'px' }"
+      data-md-row-drag-indicator
+    ></div>
 
     <!-- 行右键操作菜单（鼠标右键单行时出现） -->
     <div
@@ -646,6 +911,7 @@
       <button type="button" class="md-row-btn" title="勾选（任务列表）" data-md-row-action="task" @click="rowAction('task')">☑</button>
       <button type="button" class="md-row-btn" title="引用" data-md-row-action="quote" @click="rowAction('quote')">❝</button>
       <button type="button" class="md-row-btn font-mono" title="代码块" data-md-row-action="code" @click="rowAction('code')">&lt;/&gt;</button>
+      <button type="button" class="md-row-btn" title="高亮块" data-md-row-action="highlight" @click="rowAction('highlight')">▰</button>
       <span class="md-row-sep"></span>
       <button type="button" class="md-row-btn" title="复制" data-md-row-action="copy" @click="rowAction('copy')">⧉</button>
       <button type="button" class="md-row-btn" title="剪切" data-md-row-action="cut" @click="rowAction('cut')">✂</button>
@@ -670,59 +936,65 @@
       >{{ rowFeedback }}</span>
     </div>
 
-    <!-- 文档表格悬浮菜单 -->
+    <!-- 文档表格悬浮工具栏（按画板表格实现） -->
     <div
-      v-if="currentFile && tableMenu.visible && tableMenu.table"
-      class="md-row-bar md-table-bar"
+      v-if="currentFile && tableMenu.visible && docTableModel && tableSel.active"
+      class="md-row-bar md-table-bar bt-context-bar"
       :style="{ top: tableMenu.top + 'px', left: tableMenu.left + 'px' }"
       data-md-table-bar
+      @pointerdown.stop
       @mousedown.stop
       @contextmenu.prevent
     >
-      <select class="md-row-heading !w-16" title="字体" data-md-table-font @change="tableFormat('fontName', $event.target.value)">
+      <select class="bt-fsel" title="字体" data-md-table-font :value="tableSelectedStyleValue('fontFamily', '')" @change="tableApplyStyle('fontFamily', $event.target.value || null)">
         <option value="">字体</option>
-        <option value="Microsoft YaHei">微软雅黑</option>
-        <option value="PingFang SC">苹方</option>
-        <option value="SimSun">宋体</option>
-        <option value="Arial">Arial</option>
-        <option value="Georgia">Georgia</option>
+        <option v-for="f in BOARD_FONT_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
       </select>
-      <select class="md-row-heading !w-14" title="字号" data-md-table-sizefont @change="tableFormat('fontSize', $event.target.value)">
+      <select class="bt-fsize" title="字号" data-md-table-sizefont :value="tableSelectedStyleValue('fontSize', '')" @change="tableApplyStyle('fontSize', Number($event.target.value) || null)">
         <option value="">字号</option>
-        <option v-for="s in [10,11,12,14,16,18,20,24,28,32]" :key="s" :value="s">{{ s }}</option>
+        <option v-for="s in DOC_TABLE_FONT_SIZES" :key="s" :value="s">{{ s }}</option>
       </select>
-      <span class="md-row-sep"></span>
-      <button type="button" class="md-row-btn font-bold" title="加粗" data-md-table-action="bold" @click="tableFormat('bold')">B</button>
-      <button type="button" class="md-row-btn italic" title="斜体" data-md-table-action="italic" @click="tableFormat('italic')">I</button>
-      <button type="button" class="md-row-btn underline" title="下划线" data-md-table-action="underline" @click="tableFormat('underline')">U</button>
-      <button type="button" class="md-row-btn line-through" title="删除线" data-md-table-action="strike" @click="tableFormat('strike')">S</button>
-      <label class="md-row-btn md-table-color-btn" title="文字颜色">A<input type="color" class="md-table-color-input" data-md-table-color @input="tableFormat('color', $event.target.value)" /></label>
-      <label class="md-row-btn md-table-color-btn" title="文字背景底色">🎨<input type="color" class="md-table-color-input" data-md-table-bgcolor @input="tableBgColor($event.target.value)" @change="tableInputDone" /></label>
-      <span class="md-row-sep"></span>
-      <button type="button" class="md-row-btn" title="左对齐" data-md-table-action="align-left" @click="tableFormat('align','left')">◧</button>
-      <button type="button" class="md-row-btn" title="居中对齐" data-md-table-action="align-center" @click="tableFormat('align','center')">▣</button>
-      <button type="button" class="md-row-btn" title="右对齐" data-md-table-action="align-right" @click="tableFormat('align','right')">◨</button>
-      <span class="md-row-sep"></span>
-      <button type="button" class="md-row-btn" title="合并单元格" :disabled="tableSel.count < 2" data-md-table-action="merge" @click="tableAction('merge')">▣</button>
-      <button type="button" class="md-row-btn" title="拆分单元格" data-md-table-action="split" @click="tableAction('split')">▢</button>
-      <button type="button" class="md-row-btn" title="清除格式" data-md-table-action="clear" @click="tableFormat('clear')">⌫</button>
-      <button type="button" class="md-row-btn" title="首行设为表头" data-md-table-action="header" @click="tableAction('header')">H</button>
-      <span class="md-row-sep"></span>
-      <button type="button" class="md-row-btn" title="增加一行" data-md-table-action="row-add" @click="tableAction('row-add')">＋行</button>
-      <button type="button" class="md-row-btn" title="删除当前行" data-md-table-action="row-del" @click="tableAction('row-del')">−行</button>
-      <button type="button" class="md-row-btn" title="增加一列" data-md-table-action="col-add" @click="tableAction('col-add')">＋列</button>
-      <button type="button" class="md-row-btn" title="删除当前列" data-md-table-action="col-del" @click="tableAction('col-del')">−列</button>
-      <button type="button" class="md-row-btn" title="均分列宽" data-md-table-action="equal" @click="tableAction('equal')">⇔</button>
-      <label class="md-row-btn md-table-size-btn" title="调整单元格宽高">
-        ⤢
-        <input type="range" min="40" max="240" step="4" value="100" class="md-table-size-range" data-md-table-size @input="tableCellSize($event.target.value)" />
-      </label>
-      <button type="button" class="md-row-btn" title="在单元格插入图片" data-md-table-action="image" @click="tableAction('image')">🖼</button>
-      <span
-        v-if="tableFeedback"
-        class="md-row-feedback"
-        data-md-table-feedback
-      >{{ tableFeedback }}</span>
+      <button type="button" class="board-stb-btn font-bold" :class="tableStyleActive('bold') ? 'is-active' : ''" title="加粗" data-md-table-action="bold" @click="tableToggleStyle('bold')">B</button>
+      <button type="button" class="board-stb-btn italic" :class="tableStyleActive('italic') ? 'is-active' : ''" title="斜体" data-md-table-action="italic" @click="tableToggleStyle('italic')">I</button>
+      <button type="button" class="board-stb-btn underline" :class="tableStyleActive('underline') ? 'is-active' : ''" title="下划线" data-md-table-action="underline" @click="tableToggleStyle('underline')">U</button>
+      <button type="button" class="board-stb-btn line-through" :class="tableStyleActive('strike') ? 'is-active' : ''" title="删除线" data-md-table-action="strike" @click="tableToggleStyle('strike')">S</button>
+      <label class="board-tb-color" title="文字颜色"><input type="color" :value="docColorInputValue(tableSelectedStyleValue('color', '#1e293b'), '#1e293b')" data-md-table-color @input="tableApplyStyle('color', $event.target.value, false)" @change="tableInputDone" /></label>
+      <label class="board-tb-color" title="单元格背景色"><input type="color" :value="docColorInputValue(tableSelectedStyleValue('bg', '#ffffff'), '#ffffff')" data-md-table-bgcolor @input="tableApplyStyle('bg', $event.target.value, false)" @change="tableInputDone" /></label>
+      <select class="bt-fsel bt-align" title="对齐方式" aria-label="对齐方式" data-md-table-align :value="tableSelectedStyleValue('align', 'left')" @change="tableApplyStyle('align', $event.target.value || null)">
+        <option value="left">左对齐</option>
+        <option value="center">居中</option>
+        <option value="right">右对齐</option>
+      </select>
+      <span class="board-stb-sep"></span>
+      <button type="button" class="board-stb-btn !w-auto px-1.5" :disabled="!canTableMerge" title="合并单元格" data-md-table-action="merge" @click="tableMergeCells">合并</button>
+      <button type="button" class="board-stb-btn !w-auto px-1.5" :disabled="!canTableSplit" title="拆分单元格" data-md-table-action="split" @click="tableSplitCell">拆分</button>
+      <button type="button" class="board-stb-btn !w-auto px-1.5" :class="tableHeaderActive ? 'is-active' : ''" title="首行设置为表头" data-md-table-action="header" @click="tableToggleHeader">表头</button>
+      <button type="button" class="board-stb-btn !w-auto px-1.5" title="均分列宽" data-md-table-action="equal" @click="tableEqualizeSelected">均分</button>
+      <button type="button" class="board-stb-btn" title="清除选中区域格式" data-md-table-action="clear" @click="tableClearFormat">⌫</button>
+      <button type="button" class="board-stb-btn" title="删除选中行" data-md-table-action="row-del" @click="tableDelRow">−行</button>
+      <button type="button" class="board-stb-btn" title="删除选中列" data-md-table-action="col-del" @click="tableDelCol">−列</button>
+    </div>
+    <!-- 文档表格基础工具栏（无选区时：行列增删 + 表头） -->
+    <div
+      v-else-if="currentFile && tableMenu.visible && docTableModel"
+      class="md-row-bar md-table-bar"
+      :style="{ top: tableMenu.top + 'px', left: tableMenu.left + 'px' }"
+      data-md-table-bar
+      @pointerdown.stop
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <span class="board-stb-label">行:</span>
+      <button type="button" class="board-stb-btn" title="减少一行" :disabled="(docTableModel?.rows || 1) <= 1" data-table-rows-dec @click="tableDelRow">−</button>
+      <span class="board-stb-count" data-table-rows-value>{{ docTableModel?.rows || 0 }}</span>
+      <button type="button" class="board-stb-btn" title="增加一行" data-table-rows-inc @click="tableAddRow">＋</button>
+      <span class="board-stb-sep"></span>
+      <span class="board-stb-label">列:</span>
+      <button type="button" class="board-stb-btn" title="减少一列" :disabled="(docTableModel?.cols || 1) <= 1" data-table-cols-dec @click="tableDelCol">−</button>
+      <span class="board-stb-count" data-table-cols-value>{{ docTableModel?.cols || 0 }}</span>
+      <button type="button" class="board-stb-btn" title="增加一列" data-table-cols-inc @click="tableAddCol">＋</button>
+      <span class="board-stb-sep"></span>
+      <button type="button" class="board-stb-btn !w-auto px-1.5" :class="tableHeaderActive ? 'is-active' : ''" title="首行设置为表头" data-md-table-action="header" @click="tableToggleHeader">表头</button>
     </div>
 
     <!-- 文档表格右键菜单：复制 / 剪切 / 删除整表 -->
@@ -732,64 +1004,13 @@
       :style="{ top: tableCellMenu.top + 'px', left: tableCellMenu.left + 'px' }"
       data-md-table-ctx
       @mousedown.stop
+      @pointerdown.stop
       @contextmenu.prevent
     >
       <button type="button" class="md-row-btn !px-2 text-[11px]" title="复制表格" data-md-table-action="copy" @click="tableAction('copy')">⧉ 复制表格</button>
       <button type="button" class="md-row-btn !px-2 text-[11px]" title="剪切表格" data-md-table-action="cut" @click="tableAction('cut')">✂ 剪切表格</button>
       <span class="md-row-sep"></span>
       <button type="button" class="md-row-btn !px-2 text-[11px] !text-red-600" title="删除表格" data-md-table-action="delete" @click="tableAction('delete')">🗑 删除表格</button>
-    </div>
-
-    <!-- 文档表格：Excel 式行号 / 列标（点击选整行/整列，列标右缘拖拽调列宽） -->
-    <template v-if="currentFile && tableGrid.visible">
-      <button
-        v-for="r in tableGrid.rows" :key="'rhead' + r.index"
-        type="button" class="md-grid-head md-grid-rowhead"
-        :style="{ left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }"
-        :data-md-rowhead="r.index"
-        @mousedown.stop.prevent="selectDocRowCol('row', r.index, $event)"
-      >{{ r.index + 1 }}</button>
-      <div
-        v-for="c in tableGrid.cols" :key="'chead' + c.index"
-        class="md-grid-head md-grid-colhead"
-        :style="{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' }"
-        :data-md-colhead="c.index"
-        @mousedown.stop.prevent="selectDocRowCol('col', c.index, $event)"
-      >{{ String.fromCharCode(65 + c.index) }}<span class="md-grid-colresize" :data-md-colresize="c.index" @mousedown.stop.prevent="startDocColResize(c.index, $event)"></span></div>
-    </template>
-
-    <!-- 文档表格：行列分隔线蓝色加号插入按钮 -->
-    <template v-if="currentFile && tableMenu.visible && tableMenu.table">
-      <button
-        v-for="p in tableInserts.col" :key="'mdic' + p.index"
-        type="button" class="md-table-insert md-table-insert-col"
-        :style="{ left: p.x + 'px', top: p.y + 'px' }"
-        :title="`插入列（第 ${p.index + 1} 列位置）`"
-        :data-md-insert-col="p.index"
-        @mousedown.stop @click.stop="openTableInsertMenu('col', p.index, $event)"
-      >＋</button>
-      <button
-        v-for="p in tableInserts.row" :key="'mdir' + p.index"
-        type="button" class="md-table-insert md-table-insert-row"
-        :style="{ left: p.x + 'px', top: p.y + 'px' }"
-        :title="`插入行（第 ${p.index + 1} 行位置）`"
-        :data-md-insert-row="p.index"
-        @mousedown.stop @click.stop="openTableInsertMenu('row', p.index, $event)"
-      >＋</button>
-    </template>
-    <!-- 文档表格插入行列小菜单 -->
-    <div
-      v-if="tableInsertMenu.visible"
-      class="md-row-bar md-table-insert-menu"
-      :style="{ top: tableInsertMenu.y + 'px', left: tableInsertMenu.x + 'px' }"
-      data-md-table-insert-menu
-      @mousedown.stop
-      @contextmenu.prevent
-    >
-      <button type="button" class="md-row-btn !px-2 text-[11px]" data-md-insert-confirm @click="confirmTableInsert">{{ tableInsertMenu.axis === 'col' ? '插入列' : '插入行' }}</button>
-      <label v-if="tableInsertMenu.axis === 'col'" class="flex items-center gap-0.5 text-[10px] text-gray-600"><input type="checkbox" data-md-fitwidth /> 自适应页宽</label>
-      <label v-if="tableInsertMenu.axis === 'col'" class="flex items-center gap-0.5 text-[10px] text-gray-600"><input type="checkbox" data-md-headerrow /> 标题行</label>
-      <label class="flex items-center gap-0.5 text-[10px] text-gray-600"><input type="checkbox" checked data-md-equal /> 均分</label>
     </div>
 
     <!-- 画板块操作菜单：首次点击画板显示，包含进入画板 / 复制 / 剪切 / 删除 -->
@@ -889,6 +1110,70 @@
       </div>
     </div>
 
+    <!-- 文本绘图 / Mermaid 放大预览：Ctrl+滚轮缩放、拖拽平移 -->
+    <div
+      v-if="mermaidZoom.open"
+      class="md-modal-mask"
+      data-md-mermaid-zoom
+      @click.self="closeMermaidZoom"
+      @wheel.prevent="onMermaidZoomWheel"
+    >
+      <div class="md-mermaid-zoom-wrap">
+        <div
+          class="md-mermaid-zoom-stage"
+          data-md-mermaid-zoom-stage
+          @pointerdown.prevent="startMermaidPan"
+          @pointermove="moveMermaidPan"
+          @pointerup="endMermaidPan"
+          @pointercancel="endMermaidPan"
+        >
+          <div
+            class="md-mermaid-zoom-content"
+            data-md-mermaid-zoom-content
+            :style="{ transform: `translate(${mermaidZoom.tx}px, ${mermaidZoom.ty}px) scale(${mermaidZoom.scale})` }"
+            v-html="mermaidZoom.svg"
+          ></div>
+        </div>
+        <div class="md-zoom-toolbar md-mermaid-zoom-toolbar" data-md-mermaid-zoom-toolbar @click.stop>
+          <button type="button" class="md-zoom-btn" title="放大" data-md-mermaid-zoom-action="zoom-in" @click="zoomMermaid(1.2)">＋</button>
+          <button type="button" class="md-zoom-btn" title="缩小" data-md-mermaid-zoom-action="zoom-out" @click="zoomMermaid(1 / 1.2)">－</button>
+          <span class="md-zoom-scale" data-md-mermaid-zoom-scale>{{ Math.round(mermaidZoom.scale * 100) }}%</span>
+          <button type="button" class="md-zoom-btn" title="重置视图" data-md-mermaid-zoom-action="reset" @click="resetMermaidZoom">⟲</button>
+          <button type="button" class="md-zoom-btn" title="编辑源码" data-md-mermaid-zoom-action="edit" @click="editMermaidFromZoom">✎ 源码</button>
+          <button type="button" class="md-zoom-btn" title="关闭预览" data-md-mermaid-zoom-action="close" @click="closeMermaidZoom">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 文本绘图源码编辑弹窗 -->
+    <div
+      v-if="mermaidEdit.open"
+      class="md-modal-mask"
+      data-md-mermaid-source-modal
+      @click.self="closeMermaidEdit"
+    >
+      <div class="md-mermaid-source-dialog" data-md-mermaid-source-dialog>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-sm font-semibold text-gray-800">编辑文本绘图源码（Mermaid）</span>
+          <button type="button" class="w-6 h-6 rounded text-gray-400 hover:text-gray-700" title="关闭" @click="closeMermaidEdit">✕</button>
+        </div>
+        <textarea
+          v-model="mermaidEdit.source"
+          class="md-mermaid-source-input"
+          data-md-mermaid-source-input
+          spellcheck="false"
+          placeholder="sequenceDiagram&#10;  participant A&#10;  participant B&#10;  A->>B: 消息"
+        ></textarea>
+        <div class="mt-2 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-gray-400">支持 sequenceDiagram 时序图与 flowchart / graph 流程图；渲染失败时回退显示源码</span>
+          <div class="flex gap-2 shrink-0">
+            <button type="button" class="px-3 py-1 text-xs rounded border border-gray-300 text-gray-600 hover:bg-gray-50" data-md-mermaid-source-cancel @click="closeMermaidEdit">取消</button>
+            <button type="button" class="px-3 py-1 text-xs rounded bg-primary-600 text-white hover:bg-primary-700" data-md-mermaid-source-apply @click="applyMermaidEdit">应用</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 画板编辑：脑图 / 流程图（必须放在根节点内：路由过渡要求组件只有单一根元素） -->
     <BoardEditor
       :open="boardEditor.open"
@@ -911,7 +1196,8 @@ import { escapeHtml, htmlToMarkdown, normalizeImportedMarkdown, renderMarkdown, 
 import { buildDocxBytes, DOCX_MIME, docxToMarkdown, readZipEntries, scanMarkdownImages, parseImageDataUrl } from '../../utils/docx'
 import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
 import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeBoardsInMarkdown, rasterizeSvg, safeName } from '../../utils/exportDirectory'
-import { parseBoard, serializeBoard, boardSvg } from '../../utils/board'
+import { parseBoard, serializeBoard, boardSvg, normalizeTable, defaultTable, tableInsertRow, tableInsertCol, tableEqualizeCols, docTableToMarkdown, BOARD_FONT_FAMILIES } from '../../utils/board'
+import { renderMermaidSvg } from '../../utils/mermaidLite'
 import BoardEditor from '../../components/common/BoardEditor.vue'
 import FloatingMenu from '../../components/common/FloatingMenu.vue'
 
@@ -964,6 +1250,7 @@ const dragItem = ref(null)
 const dropHint = ref(null)
 
 // 编辑器
+const titleRef = ref(null)
 const editorRef = ref(null)
 const outline = ref([])
 const activeOutlineId = ref('')
@@ -971,6 +1258,55 @@ const blockValue = ref('p')
 
 // 行右键操作菜单 / 图片右键菜单 / 图片放大与裁剪
 const rowBar = reactive({ visible: false, top: 0, left: 0 })
+const rowPlus = reactive({ visible: false, top: 0, left: 0, block: null })
+const rowInsertMenu = reactive({ visible: false, top: 0, left: 0, block: null, pickerLeft: false })
+/** 行首悬浮块类型图标（text: 文本/标题 → 文本操作栏；block: 画板/图片/表格/文本绘图 → 块操作栏） */
+const leadIcon = reactive({ mode: 'insert', kind: 'text', text: 'T', title: '' })
+/** 行首操作栏：text 文本样式栏 / heading 标题栏 / table 表格栏 / block 块操作栏 */
+const leadMenu = reactive({
+  visible: false, mode: 'text', top: 0, left: 0, block: null, kindLabel: '',
+  fontSize: '14', fontFamily: '', fontColor: '', heading: 'h1', align: '',
+  bold: false, italic: false, underline: false, strike: false, tableHeader: false,
+})
+/** 行首长按拖拽：active 拖拽中，block 被拖块，lineTop/lineLeft/lineWidth 落位指示线 */
+const leadDrag = reactive({ active: false, block: null, lineTop: 0, lineLeft: 0, lineWidth: 0, dropTarget: null, dropAfter: false })
+let leadDragTimer = null
+let leadPointerDown = null
+const LEAD_FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28, 32]
+const tablePicker = reactive({ open: false, rows: 3, cols: 3 })
+let tablePickerCloseTimer = null
+let rowPlusHideTimer = null
+/** 【基础】单行横向快捷栏 */
+const INSERT_BASIC_ITEMS = [
+  { kind: 'text', label: '文字', title: '文字', paths: ['M5 6h14', 'M12 6v12', 'M9 19h6'] },
+  { kind: 'h1', label: '标题1', title: '一级标题', glyph: 'H1' },
+  { kind: 'h2', label: '标题2', title: '二级标题', glyph: 'H2' },
+  { kind: 'h3', label: '标题3', title: '三级标题', glyph: 'H3' },
+  { kind: 'h4', label: '标题4', title: '四级标题', glyph: 'H4' },
+  { kind: 'h5', label: '标题5', title: '五级标题', glyph: 'H5' },
+  { kind: 'h6', label: '标题6', title: '六级标题', glyph: 'H6' },
+  { kind: 'ol', label: '有序', title: '有序列表', paths: ['M4 7h1v3', 'M4 14h1.5L4 17h1.5', 'M10 7h10', 'M10 12h10', 'M10 17h10'] },
+  { kind: 'ul', label: '无序', title: '无序列表', paths: ['M4 7h.01', 'M4 12h.01', 'M4 17h.01', 'M9 7h11', 'M9 12h11', 'M9 17h11'] },
+  { kind: 'task', label: '待办', title: '待办列表', paths: ['M5 5h14v14H5z', 'M8.5 12l2.5 2.5 4.5-5'] },
+  { kind: 'quote', label: '引用', title: '引用', paths: ['M6 10c0-2 2-4 4-4', 'M6 10v3h4v-3', 'M14 10c0-2 2-4 4-4', 'M14 10v3h4v-3'] },
+  { kind: 'link', label: '链接', title: '链接', paths: ['M10 14a4 4 0 0 0 5.66 0l2.83-2.83a4 4 0 0 0-5.66-5.66L11 7', 'M14 10a4 4 0 0 0-5.66 0L5.51 12.83a4 4 0 0 0 5.66 5.66L13 17'] },
+  { kind: 'code', label: '代码块', title: '代码块', paths: ['M8 9l-4 3 4 3', 'M16 9l4 3-4 3', 'M13 6l-2 12'] },
+  { kind: 'highlight', label: '高亮块', title: '高亮块', paths: ['M4 20h16', 'M9 16l8-8-3-3-8 8v3z'] },
+]
+/** 【通用】垂直列表（带次级面板的条目显示右箭头） */
+const INSERT_COMMON_ITEMS = [
+  { kind: 'table', label: '表格', title: '表格', submenu: true, paths: ['M4 5h16v14H4z', 'M4 10h16', 'M4 15h16', 'M10 5v14', 'M16 5v14'] },
+  { kind: 'image', label: '图片', title: '图片', submenu: false, paths: ['M4 5h16v14H4z', 'M8 11a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3', 'M4 17l5-5 4 4 3-3 4 4'] },
+  { kind: 'board', label: '画板', title: '画板', submenu: false, paths: ['M4 8h6v8H4z', 'M14 4h6v6h-6z', 'M14 14h6v6h-6z', 'M10 12h2', 'M12 12V7h2', 'M12 12v5h2'] },
+]
+/** 插入菜单平铺项：基础模块一次性平铺展示（不做横向滚动 / 折叠 / 更多收纳） */
+const INSERT_MENU_ITEMS = [
+  ...INSERT_BASIC_ITEMS,
+  ...INSERT_COMMON_ITEMS,
+  { kind: 'draw', label: '文本绘图', title: '文本绘图（Mermaid 流程图 / 时序图）', submenu: false, paths: ['M4 5h7v5H4z', 'M13 14h7v5h-7z', 'M11 7.5h2V16.5h-2', 'M7.5 10v4h3.5'] },
+]
+const DEFAULT_DRAW_SOURCE = 'flowchart TD\n  A[开始] --> B[处理]\n  B --> C[结束]'
+const INSERT_PICKER_CELLS = Array.from({ length: 100 }, (_, i) => ({ r: Math.floor(i / 10) + 1, c: (i % 10) + 1 }))
 /** 画板编辑弹窗：board 为编辑中的初始数据，target 为文档内被编辑的画板块（新建时为空） */
 const boardEditor = reactive({ open: false, board: null, target: null, anchorAfter: null })
 /** 文档内画板块选中态与操作菜单（首次点击画板仅选中，不直接进入画板） */
@@ -986,20 +1322,24 @@ const rowMode = ref('line')
 const rowFeedback = ref('')
 let rowSelection = null
 const imageMenu = reactive({ visible: false, top: 0, left: 0, img: null })
-/** 文档表格：悬浮菜单 + 行/列/单元格选中态 */
-const tableMenu = reactive({ visible: false, top: 0, left: 0, table: null, rows: 0, cols: 0 })
-const tableSel = reactive({ type: '', r: -1, c: -1, count: 0, multi: [] })
-// 文档表格插入行/列按钮位置
-const tableInserts = reactive({ col: [], row: [] })
-const tableInsertMenu = reactive({ visible: false, axis: '', index: 0, x: 0, y: 0 })
-// Excel 式行号 / 列标覆盖层 + 列宽拖拽
-const tableGrid = reactive({ visible: false, rows: [], cols: [] })
-const tableColResize = reactive({ active: false, index: -1, startX: 0, startW: 0 })
-const tableCellMenu = reactive({ visible: false, top: 0, left: 0 })
-const tableFeedback = ref('')
+/** 文档表格（与画板表格同款模型）：悬浮工具栏 + 单元格选区 */
+const tableMenu = reactive({ visible: false, top: 0, left: 0, wrap: null })
+const tableSel = reactive({ active: false, mode: '', anchorR: -1, anchorC: -1, focusR: -1, focusC: -1, multi: [] })
+const docTableModel = ref(null)
+const docTableCellEdit = reactive({ active: false, wrap: null, r: -1, c: -1, seed: null })
+const docTableResize = reactive({ active: false, wrap: null, axis: '', boundary: 0, startX: 0, startY: 0, orig: [], moved: false, wrapWidth: 1, shellHeight: 1, minRatio: 0.05 })
+const docTableDrag = reactive({ active: false, wrap: null })
+let docTableResizeObserver = null
+let docTableIdSeq = 0
+const tableCellMenu = reactive({ visible: false, top: 0, left: 0, wrap: null })
+const DOC_TABLE_ROW_H = 32
+const DOC_TABLE_FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28, 32]
 const imageZoom = reactive({ open: false, src: '', alt: '', targetImg: null, scale: 1, rotate: 0 })
 const selectedImage = ref(null)
 const crop = reactive({ open: false, src: '', alt: '', targetImg: null, applying: false })
+/** 文本绘图（Mermaid）：放大预览（Ctrl+滚轮缩放 / 拖拽平移）与源码编辑 */
+const mermaidZoom = reactive({ open: false, block: null, svg: '', scale: 1, tx: 0, ty: 0, panning: false, startX: 0, startY: 0, origTx: 0, origTy: 0 })
+const mermaidEdit = reactive({ open: false, block: null, source: '' })
 
 // 导入 / 导出 / 目录导出下拉（菜单经 FloatingMenu 挂到 body，避免被工具栏或面板裁切）
 const importMenuOpen = ref(false)
@@ -1142,7 +1482,11 @@ async function loadAll() {
       updatedAt: f.updatedAt || f.createdAt || '',
     }))
     if (!currentFile.value && files.value.length) {
-      await openFile(files.value[0].id)
+      // 刷新后仍停留在上次打开的文档
+      let lastId = ''
+      try { lastId = localStorage.getItem('aicast:markdown-active-file') || '' } catch (_) {}
+      const target = files.value.find((f) => String(f.id) === String(lastId)) || files.value[0]
+      await openFile(target.id)
     }
   } catch (err) {
     flashNotice('加载失败：' + err.message, true)
@@ -1152,6 +1496,7 @@ async function loadAll() {
 // ---------- 文档加载 / 自动保存 ----------
 function loadFile(file) {
   activeId.value = file.id
+  try { localStorage.setItem('aicast:markdown-active-file', String(file.id)) } catch (_) {}
   draftTitle.value = file.title || '无标题文档'
   draftContent.value = file.content || ''
   dirty.value = false
@@ -1163,6 +1508,7 @@ function loadFile(file) {
   importMenuOpen.value = false
   exportMenuOpen.value = false
   hideRowBar()
+  hideRowPlusMenu()
   hideImageMenu()
   clearSelectedBoard()
   nextTick(() => renderEditor())
@@ -1457,12 +1803,12 @@ function syncEditorEmptyState(ed) {
   if (!ed) return
   // 列表 / 引用 / 标题等块级结构即使还没输入文字，也说明编辑区已有内容：
   // 仅用 textContent 判断会让占位提示词继续显示，与刚插入的无序列表重叠
-  const hasBlock = !!ed.querySelector('ul,ol,li,blockquote,h1,h2,h3,h4,h5,h6,img,hr,table,pre,.md-board')
+  const hasBlock = !!ed.querySelector('ul,ol,li,blockquote,h1,h2,h3,h4,h5,h6,img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid,.md-mermaid')
   const empty = !ed.textContent.trim() && !hasBlock
   ed.classList.toggle('is-empty', empty)
 }
 
-/** 画板是不可编辑块：保证其前后都有可编辑段落，避免文档仅有画板时无法再输入内容 */
+/** 画板 / 文档表格是不可编辑块：保证其前后都有可编辑段落，避免文档仅有不可编辑块时无法再输入内容 */
 function ensureEditableAroundBoards(ed) {
   if (!ed) return
   const blankP = () => {
@@ -1470,12 +1816,13 @@ function ensureEditableAroundBoards(ed) {
     p.innerHTML = '<br>'
     return p
   }
-  // 画板位于最前：前面补空段落
+  const isAtomic = (el) => !!(el?.classList?.contains('md-board') || el?.classList?.contains('md-doc-table') || el?.classList?.contains('md-mermaid'))
+  // 不可编辑块位于最前：前面补空段落
   const first = ed.firstElementChild
-  if (first?.classList?.contains('md-board')) ed.insertBefore(blankP(), first)
-  // 画板位于最后：后面补空段落
+  if (isAtomic(first)) ed.insertBefore(blankP(), first)
+  // 不可编辑块位于最后：后面补空段落
   const last = ed.lastElementChild
-  if (last?.classList?.contains('md-board')) ed.appendChild(blankP())
+  if (isAtomic(last)) ed.appendChild(blankP())
   // 编辑器完全为空：补一个空段落
   if (!ed.firstElementChild) ed.appendChild(blankP())
 }
@@ -1483,10 +1830,18 @@ function ensureEditableAroundBoards(ed) {
 function renderEditor() {
   const ed = editorRef.value
   if (!ed) return
+  syncTitleDom()
   ed.innerHTML = renderMarkdown(draftContent.value) || '<p><br></p>'
   ensureEditableAroundBoards(ed)
+  hydrateDocTables(ed)
+  syncDocTableWidths(ed)
   ensureBlockIds(ed)
   clearSelectedImage()
+  leadIcon.mode = 'insert'
+  leadIcon.kind = 'text'
+  leadIcon.text = '＋'
+  leadIcon.title = '在下方插入内容'
+  hideLeadMenu()
   syncEditorEmptyState(ed)
   refreshOutline()
   updateBlockValue()
@@ -1539,6 +1894,11 @@ function applyHistorySnapshot(html, action) {
   try {
     ed.innerHTML = html && String(html).trim() ? html : '<p><br></p>'
     ensureEditableAroundBoards(ed)
+    docTableCellEdit.active = false
+    docTableCellEdit.wrap = null
+    hideTableMenu()
+    hydrateDocTables(ed)
+    syncDocTableWidths(ed)
     ensureBlockIds(ed)
     clearSelectedImage()
     clearSelectedBoard()
@@ -1589,22 +1949,70 @@ function clearSelectedImage() {
   selectedImage.value = null
 }
 
+function syncTitleDom() {
+  const el = titleRef.value
+  if (!el) return
+  const text = draftTitle.value || ''
+  if ((el.textContent || '') !== text) el.textContent = text
+}
+
+function onTitleInput() {
+  const el = titleRef.value
+  if (!el) return
+  const text = (el.textContent || '').replace(/\n+/g, '')
+  if (text !== (el.textContent || '')) el.textContent = text
+  draftTitle.value = text
+  refreshOutline()
+  markChanged()
+}
+
+function onTitlePaste(event) {
+  event.preventDefault()
+  const text = String(event.clipboardData?.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' ')
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return
+  const range = sel.getRangeAt(0)
+  range.deleteContents()
+  const node = document.createTextNode(text)
+  range.insertNode(node)
+  range.setStartAfter(node)
+  range.collapse(true)
+  sel.removeAllRanges()
+  sel.addRange(range)
+  onTitleInput()
+}
+
 function refreshOutline() {
   const ed = editorRef.value
   if (!ed) {
     outline.value = []
     return
   }
+  const items = [{
+    id: 'md-doc-title',
+    level: 0,
+    text: (draftTitle.value || '').trim() || '无标题文档',
+    isTitle: true,
+  }]
   const els = Array.from(ed.querySelectorAll('h1,h2,h3,h4,h5,h6'))
   els.forEach((el, i) => { el.id = `md-heading-${i}` })
-  outline.value = els.map((el, i) => ({
+  items.push(...els.map((el, i) => ({
     id: `md-heading-${i}`,
     level: Number(el.tagName.slice(1)),
     text: (el.textContent || '').trim() || '无标题',
-  }))
+  })))
+  outline.value = items
 }
 
 function jumpToHeading(item) {
+  if (item.id === 'md-doc-title') {
+    const titleEl = titleRef.value
+    titleEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    titleEl?.focus?.()
+    activeOutlineId.value = item.id
+    if (isMobile.value) outlineCollapsed.value = true
+    return
+  }
   const el = editorRef.value?.querySelector(`#${item.id}`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   activeOutlineId.value = item.id
@@ -1680,7 +2088,7 @@ function hasEditableContent(node) {
   if (node.nodeType === 11) return Array.from(node.childNodes).some((c) => hasEditableContent(c))
   if (node.nodeType !== 1) return false
   if ((node.textContent || '').trim()) return true
-  return !!node.querySelector?.('img,hr,table,pre')
+  return !!node.querySelector?.('img,hr,table,pre,.md-doc-table,.md-board,.md-mermaid')
 }
 
 function wrapInlineNodeAsParagraph(node) {
@@ -1862,461 +2270,1039 @@ function insertLink() {
   handleEditorInput()
 }
 
-function insertTable(rows = 2, cols = 2) {
-  if (!editorRef.value) return
-  const r = Math.min(20, Math.max(1, Math.round(Number(rows) || 2)))
-  const c = Math.min(12, Math.max(1, Math.round(Number(cols) || 2)))
-  const head = `<thead><tr>${Array.from({ length: c }, () => '<th>列</th>').join('')}</tr></thead>`
-  const body = `<tbody>${Array.from({ length: Math.max(1, r - 1) }, () => `<tr>${Array.from({ length: c }, () => '<td><br></td>').join('')}</tr>`).join('')}</tbody>`
-  insertHtmlAtCaret(`<div class="md-table-wrap"><table class="md-table">${head}${body}</table></div><p><br></p>`)
-  handleEditorInput()
+/* ---------- 文档表格：按画板表格同款模型与交互实现（data-doc-table 保存表格模型） ---------- */
+function clampDocInt(value, min, max, fallback) {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, n))
 }
+function docColorInputValue(color, fallback) {
+  const c = String(color || '').trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(c)) return c
+  if (/^#[0-9a-fA-F]{3}$/.test(c)) return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`
+  return fallback
+}
+function docTableGridStyle(t) {
+  return {
+    gridTemplateColumns: t.colWidths.map((r) => `${(r * 100).toFixed(3)}%`).join(' '),
+    gridTemplateRows: t.rowHeights.map((r) => `${(r * 100).toFixed(3)}%`).join(' '),
+  }
+}
+function docTableRenderCells(t) {
+  const covered = new Set()
+  for (const m of t.merges || []) {
+    for (let r = m.r; r < m.r + m.rs; r++) {
+      for (let c = m.c; c < m.c + m.cs; c++) {
+        if (r !== m.r || c !== m.c) covered.add(`${r}-${c}`)
+      }
+    }
+  }
+  const cells = []
+  for (let r = 0; r < t.rows; r++) {
+    for (let c = 0; c < t.cols; c++) {
+      if (covered.has(`${r}-${c}`)) continue
+      const m = (t.merges || []).find((x) => x.r === r && x.c === c)
+      cells.push({
+        r,
+        c,
+        rs: m ? m.rs : 1,
+        cs: m ? m.cs : 1,
+        text: t.cells[r]?.[c] ?? '',
+        header: t.header === true && r === 0,
+      })
+    }
+  }
+  return cells
+}
+function docTableCellCss(t, cell) {
+  const cs = t.cellStyles?.[`${cell.r}-${cell.c}`] || {}
+  return {
+    borderColor: '#cbd5e1',
+    color: cs.color || '#1e293b',
+    gridRow: `${cell.r + 1} / span ${cell.rs}`,
+    gridColumn: `${cell.c + 1} / span ${cell.cs}`,
+    background: cs.bg || undefined,
+    fontFamily: cs.fontFamily ? `'${cs.fontFamily}', 'PingFang SC', sans-serif` : undefined,
+    fontSize: cs.fontSize ? `${cs.fontSize}px` : undefined,
+    fontWeight: cs.bold ? 700 : undefined,
+    fontStyle: cs.italic ? 'italic' : undefined,
+    textDecoration: `${cs.underline ? 'underline' : ''} ${cs.strike ? 'line-through' : ''}`.trim() || undefined,
+    justifyContent: cs.align === 'center' ? 'center' : cs.align === 'right' ? 'flex-end' : 'flex-start',
+  }
+}
+function docTableColBoundary(t, index) {
+  let acc = 0
+  for (let i = 0; i < index; i++) acc += t.colWidths[i] || 0
+  return `${(Math.min(1, Math.max(0, acc)) * 100).toFixed(3)}%`
+}
+function docTableRowBoundary(t, index) {
+  let acc = 0
+  for (let i = 0; i < index; i++) acc += t.rowHeights[i] || 0
+  return `${(Math.min(1, Math.max(0, acc)) * 100).toFixed(3)}%`
+}
+function docTableColHandles(t) {
+  let acc = 0
+  const out = []
+  for (let i = 0; i < t.cols; i++) {
+    acc += t.colWidths[i]
+    out.push({ index: i + 1, ratio: Math.min(1, acc), edge: i === t.cols - 1 })
+  }
+  return out
+}
+function docTableRowHandles(t) {
+  let acc = 0
+  const out = []
+  for (let i = 0; i < t.rows; i++) {
+    acc += t.rowHeights[i]
+    out.push({ index: i + 1, ratio: Math.min(1, acc), edge: i === t.rows - 1 })
+  }
+  return out
+}
+function styleObjToAttr(obj) {
+  return Object.entries(obj)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}:${String(v).replace(/"/g, '&quot;')}`)
+    .join(';')
+}
+function readDocTableModel(wrap) {
+  if (!wrap) return defaultTable()
+  let raw = null
+  try { raw = JSON.parse(wrap.getAttribute('data-doc-table') || 'null') } catch (_) { raw = null }
+  if (!raw || typeof raw !== 'object') return defaultTable()
+  return normalizeTable(raw)
+}
+function renderDocTableDom(wrap, model) {
+  if (!wrap) return null
+  const t = normalizeTable(model)
+  wrap.setAttribute('data-doc-table', JSON.stringify(t))
+  if (!wrap.getAttribute('data-doc-id')) wrap.setAttribute('data-doc-id', `dt-${++docTableIdSeq}`)
+  const width = Math.round(wrap.clientWidth || 0)
+  const height = t.rows * DOC_TABLE_ROW_H
+  wrap.style.setProperty('--tbl-w', (width > 0 ? width : 640) + 'px')
+  wrap.style.setProperty('--tbl-h', height + 'px')
+  const active = tableMenu.wrap === wrap
+  const gridStyle = docTableGridStyle(t)
+  const cellsHtml = docTableRenderCells(t).map((cell) => {
+    const selected = active && tableSel.active && docTableCoordInSelection(cell.r, cell.c, cell.rs, cell.cs)
+    const editing = docTableCellEdit.active && docTableCellEdit.wrap === wrap && docTableCellEdit.r === cell.r && docTableCellEdit.c === cell.c
+    const cls = ['board-table-cell']
+    if (cell.header) cls.push('is-header')
+    if (selected) cls.push('is-cell-selected')
+    if (editing) cls.push('is-editing')
+    return `<div class="${cls.join(' ')}" style="${styleObjToAttr(docTableCellCss(t, cell))}" data-doc-cell="${cell.r}-${cell.c}" data-doc-rs="${cell.rs}" data-doc-cs="${cell.cs}"><span class="truncate">${escapeHtml(cell.text)}</span></div>`
+  }).join('')
+  const colHot = Array.from({ length: t.cols }, (_, c) => {
+    const on = active && tableSel.active && tableSel.mode === 'col' && isDocColSelected(c)
+    return `<span class="bt-col-hot${on ? ' is-active' : ''}" data-doc-col-hot="${c}" title="点击选中整列"></span>`
+  }).join('')
+  const rowHot = Array.from({ length: t.rows }, (_, r) => {
+    const on = active && tableSel.active && tableSel.mode === 'row' && isDocRowSelected(r)
+    return `<span class="bt-row-hot${on ? ' is-active' : ''}" data-doc-row-hot="${r}" title="点击选中整行"></span>`
+  }).join('')
+  const colRes = docTableColHandles(t).map((h) => `<span class="table-col-resizer${h.edge ? ' is-edge' : ''}" style="left:${(h.ratio * 100).toFixed(3)}%" data-doc-col-resizer="${h.index}" title="拖动调整列宽"></span>`).join('')
+  const rowRes = docTableRowHandles(t).map((h) => `<span class="table-row-resizer${h.edge ? ' is-edge' : ''}" style="top:${(h.ratio * 100).toFixed(3)}%" data-doc-row-resizer="${h.index}" title="拖动调整行高"></span>`).join('')
+  const insCol = Array.from({ length: t.cols + 1 }, (_, idx) => `<button type="button" class="bt-insert bt-insert-col" style="left:${docTableColBoundary(t, idx)}" data-doc-insert-col="${idx}" data-tip="插入列"><span class="bt-guide bt-guide-v" aria-hidden="true"></span>＋</button>`).join('')
+  const insRow = Array.from({ length: t.rows + 1 }, (_, idx) => `<button type="button" class="bt-insert bt-insert-row" style="top:${docTableRowBoundary(t, idx)}" data-doc-insert-row="${idx}" data-tip="插入行"><span class="bt-guide bt-guide-h" aria-hidden="true"></span>＋</button>`).join('')
+  wrap.innerHTML = `<div class="md-doc-table-stage" style="height:${height}px">`
+    + '<div class="board-table-shell md-doc-table-shell">'
+    + `<div class="bt-col-hotzones" style="grid-template-columns:${gridStyle.gridTemplateColumns}">${colHot}</div>`
+    + `<div class="bt-row-hotzones" style="grid-template-rows:${gridStyle.gridTemplateRows}">${rowHot}</div>`
+    + `<div class="board-table-grid" style="grid-template-columns:${gridStyle.gridTemplateColumns};grid-template-rows:${gridStyle.gridTemplateRows}">${cellsHtml}</div>`
+    + colRes + rowRes
+    + '</div>'
+    + insCol + insRow
+    + '</div>'
+  if (active) docTableModel.value = t
+  if (docTableCellEdit.active && docTableCellEdit.wrap === wrap) {
+    const live = wrap.querySelector(`[data-doc-cell="${docTableCellEdit.r}-${docTableCellEdit.c}"]`)
+    if (live) mountDocCellEditor(live, docTableCellEdit.r, docTableCellEdit.c)
+  }
+  return t
+}
+function writeDocTableModel(wrap, model, opts = {}) {
+  const t = renderDocTableDom(wrap, model)
+  if (tableMenu.wrap === wrap) docTableModel.value = t
+  if (opts.commit !== false) handleEditorInput()
+  return t
+}
+function buildDocTableElement(rowsOrModel, cols) {
+  const model = rowsOrModel && typeof rowsOrModel === 'object'
+    ? normalizeTable(rowsOrModel)
+    : defaultTable(clampDocInt(typeof rowsOrModel === 'number' ? rowsOrModel : 3, 1, 20, 3), clampDocInt(typeof cols === 'number' ? cols : 3, 1, 12, 3))
+  const wrap = document.createElement('div')
+  wrap.className = 'md-table-wrap md-doc-table'
+  wrap.setAttribute('contenteditable', 'false')
+  wrap.setAttribute('data-doc-id', `dt-${++docTableIdSeq}`)
+  renderDocTableDom(wrap, model)
+  return wrap
+}
+function docTableModelFromNative(table) {
+  const trs = Array.from(table.querySelectorAll('tr'))
+  const matrix = []
+  const merges = []
+  let cols = 1
+  trs.forEach((tr, r) => {
+    if (!matrix[r]) matrix[r] = []
+    const cells = Array.from(tr.children).filter((el) => el.tagName === 'TD' || el.tagName === 'TH')
+    let c = 0
+    cells.forEach((cell) => {
+      while (matrix[r][c] !== undefined) c++
+      const cs = clampDocInt(cell.getAttribute('colspan') || 1, 1, 12, 1)
+      const rs = clampDocInt(cell.getAttribute('rowspan') || 1, 1, 20, 1)
+      const tmp = document.createElement('div')
+      tmp.innerHTML = String(cell.innerHTML || '').replace(/<br\s*\/?>/gi, '\n')
+      const clean = String(tmp.textContent || '').replace(/ /g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim()
+      for (let dr = 0; dr < rs; dr++) {
+        if (!matrix[r + dr]) matrix[r + dr] = []
+        for (let dc = 0; dc < cs; dc++) {
+          matrix[r + dr][c + dc] = (dr === 0 && dc === 0) ? clean : ''
+        }
+      }
+      if (rs > 1 || cs > 1) merges.push({ r, c, rs, cs })
+      c += cs
+      if (c > cols) cols = c
+    })
+  })
+  const rows = Math.max(1, matrix.length)
+  const cells = []
+  for (let r = 0; r < rows; r++) {
+    const row = []
+    for (let c = 0; c < cols; c++) row.push(String(matrix[r]?.[c] ?? ''))
+    cells.push(row)
+  }
+  const firstRowTh = !!table.querySelector('tr:first-child th')
+  return normalizeTable({
+    rows,
+    cols,
+    cells,
+    header: !!table.querySelector('thead') || firstRowTh,
+    merges,
+    colWidths: Array(cols).fill(1),
+    rowHeights: Array(rows).fill(1),
+  })
+}
+/** 把编辑器内原生 <table>（Markdown 渲染 / 粘贴结果）转换为同款文档表格 */
+function hydrateDocTables(root) {
+  if (!root) return false
+  let changed = false
+  Array.from(root.querySelectorAll('table')).forEach((table) => {
+    if (table.closest('.md-doc-table')) return
+    const host = table.closest('.md-table-wrap') || table
+    if (!host.parentNode) return
+    host.replaceWith(buildDocTableElement(docTableModelFromNative(table)))
+    changed = true
+  })
+  Array.from(root.querySelectorAll('.md-doc-table')).forEach((wrap) => {
+    if (!wrap.querySelector('.md-doc-table-stage')) {
+      renderDocTableDom(wrap, readDocTableModel(wrap))
+      changed = true
+    }
+  })
+  return changed
+}
+function syncDocTableWidths(root) {
+  const scope = root || editorRef.value
+  if (!scope?.querySelectorAll) return
+  if (typeof ResizeObserver !== 'undefined' && !docTableResizeObserver) {
+    docTableResizeObserver = new ResizeObserver((entries) => {
+      entries.forEach((entry) => {
+        const w = Math.round(entry.target.clientWidth || 0)
+        if (w > 0) entry.target.style.setProperty('--tbl-w', w + 'px')
+      })
+    })
+  }
+  scope.querySelectorAll('.md-doc-table').forEach((wrap) => {
+    const w = Math.round(wrap.clientWidth || 0)
+    if (w > 0) wrap.style.setProperty('--tbl-w', w + 'px')
+    if (docTableResizeObserver && !docTableObservedSet.has(wrap)) {
+      docTableObservedSet.add(wrap)
+      docTableResizeObserver.observe(wrap)
+    }
+  })
+}
+const docTableObservedSet = new WeakSet()
 
-/* ---------- 文档表格：悬浮菜单 / 行列选中 / 合并拆分 / 背景色 / 表头 / 宽高 / 插图 ---------- */
-function tableRows(table) {
-  if (!table) return []
-  return Array.from(table.querySelectorAll('tr'))
+/* ---------- 文档表格：选区 ---------- */
+function clearTableSelectionState() {
+  tableSel.active = false
+  tableSel.mode = ''
+  tableSel.anchorR = -1
+  tableSel.anchorC = -1
+  tableSel.focusR = -1
+  tableSel.focusC = -1
+  tableSel.multi = []
 }
-function tableCellEls(table) {
-  if (!table) return []
-  return Array.from(table.querySelectorAll('tr > th, tr > td'))
+function isDocRowSelected(r) {
+  const rows = tableSel.multi.length ? tableSel.multi : [tableSel.anchorR]
+  return rows.includes(r)
 }
-function clearTableSelection() {
-  tableCellEls(tableMenu.table).forEach((cell) => cell.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
-  tableSel.type = ''
-  tableSel.r = -1
-  tableSel.c = -1
+function isDocColSelected(c) {
+  const cols = tableSel.multi.length ? tableSel.multi : [tableSel.anchorC]
+  return cols.includes(c)
+}
+function docTableCoordInSelection(r, c, rs = 1, cs = 1) {
+  if (!tableSel.active) return false
+  if (tableSel.mode === 'row') {
+    if (tableSel.multi.length) return tableSel.multi.some((x) => r >= x && r + rs - 1 <= x)
+    return r === tableSel.anchorR
+  }
+  if (tableSel.mode === 'col') {
+    if (tableSel.multi.length) return tableSel.multi.some((x) => c >= x && c + cs - 1 <= x)
+    return c === tableSel.anchorC
+  }
+  if (tableSel.anchorR < 0 || tableSel.focusR < 0) return false
+  const r1 = Math.min(tableSel.anchorR, tableSel.focusR)
+  const r2 = Math.max(tableSel.anchorR, tableSel.focusR)
+  const c1 = Math.min(tableSel.anchorC, tableSel.focusC)
+  const c2 = Math.max(tableSel.anchorC, tableSel.focusC)
+  return r <= r2 && r + rs - 1 >= r1 && c <= c2 && c + cs - 1 >= c1
+}
+function updateDocTableSelectionVisual(wrap) {
+  if (!wrap?.querySelectorAll) return
+  const active = tableMenu.wrap === wrap
+  wrap.classList.toggle('is-active', active)
+  wrap.querySelectorAll('[data-doc-col-hot]').forEach((el) => {
+    const on = active && tableSel.active && tableSel.mode === 'col' && isDocColSelected(Number(el.dataset.docColHot))
+    el.classList.toggle('is-active', on)
+  })
+  wrap.querySelectorAll('[data-doc-row-hot]').forEach((el) => {
+    const on = active && tableSel.active && tableSel.mode === 'row' && isDocRowSelected(Number(el.dataset.docRowHot))
+    el.classList.toggle('is-active', on)
+  })
+  wrap.querySelectorAll('[data-doc-cell]').forEach((el) => {
+    const [r, c] = (el.dataset.docCell || '').split('-').map(Number)
+    const rs = Number(el.dataset.docRs || 1)
+    const cs = Number(el.dataset.docCs || 1)
+    const on = active && Number.isFinite(r) && Number.isFinite(c) && docTableCoordInSelection(r, c, rs, cs)
+    el.classList.toggle('is-cell-selected', on)
+  })
+}
+function clearDocTableActiveStyles(wrap) {
+  if (!wrap?.querySelectorAll) return
+  wrap.classList.remove('is-active')
+  wrap.querySelectorAll('.is-cell-selected').forEach((el) => el.classList.remove('is-cell-selected'))
+  wrap.querySelectorAll('.bt-col-hot.is-active, .bt-row-hot.is-active').forEach((el) => el.classList.remove('is-active'))
+}
+function activateDocTable(wrap, opts = {}) {
+  const ed = editorRef.value
+  if (!ed || !wrap || !ed.contains(wrap)) return
+  const prev = tableMenu.wrap
+  const sameWrap = prev === wrap
+  if (prev && prev !== wrap) clearDocTableActiveStyles(prev)
+  if (!sameWrap || opts.reset) clearTableSelectionState()
+  tableMenu.wrap = wrap
+  tableMenu.visible = true
+  wrap.classList.add('is-active')
+  docTableModel.value = readDocTableModel(wrap)
+  updateDocTableSelectionVisual(wrap)
+  positionDocTableToolbar()
+}
+function positionDocTableToolbar() {
+  const wrap = tableMenu.wrap
+  const ed = editorRef.value
+  if (!wrap || !wrap.isConnected || !ed?.contains(wrap)) {
+    hideTableMenu()
+    return
+  }
+  const r = wrap.getBoundingClientRect()
+  const barH = 44
+  const width = tableSel.active ? 650 : 330
+  let top = r.top - 52
+  if (top < 8) top = Math.min(r.bottom + 8, Math.max(8, window.innerHeight - barH - 8))
+  const left = Math.max(8, Math.min(r.left, Math.max(8, window.innerWidth - width - 8)))
+  tableMenu.top = Math.round(top)
+  tableMenu.left = Math.round(left)
+  tableMenu.visible = true
 }
 function hideTableMenu() {
-  tableGrid.visible = false
-  tableGrid.rows = []
-  tableGrid.cols = []
+  if (docTableCellEdit.active) cancelDocCellEdit()
+  clearTableSelectionState()
+  const prev = tableMenu.wrap
   tableMenu.visible = false
-  tableMenu.table = null
+  tableMenu.wrap = null
+  docTableModel.value = null
   tableCellMenu.visible = false
-  tableFeedback.value = ''
-  clearTableSelection()
-}
-/** 点击表格单元格：定位行列、显示悬浮菜单 */
-function activateTable(table, cell, event, keepSelection = false) {
-  if (!editorRef.value || !table || !editorRef.value.contains(table)) return
-  if (!keepSelection) clearTableSelection()
-  tableMenu.table = table
-  const rows = tableRows(table)
-  const r = rows.indexOf(cell.parentElement)
-  const rowCells = cell.parentElement ? Array.from(cell.parentElement.children) : []
-  const c = rowCells.indexOf(cell)
-  tableSel.r = r
-  tableSel.c = c
-  if (!keepSelection && r >= 0) {
-    rows.forEach((tr) => { if (tr === cell.parentElement) Array.from(tr.children).forEach((td) => td.classList.add('md-row-sel')) })
-    tableSel.type = 'row'
+  tableCellMenu.wrap = null
+  docTableDrag.active = false
+  docTableDrag.wrap = null
+  if (docTableResize.active) {
+    docTableResize.active = false
+    docTableResize.wrap = null
   }
-  tableMenu.rows = rows.length
-  tableMenu.cols = Math.max(...rows.map((tr) => tr.children.length), 0)
-  const rect = table.getBoundingClientRect()
-  tableMenu.top = Math.max(8, rect.top - 44)
-  tableMenu.left = Math.max(8, Math.min(rect.left, window.innerWidth - 470))
-  tableMenu.visible = true
-  refreshTableInserts()
-  refreshTableGrid()
-  if (event) {
-    tableCellMenu.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
-    tableCellMenu.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
-  }
-}
-/** 计算文档表格插入按钮的位置（各列分隔线 + 边界） */
-function refreshTableInserts() {
-  const table = tableMenu.table
-  if (!table || !editorRef.value?.contains(table)) { tableInserts.col = []; tableInserts.row = []; return }
-  const rows = tableRows(table)
-  const firstRow = rows[0]
-  if (!firstRow) return
-  const cells = Array.from(firstRow.children)
-  const cols = cells.length
-  const tc = table.getBoundingClientRect()
-  const col = []
-  for (let i = 0; i <= cols; i++) {
-    const edge = i === 0 ? cells[0]?.getBoundingClientRect() : i === cols ? cells[cols - 1]?.getBoundingClientRect() : null
-    let x
-    if (i === 0) x = edge ? edge.left : tc.left
-    else if (i === cols) x = edge ? edge.right : tc.right
-    else x = cells[i]?.getBoundingClientRect().left || tc.left
-    col.push({ index: i, x: Math.round(x), y: Math.round(tc.top - 8) })
-  }
-  const row = []
-  rows.forEach((tr, i) => {
-    const rc = tr.getBoundingClientRect()
-    row.push({ index: i, x: Math.round(tc.left - 8), y: Math.round(rc.top) })
-  })
-  const lastRow = rows[rows.length - 1]?.getBoundingClientRect()
-  if (lastRow) row.push({ index: rows.length, x: Math.round(tc.left - 8), y: Math.round(lastRow.bottom) })
-  tableInserts.col = col
-  tableInserts.row = row
-}
-/** 刷新 Excel 式行号 / 列标覆盖层位置 */
-function refreshTableGrid() {
-  const table = tableMenu.table
+  if (prev) clearDocTableActiveStyles(prev)
   const ed = editorRef.value
-  if (!table || !ed?.contains(table)) { tableGrid.visible = false; tableGrid.rows = []; tableGrid.cols = []; return }
-  const tc = table.getBoundingClientRect()
-  const er = ed.getBoundingClientRect()
-  // 行号 / 列标 clamp 在编辑器可视区内，避免贴近边缘时越界被裁切
-  const minX = Math.max(6, er.left + 4)
-  const minY = Math.max(6, er.top + 4)
-  const rows = tableRows(table)
-  const gridX = tc.left - 26 >= minX ? Math.round(tc.left - 26) : Math.round(minX)
-  tableGrid.rows = rows.map((tr, i) => {
-    const r = tr.getBoundingClientRect()
-    return { index: i, x: gridX, y: Math.round(r.top + 1), w: 22, h: Math.max(14, Math.round(r.height - 2)) }
-  })
-  const firstRow = rows[0]
-  const cells = firstRow ? Array.from(firstRow.children) : []
-  const gridY = tc.top - 24 >= minY ? Math.round(tc.top - 24) : Math.round(minY)
-  tableGrid.cols = cells.map((td, i) => {
-    const r = td.getBoundingClientRect()
-    return { index: i, x: Math.round(r.left), y: gridY, w: Math.max(20, Math.round(r.width - 1)), h: 20 }
-  })
-  tableGrid.visible = true
+  if (ed) ed.querySelectorAll('.md-doc-table.is-active').forEach((el) => clearDocTableActiveStyles(el))
 }
-/** 行号 / 列标点击：一键选中整行 / 整列（Ctrl 追加、Shift 区间多选） */
-function selectDocRowCol(axis, index, event) {
-  const table = tableMenu.table
-  if (!table) return
-  const rows = tableRows(table)
+function docTableSelectionRect() {
+  const wrap = tableMenu.wrap
+  if (!wrap || !wrap.isConnected || !tableSel.active) return null
+  const t = docTableModel.value || readDocTableModel(wrap)
+  if (tableSel.mode === 'row') {
+    const rows = (tableSel.multi.length ? tableSel.multi : [tableSel.anchorR]).filter((r) => r >= 0 && r < t.rows)
+    if (!rows.length) return null
+    return { wrap, t, r1: Math.min(...rows), r2: Math.max(...rows), c1: 0, c2: t.cols - 1 }
+  }
+  if (tableSel.mode === 'col') {
+    const cols = (tableSel.multi.length ? tableSel.multi : [tableSel.anchorC]).filter((c) => c >= 0 && c < t.cols)
+    if (!cols.length) return null
+    return { wrap, t, r1: 0, r2: t.rows - 1, c1: Math.min(...cols), c2: Math.max(...cols) }
+  }
+  if (tableSel.anchorR < 0 || tableSel.focusR < 0 || tableSel.anchorC < 0 || tableSel.focusC < 0) return null
+  return {
+    wrap,
+    t,
+    r1: Math.max(0, Math.min(tableSel.anchorR, tableSel.focusR)),
+    r2: Math.min(t.rows - 1, Math.max(tableSel.anchorR, tableSel.focusR)),
+    c1: Math.max(0, Math.min(tableSel.anchorC, tableSel.focusC)),
+    c2: Math.min(t.cols - 1, Math.max(tableSel.anchorC, tableSel.focusC)),
+  }
+}
+const canTableMerge = computed(() => {
+  const sel = docTableSelectionRect()
+  return !!sel && (sel.r1 !== sel.r2 || sel.c1 !== sel.c2)
+})
+const canTableSplit = computed(() => {
+  const sel = docTableSelectionRect()
+  if (!sel || !sel.t.merges?.length) return false
+  const r = tableSel.focusR
+  const c = tableSel.focusC
+  return sel.t.merges.some((m) => r >= m.r && r < m.r + m.rs && c >= m.c && c < m.c + m.cs)
+})
+const tableHeaderActive = computed(() => !!(docTableModel.value?.header))
+
+/* ---------- 文档表格：行列热区 / 单元格点选拖选 ---------- */
+function onDocTableHot(wrap, axis, index, event) {
+  const t = readDocTableModel(wrap)
+  activateDocTable(wrap)
+  const sameMode = tableSel.active && tableSel.mode === axis
   const add = event.ctrlKey || event.metaKey
   const range = event.shiftKey
-  if (!add && !range) {
-    tableCellEls(table).forEach((td) => td.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
+  if (!sameMode) {
+    tableSel.active = true
+    tableSel.mode = axis
     tableSel.multi = [index]
+    tableSel.anchorR = axis === 'row' ? index : 0
+    tableSel.anchorC = axis === 'col' ? index : 0
+    tableSel.focusR = axis === 'row' ? index : 0
+    tableSel.focusC = axis === 'col' ? index : 0
   } else if (range && tableSel.multi.length) {
     const start = tableSel.multi[0]
     const lo = Math.min(start, index)
     const hi = Math.max(start, index)
-    const total = axis === 'col' ? (tableRows(table)[0]?.children.length || 1) : rows.length
+    const total = axis === 'row' ? t.rows : t.cols
     tableSel.multi = Array.from({ length: total }, (_, i) => i).filter((i) => i >= lo && i <= hi)
+    if (axis === 'row') tableSel.focusR = index
+    else tableSel.focusC = index
   } else if (add) {
     const i = tableSel.multi.indexOf(index)
     if (i >= 0) tableSel.multi.splice(i, 1)
     else tableSel.multi.push(index)
+    if (!tableSel.multi.length) tableSel.multi = [index]
+    if (axis === 'row') { tableSel.anchorR = index; tableSel.focusR = index }
+    else { tableSel.anchorC = index; tableSel.focusC = index }
+  } else {
+    tableSel.multi = [index]
+    if (axis === 'row') { tableSel.anchorR = index; tableSel.focusR = index }
+    else { tableSel.anchorC = index; tableSel.focusC = index }
   }
-  tableSel.type = axis
-  if (axis === 'col') tableSel.c = index
-  else tableSel.r = index
-  tableSel.count = tableSel.multi.length
-  tableCellEls(table).forEach((td) => {
-    const ci = Array.from(td.parentElement.children).indexOf(td)
-    const ri = tableRows(table).indexOf(td.parentElement)
-    const hit = axis === 'col' ? tableSel.multi.includes(ci) : tableSel.multi.includes(ri)
-    td.classList.toggle('md-cell-sel', hit)
-    td.classList.toggle(axis === 'col' ? 'md-col-sel' : 'md-row-sel', hit)
-  })
+  if (axis === 'row') tableSel.focusR = index
+  else tableSel.focusC = index
+  updateDocTableSelectionVisual(wrap)
+  positionDocTableToolbar()
 }
-/** Excel 式列宽拖拽 */
-function startDocColResize(index, event) {
-  const table = tableMenu.table
-  if (!table) return
-  const td = tableRows(table)[0]?.children[index]
-  if (!td) return
-  tableColResize.active = true
-  tableColResize.index = index
-  tableColResize.startX = event.clientX
-  tableColResize.startW = td.getBoundingClientRect().width
+function onDocCellPointerDown(wrap, r, c, event) {
+  activateDocTable(wrap)
+  if (tableSel.active && tableSel.mode === 'cell' && event.shiftKey && tableSel.anchorR >= 0) {
+    tableSel.focusR = r
+    tableSel.focusC = c
+  } else {
+    tableSel.active = true
+    tableSel.mode = 'cell'
+    tableSel.multi = []
+    tableSel.anchorR = r
+    tableSel.anchorC = c
+    tableSel.focusR = r
+    tableSel.focusC = c
+  }
+  docTableDrag.active = true
+  docTableDrag.wrap = wrap
+  updateDocTableSelectionVisual(wrap)
+  positionDocTableToolbar()
+}
+function startDocTableResize(wrap, axis, boundary, event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
   event.preventDefault()
   event.stopPropagation()
+  activateDocTable(wrap)
+  const t = readDocTableModel(wrap)
+  const rect = wrap.getBoundingClientRect()
+  docTableResize.active = true
+  docTableResize.wrap = wrap
+  docTableResize.axis = axis
+  docTableResize.boundary = boundary
+  docTableResize.startX = event.clientX
+  docTableResize.startY = event.clientY
+  docTableResize.orig = axis === 'col' ? [...t.colWidths] : [...t.rowHeights]
+  docTableResize.wrapWidth = Math.max(1, rect.width)
+  docTableResize.shellHeight = Math.max(1, rect.height)
+  docTableResize.minRatio = 0.05
+  docTableResize.moved = false
 }
-function onDocColResizeMove(event) {
-  if (!tableColResize.active) return
-  const table = tableMenu.table
-  if (!table) return
-  const w = Math.max(40, tableColResize.startW + event.clientX - tableColResize.startX)
-  table.style.tableLayout = 'fixed'
-  tableRows(table).forEach((tr) => { const td = tr.children[tableColResize.index]; if (td) td.style.width = `${w}px` })
-}
-/** Excel 式键盘导航：Tab / Enter / 方向键在单元格间移动 */
-function docTableKeyNav(event) {
-  const sel = window.getSelection()
-  if (!sel?.rangeCount) return false
-  const anchor = sel.anchorNode
-  const cell = (anchor?.nodeType === 1 ? anchor : anchor?.parentElement)?.closest?.('td, th')
-  const ed = editorRef.value
-  if (!cell || !ed?.contains(cell)) return false
-  const key = String(event.key || '')
-  let dr = null
-  let dc = 0
-  if (key === 'Tab') { dr = 0; dc = event.shiftKey ? -1 : 1 }
-  else if (key === 'Enter') { dr = 1; dc = 0 }
-  else if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight') {
-    if (event.shiftKey || event.ctrlKey || event.metaKey) return false
-    dr = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0
-    dc = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
-  }
-  if (dr === null) return false
-  event.preventDefault()
-  const tr = cell.parentElement
-  const cells = Array.from(tr.children)
-  const ci = cells.indexOf(cell)
-  let target = null
-  if (dr !== 0) {
-    const rows = tableRows(cell.closest('table'))
-    const ri = rows.indexOf(tr)
-    const nextRow = rows[ri + dr]
-    if (nextRow) target = nextRow.children[Math.min(ci, nextRow.children.length - 1)]
-  } else {
-    target = cells[ci + dc]
-  }
-  if (!target) return true
-  try {
-    const rg = document.createRange()
-    rg.selectNodeContents(target)
-    rg.collapse(true)
-    sel.removeAllRanges()
-    sel.addRange(rg)
-  } catch (_) { /* 忽略选区异常 */ }
-  return true
-}
-function openTableInsertMenu(axis, index, event) {
-  tableInsertMenu.visible = true
-  tableInsertMenu.axis = axis
-  tableInsertMenu.index = index
-  tableInsertMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
-  tableInsertMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
-}
-function confirmTableInsert() {
-  const table = tableMenu.table
-  const menu = document.querySelector('[data-md-table-insert-menu]')
-  tableInsertMenu.visible = false
-  if (!table || !editorRef.value?.contains(table)) return
-  const equal = menu?.querySelector('[data-md-equal]')?.checked !== false
-  const rows = tableRows(table)
-  if (tableInsertMenu.axis === 'col') {
-    const cols = rows[0]?.children.length || 1
-    rows.forEach((tr) => {
-      const ref = tr.children[Math.min(tableInsertMenu.index, tr.children.length - 1)] || tr.lastElementChild
-      const td = document.createElement(tr.parentElement?.tagName === 'THEAD' ? 'th' : 'td')
-      td.innerHTML = '<br>'
-      if (ref) ref.insertAdjacentElement('beforebegin', td)
-      else tr.appendChild(td)
-    })
-    if (equal) {
-      table.style.tableLayout = 'fixed'
-      rows.forEach((tr) => Array.from(tr.children).forEach((td) => { td.style.width = `${100 / (cols + 1)}%` }))
+function onDocTablePointerMove(event) {
+  if (docTableResize.active) {
+    const wrap = docTableResize.wrap
+    if (!wrap?.isConnected) {
+      docTableResize.active = false
+      return
     }
-    if (menu?.querySelector('[data-md-headerrow]')?.checked && !table.tHead) {
-      const first = rows[0]
-      const thead = document.createElement('thead')
-      const tr = document.createElement('tr')
-      Array.from(first.children).forEach((td) => { const th = document.createElement('th'); th.innerHTML = td.innerHTML; tr.appendChild(th) })
-      thead.appendChild(tr)
-      table.insertBefore(thead, table.firstChild)
-      first.remove()
-    }
-    tableFeedbackMsg('已插入列')
-  } else {
-    const cols = rows[0]?.children.length || 1
-    const ref = rows[Math.min(tableInsertMenu.index, rows.length - 1)] || rows[rows.length - 1]
-    const tr = document.createElement('tr')
-    for (let i = 0; i < cols; i++) { const td = document.createElement('td'); td.innerHTML = '<br>'; tr.appendChild(td) }
-    if (ref) ref.insertAdjacentElement('beforebegin', tr)
-    else table.appendChild(tr)
-    tableFeedbackMsg('已插入行')
-  }
-  handleEditorInput()
-  if (tableMenu.table?.isConnected) { activateTable(tableMenu.table, tableMenu.table.querySelector('td,th'), null, true) }
-}
-function tableFeedbackMsg(text) {
-  tableFeedback.value = text
-  window.setTimeout(() => { if (tableFeedback.value === text) tableFeedback.value = '' }, 1600)
-}
-function tableAction(action) {
-  const table = tableMenu.table
-  if (!table || !editorRef.value?.contains(table)) { hideTableMenu(); return }
-  const selCells = getTableSelectedCells(table)
-  const cell = selCells[0] || table.querySelector('td,th')
-  if (!cell) { hideTableMenu(); return }
-  const row = cell.parentElement
-  const rows = tableRows(table)
-  const r = rows.indexOf(row)
-  const c = Array.from(row.children).indexOf(cell)
-  if (action === 'merge') {
-    if (selCells.length < 2) { tableFeedbackMsg('请先选中多个单元格'); return }
-    const rMin = Math.min(...selCells.map((x) => rows.indexOf(x.parentElement)))
-    const rMax = Math.max(...selCells.map((x) => rows.indexOf(x.parentElement)))
-    const first = selCells.find((x) => rows.indexOf(x.parentElement) === rMin && Array.from(x.parentElement.children).indexOf(x) === Math.min(...selCells.filter((y) => rows.indexOf(y.parentElement) === rMin).map((y) => Array.from(y.parentElement.children).indexOf(y))))
-    const target = first || selCells[0]
-    const span = selCells.length
-    target.setAttribute('rowspan', String(Math.max(1, rMax - rMin + 1)))
-    target.setAttribute('colspan', String(Math.max(1, span / Math.max(1, rMax - rMin + 1))))
-    selCells.forEach((x) => { if (x !== target) x.remove() })
-    clearTableSelection()
-    tableFeedbackMsg('已合并')
-  } else if (action === 'split') {
-    const cs = Math.max(1, Number(cell.getAttribute('colspan') || 1))
-    const rs = Math.max(1, Number(cell.getAttribute('rowspan') || 1))
-    if (cs === 1 && rs === 1) { tableFeedbackMsg('该单元格未合并'); return }
-    cell.removeAttribute('colspan'); cell.removeAttribute('rowspan')
-    for (let i = 1; i < cs; i++) {
-      const td = document.createElement('td'); td.innerHTML = '<br>'
-      row.insertBefore(td, cell.nextSibling)
-    }
-    for (let i = 1; i < rs; i++) {
-      const tr = document.createElement('tr')
-      for (let j = 0; j < Math.max(1, cs); j++) { const td = document.createElement('td'); td.innerHTML = '<br>'; tr.appendChild(td) }
-      row.parentElement.insertBefore(tr, row.nextSibling)
-    }
-    tableFeedbackMsg('已拆分')
-  } else if (action === 'header') {
-    if (table.tHead) {
-      const firstRow = table.tHead.rows[0]
-      if (firstRow) {
-        const tbody = table.tBodies[0] || document.createElement('tbody')
-        const tr = document.createElement('tr')
-        Array.from(firstRow.children).forEach((th) => {
-          const td = document.createElement('td'); td.innerHTML = th.innerHTML; tr.appendChild(td)
-        })
-        tbody.insertBefore(tr, tbody.firstChild)
-        if (!table.contains(tbody)) table.appendChild(tbody)
-        table.removeChild(table.tHead)
-      }
+    const { axis, boundary, orig, startX, startY, minRatio } = docTableResize
+    const li = boundary - 1
+    const ri = boundary
+    if (li < 0 || li >= orig.length) return
+    const d = axis === 'col'
+      ? (event.clientX - startX) / docTableResize.wrapWidth
+      : (event.clientY - startY) / docTableResize.shellHeight
+    const arr = [...orig]
+    if (ri >= orig.length) {
+      // 表格最右/最下外边界：直接调整最后一项占比，保持总和为 1
+      arr[li] = Math.max(minRatio, Math.min(1 - minRatio * (orig.length - 1), orig[li] + d))
     } else {
-      const firstRow = table.querySelector('tbody tr') || table.querySelector('tr')
-      if (firstRow) {
-        const thead = document.createElement('thead')
-        const tr = document.createElement('tr')
-        Array.from(firstRow.children).forEach((td) => {
-          const th = document.createElement('th'); th.innerHTML = td.innerHTML; tr.appendChild(th)
-        })
-        thead.appendChild(tr)
-        table.insertBefore(thead, table.firstChild)
-        if (firstRow.parentElement.children.length === 1) firstRow.parentElement.remove()
-        else firstRow.remove()
-      }
+      const minD = minRatio - orig[li]
+      const maxD = orig[ri] - minRatio
+      if (minD > maxD) return
+      const delta = Math.max(minD, Math.min(maxD, d))
+      arr[li] = orig[li] + delta
+      arr[ri] = orig[ri] - delta
     }
-    tableFeedbackMsg('已切换表头')
-  } else if (action === 'row-add') {
-    const tr = document.createElement('tr')
-    const cols = rows[0]?.children.length || 1
-    for (let i = 0; i < cols; i++) { const td = document.createElement('td'); td.innerHTML = '<br>'; tr.appendChild(td) }
-    ;(table.tBodies[0] || table).appendChild(tr)
-    tableFeedbackMsg('已增加一行')
-  } else if (action === 'row-del') {
-    if (r >= 0 && row) { row.remove(); tableFeedbackMsg('已删除行') }
-    if (!table.querySelector('tr')) { table.remove(); hideTableMenu(); return }
-  } else if (action === 'col-add') {
-    rows.forEach((tr) => { const td = document.createElement(tr === rows[0] && rows[0].parentElement?.tagName === 'THEAD' ? 'th' : 'td'); td.innerHTML = '<br>'; tr.appendChild(td) })
-    tableFeedbackMsg('已增加一列')
-  } else if (action === 'col-del') {
-    if (c >= 0) { rows.forEach((tr) => { if (tr.children[c]) tr.children[c].remove() }); tableFeedbackMsg('已删除列') }
-  } else if (action === 'equal') {
-    const cols = table.querySelectorAll('tr')[0]?.children.length || 1
-    table.style.tableLayout = 'fixed'
-    table.querySelectorAll('tr').forEach((tr) => {
-      Array.from(tr.children).forEach((td) => { td.style.width = `${100 / cols}%` })
-    })
-    tableFeedbackMsg('已均分列宽')
-  } else if (action === 'image') {
-    tableCellImageInput(table, cell)
+    const sum = arr.reduce((a, b) => a + b, 0) || 1
+    const norm = arr.map((v) => Math.round((v / sum) * 10000) / 10000)
+    const t = readDocTableModel(wrap)
+    const model = {
+      ...t,
+      [axis === 'col' ? 'colWidths' : 'rowHeights']: norm,
+    }
+    docTableResize.moved = true
+    writeDocTableModel(wrap, model, { commit: false })
+    positionDocTableToolbar()
     return
-  } else if (action === 'copy' || action === 'cut') {
-    const ok = copyTextToClipboard(table.outerHTML)
+  }
+  if (!docTableDrag.active || !docTableDrag.wrap) return
+  const wrap = docTableDrag.wrap
+  if (!wrap.isConnected) {
+    docTableDrag.active = false
+    return
+  }
+  const el = document.elementFromPoint?.(event.clientX, event.clientY)
+  const cellEl = el?.closest?.('[data-doc-cell]')
+  if (!cellEl || cellEl.closest('.md-doc-table') !== wrap) return
+  const [r, c] = (cellEl.dataset.docCell || '').split('-').map(Number)
+  if (!Number.isFinite(r) || !Number.isFinite(c)) return
+  if (tableSel.focusR === r && tableSel.focusC === c) return
+  tableSel.focusR = r
+  tableSel.focusC = c
+  updateDocTableSelectionVisual(wrap)
+}
+function onDocTablePointerUp() {
+  docTableDrag.active = false
+  docTableDrag.wrap = null
+  if (docTableResize.active) {
+    const moved = docTableResize.moved
+    docTableResize.active = false
+    docTableResize.wrap = null
+    if (moved) handleEditorInput()
+  }
+}
+function onEditorPointerDown(event) {
+  const ed = editorRef.value
+  const target = event.target
+  if (!ed || !target) return
+  // 行首悬浮图标（块类型图标 / ＋）：不打断编辑器的块级交互
+  if (target.closest?.('[data-md-row-lead-icon], [data-md-row-plus]')) return
+  const wrap = target.closest?.('.md-doc-table')
+  if (!wrap || !ed.contains(wrap)) return
+  if (target.closest?.('[data-doc-cell-editor]')) return
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+
+  const colRes = target.closest?.('[data-doc-col-resizer]')
+  if (colRes) {
+    startDocTableResize(wrap, 'col', Number(colRes.dataset.docColResizer), event)
+    return
+  }
+  const rowRes = target.closest?.('[data-doc-row-resizer]')
+  if (rowRes) {
+    startDocTableResize(wrap, 'row', Number(rowRes.dataset.docRowResizer), event)
+    return
+  }
+  const insCol = target.closest?.('[data-doc-insert-col]')
+  if (insCol) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (docTableCellEdit.active) commitDocCellEdit()
+    ed.focus({ preventScroll: true })
+    activateDocTable(wrap)
+    tableQuickInsertCol(Number(insCol.dataset.docInsertCol))
+    return
+  }
+  const insRow = target.closest?.('[data-doc-insert-row]')
+  if (insRow) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (docTableCellEdit.active) commitDocCellEdit()
+    ed.focus({ preventScroll: true })
+    activateDocTable(wrap)
+    tableQuickInsertRow(Number(insRow.dataset.docInsertRow))
+    return
+  }
+  const colHot = target.closest?.('[data-doc-col-hot]')
+  if (colHot) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (docTableCellEdit.active) commitDocCellEdit()
+    ed.focus({ preventScroll: true })
+    onDocTableHot(wrap, 'col', Number(colHot.dataset.docColHot), event)
+    return
+  }
+  const rowHot = target.closest?.('[data-doc-row-hot]')
+  if (rowHot) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (docTableCellEdit.active) commitDocCellEdit()
+    ed.focus({ preventScroll: true })
+    onDocTableHot(wrap, 'row', Number(rowHot.dataset.docRowHot), event)
+    return
+  }
+  const cellEl = target.closest?.('[data-doc-cell]')
+  if (cellEl) {
+    const parts = (cellEl.dataset.docCell || '').split('-').map(Number)
+    event.preventDefault()
+    if (docTableCellEdit.active) commitDocCellEdit()
+    ed.focus({ preventScroll: true })
+    if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      onDocCellPointerDown(wrap, parts[0], parts[1], event)
+    }
+    return
+  }
+  // 点击表格边框空白：激活表格（显示基础工具栏，无选区）
+  event.preventDefault()
+  if (docTableCellEdit.active) commitDocCellEdit()
+  ed.focus({ preventScroll: true })
+  activateDocTable(wrap, { reset: true })
+}
+
+/* ---------- 文档表格：单元格编辑 ---------- */
+function mountDocCellEditor(cellEl, r, c) {
+  const wrap = docTableCellEdit.wrap
+  if (!cellEl || !wrap) return
+  cellEl.classList.add('is-editing')
+  cellEl.innerHTML = ''
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.maxLength = 200
+  input.className = 'board-cell-input'
+  input.setAttribute('data-doc-cell-editor', '')
+  const t = readDocTableModel(wrap)
+  input.value = docTableCellEdit.seed != null ? `${t.cells[r]?.[c] || ''}${docTableCellEdit.seed}` : (t.cells[r]?.[c] || '')
+  const stop = (e) => e.stopPropagation()
+  input.addEventListener('pointerdown', stop)
+  input.addEventListener('mousedown', stop)
+  input.addEventListener('dblclick', stop)
+  input.addEventListener('click', stop)
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      commitDocCellEdit()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      cancelDocCellEdit()
+    }
+  })
+  input.addEventListener('blur', () => commitDocCellEdit())
+  cellEl.appendChild(input)
+  nextTick(() => {
+    if (!input.isConnected) return
+    input.focus()
+    input.select?.()
+  })
+}
+function startDocCellEdit(wrap, r, c, seed = null) {
+  const ed = editorRef.value
+  if (!ed || !wrap || !ed.contains(wrap)) return
+  if (docTableCellEdit.active) commitDocCellEdit()
+  activateDocTable(wrap)
+  tableSel.active = true
+  tableSel.mode = 'cell'
+  tableSel.multi = []
+  tableSel.anchorR = r
+  tableSel.anchorC = c
+  tableSel.focusR = r
+  tableSel.focusC = c
+  updateDocTableSelectionVisual(wrap)
+  positionDocTableToolbar()
+  docTableCellEdit.active = true
+  docTableCellEdit.wrap = wrap
+  docTableCellEdit.r = r
+  docTableCellEdit.c = c
+  docTableCellEdit.seed = seed
+  const cellEl = wrap.querySelector(`[data-doc-cell="${r}-${c}"]`)
+  if (!cellEl) {
+    docTableCellEdit.active = false
+    docTableCellEdit.wrap = null
+    docTableCellEdit.seed = null
+    return
+  }
+  mountDocCellEditor(cellEl, r, c)
+  docTableCellEdit.seed = null
+}
+function commitDocCellEdit() {
+  if (!docTableCellEdit.active) return
+  const { wrap, r, c } = docTableCellEdit
+  const input = wrap?.querySelector?.('[data-doc-cell-editor]')
+  const val = String(input?.value ?? '').slice(0, 200)
+  docTableCellEdit.active = false
+  docTableCellEdit.wrap = null
+  docTableCellEdit.seed = null
+  if (!wrap || !wrap.isConnected) return
+  const t = readDocTableModel(wrap)
+  if (t.cells[r] && t.cells[r][c] !== val) {
+    t.cells[r][c] = val
+    writeDocTableModel(wrap, t)
+    updateDocTableSelectionVisual(wrap)
+    positionDocTableToolbar()
+  } else {
+    const cellEl = wrap.querySelector(`[data-doc-cell="${r}-${c}"]`)
+    if (cellEl) {
+      cellEl.classList.remove('is-editing')
+      cellEl.innerHTML = `<span class="truncate">${escapeHtml(t.cells[r]?.[c] ?? '')}</span>`
+    }
+  }
+}
+function cancelDocCellEdit() {
+  if (!docTableCellEdit.active) return
+  const { wrap, r, c } = docTableCellEdit
+  docTableCellEdit.active = false
+  docTableCellEdit.wrap = null
+  docTableCellEdit.seed = null
+  if (!wrap?.isConnected) return
+  const t = readDocTableModel(wrap)
+  const cellEl = wrap.querySelector(`[data-doc-cell="${r}-${c}"]`)
+  if (cellEl) {
+    cellEl.classList.remove('is-editing')
+    cellEl.innerHTML = `<span class="truncate">${escapeHtml(t.cells[r]?.[c] ?? '')}</span>`
+  }
+}
+
+/* ---------- 文档表格：格式 / 合并拆分 / 行列增删 / 插入 ---------- */
+function tableSelectedCells() {
+  const sel = docTableSelectionRect()
+  if (!sel) return []
+  const { t, r1, r2, c1, c2 } = sel
+  const out = []
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) out.push({ r, c })
+  return out
+}
+function tableApplyStyle(field, value, commit = true) {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const cells = tableSelectedCells()
+  if (!cells.length) return
+  const t = readDocTableModel(wrap)
+  const styles = { ...(t.cellStyles || {}) }
+  for (const { r, c } of cells) {
+    const key = `${r}-${c}`
+    const s = { ...(styles[key] || {}) }
+    if (value === null || value === undefined || value === '') delete s[field]
+    else s[field] = value
+    if (Object.keys(s).length) styles[key] = s
+    else delete styles[key]
+  }
+  writeDocTableModel(wrap, { ...t, cellStyles: styles }, { commit })
+}
+function tableToggleStyle(field) {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  const first = tableSelectedCells()[0]
+  const cur = first ? !!t.cellStyles?.[`${first.r}-${first.c}`]?.[field] : false
+  tableApplyStyle(field, cur ? null : true)
+}
+function tableClearFormat() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const cells = tableSelectedCells()
+  if (!cells.length) return
+  const t = readDocTableModel(wrap)
+  const styles = { ...(t.cellStyles || {}) }
+  for (const { r, c } of cells) delete styles[`${r}-${c}`]
+  writeDocTableModel(wrap, { ...t, cellStyles: styles })
+}
+function tableStyleActive(field) {
+  const wrap = tableMenu.wrap
+  if (!wrap) return false
+  const t = docTableModel.value || readDocTableModel(wrap)
+  const first = tableSelectedCells()[0]
+  return first ? !!t.cellStyles?.[`${first.r}-${first.c}`]?.[field] : false
+}
+function tableSelectedStyleValue(field, fallback = '') {
+  const wrap = tableMenu.wrap
+  if (!wrap) return fallback
+  const t = docTableModel.value || readDocTableModel(wrap)
+  const first = tableSelectedCells()[0]
+  const v = first ? t.cellStyles?.[`${first.r}-${first.c}`]?.[field] : undefined
+  return v === undefined || v === null ? fallback : v
+}
+function tableMergeCells() {
+  const sel = docTableSelectionRect()
+  if (!sel) return
+  const { wrap, t, r1, r2, c1, c2 } = sel
+  if (r1 === r2 && c1 === c2) return
+  const kept = (t.merges || []).filter((m) => !(m.r <= r2 && m.r + m.rs - 1 >= r1 && m.c <= c2 && m.c + m.cs - 1 >= c1))
+  const next = normalizeTable({ ...t, merges: [...kept, { r: r1, c: c1, rs: r2 - r1 + 1, cs: c2 - c1 + 1 }] })
+  tableSel.mode = 'cell'
+  tableSel.multi = []
+  tableSel.anchorR = r1
+  tableSel.focusR = r1
+  tableSel.anchorC = c1
+  tableSel.focusC = c1
+  writeDocTableModel(wrap, next)
+  positionDocTableToolbar()
+  flashNotice('已合并单元格')
+}
+function tableSplitCell() {
+  const sel = docTableSelectionRect()
+  if (!sel) return
+  const { wrap, t } = sel
+  const r = tableSel.focusR
+  const c = tableSel.focusC
+  const merges = (t.merges || []).filter((m) => !(r >= m.r && r < m.r + m.rs && c >= m.c && c < m.c + m.cs))
+  if (merges.length === (t.merges || []).length) return
+  writeDocTableModel(wrap, normalizeTable({ ...t, merges }))
+  positionDocTableToolbar()
+  flashNotice('已拆分单元格')
+}
+function tableToggleHeader() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  writeDocTableModel(wrap, { ...t, header: !t.header })
+  positionDocTableToolbar()
+}
+function tableEqualizeSelected() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  writeDocTableModel(wrap, tableEqualizeCols(t))
+  positionDocTableToolbar()
+}
+function clampDocTableSelection(t) {
+  if (!tableSel.active) return
+  const clampR = (v) => Math.min(t.rows - 1, Math.max(0, Number.isFinite(v) && v >= 0 ? v : 0))
+  const clampC = (v) => Math.min(t.cols - 1, Math.max(0, Number.isFinite(v) && v >= 0 ? v : 0))
+  tableSel.anchorR = clampR(tableSel.anchorR)
+  tableSel.focusR = clampR(tableSel.focusR)
+  tableSel.anchorC = clampC(tableSel.anchorC)
+  tableSel.focusC = clampC(tableSel.focusC)
+  if (tableSel.mode === 'row') {
+    tableSel.multi = tableSel.multi.filter((i) => i >= 0 && i < t.rows)
+    if (!tableSel.multi.length) tableSel.multi = [tableSel.anchorR]
+  } else if (tableSel.mode === 'col') {
+    tableSel.multi = tableSel.multi.filter((i) => i >= 0 && i < t.cols)
+    if (!tableSel.multi.length) tableSel.multi = [tableSel.anchorC]
+  }
+}
+function tableAddRow() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  if (t.rows >= 20) return
+  writeDocTableModel(wrap, tableInsertRow(t, t.rows))
+  positionDocTableToolbar()
+}
+function tableDelRow() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  if (t.rows <= 1) return
+  t.rows -= 1
+  t.cells.pop()
+  t.rowHeights.pop()
+  const next = normalizeTable(t)
+  clampDocTableSelection(next)
+  writeDocTableModel(wrap, next)
+  positionDocTableToolbar()
+  flashNotice('已删除一行')
+}
+function tableAddCol() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  if (t.cols >= 12) return
+  writeDocTableModel(wrap, tableInsertCol(t, t.cols))
+  positionDocTableToolbar()
+}
+function tableDelCol() {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  if (t.cols <= 1) return
+  t.cols -= 1
+  for (const row of t.cells) row.pop()
+  t.colWidths.pop()
+  const next = normalizeTable(t)
+  clampDocTableSelection(next)
+  writeDocTableModel(wrap, next)
+  positionDocTableToolbar()
+  flashNotice('已删除一列')
+}
+function tableQuickInsertCol(index) {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  if (t.cols >= 12) return
+  const at = Math.min(Math.max(0, Number(index) || 0), t.cols)
+  writeDocTableModel(wrap, tableInsertCol(t, at))
+  positionDocTableToolbar()
+  flashNotice('已插入列')
+}
+function tableQuickInsertRow(index) {
+  const wrap = tableMenu.wrap
+  if (!wrap) return
+  const t = readDocTableModel(wrap)
+  if (t.rows >= 20) return
+  const at = Math.min(Math.max(0, Number(index) || 0), t.rows)
+  writeDocTableModel(wrap, tableInsertRow(t, at))
+  positionDocTableToolbar()
+  flashNotice('已插入行')
+}
+function tableInputDone() {
+  if (tableMenu.wrap) handleEditorInput()
+}
+async function tableAction(action) {
+  const wrap = tableCellMenu.wrap && tableCellMenu.wrap.isConnected ? tableCellMenu.wrap : tableMenu.wrap
+  if (!wrap || !editorRef.value?.contains(wrap)) {
+    hideTableMenu()
+    return
+  }
+  if (action === 'copy' || action === 'cut') {
+    const md = docTableToMarkdown(readDocTableModel(wrap))
+    const ok = await copyTextToClipboard(md)
     if (action === 'cut') {
-      const wrap = table.closest('.md-table-wrap') || table
-      wrap.remove()
       hideTableMenu()
+      wrap.remove()
+      const ed = editorRef.value
+      if (ed && !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid')) ed.innerHTML = '<p><br></p>'
       handleEditorInput()
     }
     flashNotice(action === 'copy' ? (ok ? '表格已复制' : '复制失败') : '表格已剪切')
     return
-  } else if (action === 'delete') {
-    const wrap = table.closest('.md-table-wrap') || table
-    wrap.remove()
+  }
+  if (action === 'delete') {
     hideTableMenu()
+    wrap.remove()
+    const ed = editorRef.value
+    if (ed && !ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid')) ed.innerHTML = '<p><br></p>'
     handleEditorInput()
     flashNotice('表格已删除')
-    return
   }
-  handleEditorInput()
-  if (tableMenu.table?.isConnected) activateTable(tableMenu.table, tableMenu.table.querySelector('td,th'))
 }
-function getTableSelectedCells(table) {
-  return tableCellEls(table).filter((cell) => cell.classList.contains('md-cell-sel'))
-}
-/** 文档表格文字格式：作用于选中单元格 */
-function tableFormat(kind, value) {
-  const table = tableMenu.table
-  if (!table) return
-  const cells = getTableSelectedCells(table)
-  if (!cells.length) return
-  if (kind === 'clear') {
-    cells.forEach((cell) => {
-      cell.style.fontFamily = ''
-      cell.style.fontSize = ''
-      cell.style.fontWeight = ''
-      cell.style.fontStyle = ''
-      cell.style.textDecoration = ''
-      cell.style.color = ''
-      cell.style.backgroundColor = ''
-      cell.style.textAlign = ''
-    })
-  } else {
-    cells.forEach((cell) => {
-      if (kind === 'bold') cell.style.fontWeight = cell.style.fontWeight === 'bold' ? '' : 'bold'
-      else if (kind === 'italic') cell.style.fontStyle = cell.style.fontStyle === 'italic' ? '' : 'italic'
-      else if (kind === 'underline' || kind === 'strike') {
-        const cur = cell.style.textDecoration || ''
-        cell.style.textDecoration = cur.includes(kind) ? cur.replace(kind, '').trim() : (cur ? cur + ' ' + kind : kind)
-      } else if (kind === 'color') cell.style.color = value
-      else if (kind === 'fontName') cell.style.fontFamily = value
-      else if (kind === 'fontSize') cell.style.fontSize = value ? `${value}px` : ''
-      else if (kind === 'align') cell.style.textAlign = value
-    })
+/** 文档表格键盘操作：Esc 取消选区 / Enter 编辑 / Delete 清空 / Tab 与方向键移动选区 / 直接输入文字开始编辑 */
+function docTableKeyNav(event) {
+  const wrap = tableMenu.wrap
+  const ed = editorRef.value
+  if (!wrap || !wrap.isConnected || !ed?.contains(wrap)) return false
+  if (docTableCellEdit.active) return false
+  if (!tableSel.active) return false
+  const ae = document.activeElement
+  if (ae !== ed && !ed?.contains(ae)) return false
+  const t = readDocTableModel(wrap)
+  const key = String(event.key || '')
+  const mod = event.ctrlKey || event.metaKey || event.altKey
+  if (key === 'Escape') {
+    event.preventDefault()
+    hideTableMenu()
+    return true
   }
-  handleEditorInput()
-}
-function tableBgColor(value) {
-  const table = tableMenu.table
-  if (!table) return
-  const cells = getTableSelectedCells(table)
-  const targets = cells.length ? cells : tableCellEls(table).slice(0, 1)
-  targets.forEach((cell) => { cell.style.backgroundColor = value })
-}
-function tableCellSize(value) {
-  const table = tableMenu.table
-  if (!table) return
-  const cells = getTableSelectedCells(table)
-  const targets = cells.length ? cells : tableCellEls(table).slice(0, 1)
-  targets.forEach((cell) => {
-    cell.style.minWidth = `${value}px`
-    cell.style.height = `${Math.round(Number(value) * 0.5)}px`
-  })
-}
-function tableInputDone() {
-  if (tableMenu.table) handleEditorInput()
-}
-function tableCellImageInput(table, cell) {
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = 'image/*'
-  input.style.display = 'none'
-  input.addEventListener('change', () => {
-    const file = input.files?.[0]
-    if (file && editorRef.value?.contains(table)) {
-      const reader = new FileReader()
-      reader.onload = () => {
-        const img = document.createElement('img')
-        img.src = String(reader.result || '')
-        img.alt = ''
-        img.className = 'md-cell-img'
-        cell.appendChild(img)
-        handleEditorInput()
-        tableFeedbackMsg('已插入图片')
+  if (key === 'Delete' || key === 'Backspace') {
+    event.preventDefault()
+    const sel = docTableSelectionRect()
+    if (!sel) return true
+    const cells = t.cells.map((row) => [...row])
+    let changed = false
+    for (let r = sel.r1; r <= sel.r2; r++) {
+      for (let c = sel.c1; c <= sel.c2; c++) {
+        if (cells[r] && cells[r][c]) {
+          cells[r][c] = ''
+          changed = true
+        }
       }
-      reader.readAsDataURL(file)
     }
-    input.remove()
-  })
-  document.body.appendChild(input)
-  input.click()
+    if (changed) {
+      writeDocTableModel(wrap, { ...t, cells })
+      positionDocTableToolbar()
+    }
+    return true
+  }
+  if (key === 'Enter') {
+    event.preventDefault()
+    const r = tableSel.focusR >= 0 ? tableSel.focusR : tableSel.anchorR
+    const c = tableSel.focusC >= 0 ? tableSel.focusC : tableSel.anchorC
+    if (r >= 0 && c >= 0) startDocCellEdit(wrap, r, c)
+    return true
+  }
+  if (key === 'Tab' || key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') {
+    event.preventDefault()
+    let dr = 0
+    let dc = 0
+    if (key === 'Tab') dc = event.shiftKey ? -1 : 1
+    else if (key === 'ArrowUp') dr = -1
+    else if (key === 'ArrowDown') dr = 1
+    else if (key === 'ArrowLeft') dc = -1
+    else if (key === 'ArrowRight') dc = 1
+    let r = tableSel.focusR >= 0 ? tableSel.focusR : 0
+    let c = tableSel.focusC >= 0 ? tableSel.focusC : 0
+    let nr = r + dr
+    let nc = c + dc
+    if (key === 'Tab') {
+      if (nc >= t.cols) { nc = 0; nr = r + 1 }
+      else if (nc < 0) { nc = t.cols - 1; nr = r - 1 }
+    }
+    nr = Math.max(0, Math.min(t.rows - 1, nr))
+    nc = Math.max(0, Math.min(t.cols - 1, nc))
+    tableSel.active = true
+    tableSel.mode = 'cell'
+    if (event.shiftKey && key !== 'Tab') {
+      tableSel.focusR = nr
+      tableSel.focusC = nc
+    } else {
+      tableSel.multi = []
+      tableSel.anchorR = nr
+      tableSel.anchorC = nc
+      tableSel.focusR = nr
+      tableSel.focusC = nc
+    }
+    updateDocTableSelectionVisual(wrap)
+    positionDocTableToolbar()
+    return true
+  }
+  if (key.length === 1 && !mod) {
+    event.preventDefault()
+    const r = tableSel.focusR >= 0 ? tableSel.focusR : tableSel.anchorR
+    const c = tableSel.focusC >= 0 ? tableSel.focusC : tableSel.anchorC
+    if (r >= 0 && c >= 0) startDocCellEdit(wrap, r, c, key)
+    return true
+  }
+  return false
+}
+function insertTable(rowsArg = 3, colsArg = 3) {
+  const ed = editorRef.value
+  if (!ed) return
+  const rows = clampDocInt(typeof rowsArg === 'number' ? rowsArg : 3, 1, 20, 3)
+  const cols = clampDocInt(typeof colsArg === 'number' ? colsArg : 3, 1, 12, 3)
+  const wrap = buildDocTableElement(rows, cols)
+  ensureSelectionInEditor()
+  insertHtmlAtCaret(`${wrap.outerHTML}<p><br></p>`)
+  handleEditorInput()
+  flashNotice('已插入表格')
 }
 
 function insertHr() {
@@ -2395,7 +3381,7 @@ function applyMarkdownShortcut() {
 
   block = block.closest('p, div') || block
   if (!block || block === ed || !ed.contains(block)) return
-  if (block.closest('li, blockquote, h1, h2, h3, h4, h5, h6, pre, table')) return
+  if (block.closest('li, blockquote, h1, h2, h3, h4, h5, h6, pre, table, .md-doc-table')) return
   const text = block.textContent || ''
   let replacement = null
   let caretTarget = null
@@ -2600,7 +3586,7 @@ function autoRenderInline(root) {
     acceptNode(n) {
       const p = n.parentElement
       if (!p) return NodeFilter.FILTER_REJECT
-      if (p.closest('pre, code, a, .md-task-box')) return NodeFilter.FILTER_REJECT
+      if (p.closest('pre, code, a, .md-task-box, .md-doc-table, .md-board')) return NodeFilter.FILTER_REJECT
       return NodeFilter.FILTER_ACCEPT
     },
   })
@@ -2645,6 +3631,8 @@ function handleEditorInput() {
   if (!ed) return
   applyMarkdownShortcut()
   autoRenderInline(ed)
+  hydrateDocTables(ed)
+  syncDocTableWidths(ed)
   draftContent.value = htmlToMarkdown(ed.innerHTML)
   syncEditorEmptyState(ed)
   refreshOutline()
@@ -2656,6 +3644,8 @@ function handleEditorInput() {
 function syncFromEditorImmediate() {
   const ed = editorRef.value
   if (!ed) return
+  hydrateDocTables(ed)
+  syncDocTableWidths(ed)
   draftContent.value = htmlToMarkdown(ed.innerHTML)
   syncEditorEmptyState(ed)
   refreshOutline()
@@ -2665,7 +3655,7 @@ function syncFromEditorImmediate() {
 }
 
 // ---------- 行 / 图片右键菜单（右键唤起悬浮操作菜单） ----------
-const ROW_TAGS_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,hr,table,.md-board'
+const ROW_TAGS_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,hr,table,.md-board,.md-highlight,.md-doc-table,.md-mermaid'
 
 // ---------- 画板（脑图 / 流程图） ----------
 function hideBoardMenu() {
@@ -2984,12 +3974,12 @@ function removeBoardEl(boardEl) {
     selectedBoard.value = null
   }
   hideBoardMenu()
-  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board')) ed.innerHTML = '<p><br></p>'
+  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-board,.md-doc-table,.md-mermaid')) ed.innerHTML = '<p><br></p>'
   syncFromEditorImmediate()
-  let focusTarget = nextSibling && ed.contains(nextSibling) && !nextSibling.classList.contains('md-board') ? nextSibling : null
+  let focusTarget = nextSibling && ed.contains(nextSibling) && !nextSibling.classList.contains('md-board') && !nextSibling.classList.contains('md-doc-table') ? nextSibling : null
   if (!focusTarget) {
     const last = ed.lastElementChild
-    if (!last || last.classList.contains('md-board')) {
+    if (!last || last.classList.contains('md-board') || last.classList.contains('md-doc-table')) {
       const p = document.createElement('p')
       p.innerHTML = '<br>'
       ed.appendChild(p)
@@ -3050,11 +4040,973 @@ function resolveRowBlock(ed, node) {
   if (!ed || !node) return null
   let el = node.nodeType === 1 ? node : node.parentElement
   if (!el || el === ed) return null
+  const docTable = el.closest?.('.md-doc-table')
+  if (docTable && ed.contains(docTable)) return docTable
   const table = el.closest?.('table')
   if (table && ed.contains(table)) return table
+  const highlight = el.closest?.('.md-highlight')
+  if (highlight && ed.contains(highlight)) return highlight
   const block = el.closest?.(ROW_TAGS_SELECTOR)
   if (!block || block === ed || !ed.contains(block)) return null
   return block
+}
+
+function cancelRowPlusHide() {
+  if (rowPlusHideTimer) {
+    clearTimeout(rowPlusHideTimer)
+    rowPlusHideTimer = null
+  }
+}
+
+function hideRowInsertMenu() {
+  rowInsertMenu.visible = false
+  rowInsertMenu.block = null
+  rowInsertMenu.pickerLeft = false
+  closeTablePicker()
+}
+
+function hideRowPlusMenu(hideLead = true) {
+  cancelRowPlusHide()
+  hideRowInsertMenu()
+  rowPlus.visible = false
+  rowPlus.block = null
+  if (hideLead) hideLeadMenu()
+}
+
+function scheduleRowPlusHide() {
+  cancelRowPlusHide()
+  // 操作菜单持续展示：菜单打开期间不因鼠标移开而隐藏
+  if (leadMenu.visible || rowInsertMenu.visible) return
+  rowPlusHideTimer = window.setTimeout(() => {
+    rowPlusHideTimer = null
+    hideRowPlusMenu(false)
+  }, 140)
+}
+
+function resolveHoveredRowBlock(ed, event) {
+  let block = resolveRowBlock(ed, event.target)
+  if (!block) {
+    const under = document.elementFromPoint?.(event.clientX, event.clientY)
+    block = resolveRowBlock(ed, under)
+  }
+  if (!block && typeof document.caretRangeFromPoint === 'function') {
+    try {
+      const caret = document.caretRangeFromPoint(event.clientX, event.clientY)
+      if (caret && ed.contains(caret.startContainer)) block = resolveRowBlock(ed, caret.startContainer)
+    } catch (_) {
+      /* 忽略坐标定位异常 */
+    }
+  }
+  return block
+}
+
+function onEditorMouseMove(event) {
+  const ed = editorRef.value
+  if (!ed || event.buttons || rowInsertMenu.visible || leadMenu.visible) return
+  const block = resolveHoveredRowBlock(ed, event)
+  if (!block) {
+    scheduleRowPlusHide()
+    return
+  }
+  cancelRowPlusHide()
+  const rect = block.getBoundingClientRect()
+  rowPlus.block = block
+  rowPlus.left = Math.max(6, Math.min(rect.left - 28, window.innerWidth - 30))
+  rowPlus.top = Math.max(6, Math.min(rect.top + 3, window.innerHeight - 30))
+  applyLeadIconForBlock(block)
+  rowPlus.visible = true
+}
+
+/** 根据块类型刷新行首悬浮按钮：空行 → ＋；有内容行 → 块类型图标（T / H1..H6 / 画板 / 图片 / 表格） */
+function applyLeadIconForBlock(block) {
+  leadIcon.mode = 'insert'
+  leadIcon.kind = 'text'
+  leadIcon.text = '＋'
+  leadIcon.title = '在下方插入内容'
+  if (!block) return
+  if (!isBlankRowBlock(block)) {
+    const info = detectBlockLeadInfo(block)
+    leadIcon.mode = 'block'
+    leadIcon.kind = info.kind
+    leadIcon.text = info.text
+    leadIcon.title = info.title
+  }
+}
+
+/** 识别行块类型 → 行首图标文案 / 操作栏模式 / 标题 */
+function detectBlockLeadInfo(block) {
+  if (!block) return { kind: 'text', text: 'T', title: '文本操作' }
+  const tag = block.tagName
+  if (tag === 'P' || tag === 'DIV') {
+    if (block.querySelector('img')) return { kind: 'image', text: '图', title: '图片操作' }
+    if (block.classList.contains('md-doc-table')) return { kind: 'table', text: '▦', title: '表格操作' }
+    if (block.classList.contains('md-board')) return { kind: 'board', text: '▦', title: '画板操作' }
+    if (block.classList.contains('md-mermaid')) return { kind: 'textdraw', text: '◇', title: '文本绘图操作' }
+    return { kind: 'text', text: 'T', title: '文本操作' }
+  }
+  if (/^H[1-6]$/.test(tag)) return { kind: 'heading', text: tag.toUpperCase(), title: '标题操作' }
+  if (tag === 'LI' || tag === 'UL' || tag === 'OL') return { kind: 'text', text: 'T', title: '列表操作' }
+  if (tag === 'BLOCKQUOTE') return { kind: 'text', text: '❝', title: '引用操作' }
+  if (tag === 'PRE') return { kind: 'text', text: '</>', title: '代码块操作' }
+  if (tag === 'TABLE') return { kind: 'table', text: '▦', title: '表格操作' }
+  if (tag === 'HR') return { kind: 'text', text: '—', title: '分割线操作' }
+  if (block.classList?.contains('md-board')) return { kind: 'board', text: '▦', title: '画板操作' }
+  if (block.classList?.contains('md-doc-table')) return { kind: 'table', text: '▦', title: '表格操作' }
+  if (block.classList?.contains('md-mermaid')) return { kind: 'textdraw', text: '◇', title: '文本绘图操作' }
+  if (block.classList?.contains('md-highlight')) return { kind: 'text', text: 'T', title: '文本操作' }
+  return { kind: 'text', text: 'T', title: '文本操作' }
+}
+
+/** 行首图标点击：文本/标题/表格/画板/图片/文本绘图 → 对应分组操作菜单（菜单持续展示） */
+function onLeadIconClick() {
+  const block = rowPlus.block
+  const ed = editorRef.value
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) {
+    hideLeadMenu()
+    return
+  }
+  const info = detectBlockLeadInfo(block)
+  if (info.kind === 'heading') {
+    openLeadMenu('heading', block, info.text, info.title)
+    return
+  }
+  if (info.kind === 'table') {
+    const top = topLevelBlockOf(ed, block) || block
+    openLeadMenu('table', top, info.text, info.title)
+    return
+  }
+  if (info.kind === 'text') {
+    openLeadMenu('text', block, info.text, info.title)
+    return
+  }
+  const top = topLevelBlockOf(ed, block) || block
+  openLeadMenu('block', top, info.text, info.title)
+}
+
+function detectLeadInlineState(block) {
+  const state = { bold: false, italic: false, underline: false, strike: false }
+  if (!block) return state
+  const html = block.innerHTML || ''
+  state.bold = /<(strong|b)[\s>]/i.test(html)
+  state.italic = /<(em|i)[\s>]/i.test(html)
+  state.underline = /<u[\s>]/i.test(html)
+  state.strike = /<(del|s|strike)[\s>]/i.test(html)
+  return state
+}
+
+function openLeadMenu(mode, block, kind, kindLabel) {
+  const ed = editorRef.value
+  if (!ed || !block) return
+  hideRowBar()
+  hideImageMenu()
+  leadMenu.mode = mode
+  leadMenu.block = block
+  leadMenu.kindLabel = kindLabel || ''
+  leadMenu.visible = true
+  leadMenu.fontSize = detectLeadFontSize(block) || '14'
+  leadMenu.fontFamily = block.getAttribute('data-md-font-family') || ''
+  leadMenu.fontColor = block.getAttribute('data-md-font-color') || ''
+  leadMenu.heading = /^H[1-6]$/.test(block.tagName) ? block.tagName.toLowerCase() : ''
+  leadMenu.align = block.getAttribute('data-md-align') || ''
+  const inlineState = detectLeadInlineState(block)
+  leadMenu.bold = inlineState.bold
+  leadMenu.italic = inlineState.italic
+  leadMenu.underline = inlineState.underline
+  leadMenu.strike = inlineState.strike
+  if (mode === 'table') {
+    try { leadMenu.tableHeader = readDocTableModel(block).header === true } catch (_) { leadMenu.tableHeader = false }
+  }
+  const anchorRect = block.getBoundingClientRect()
+  const barWidth = mode === 'text' ? 560 : mode === 'table' ? 460 : mode === 'heading' ? 440 : 420
+  const barHeight = mode === 'text' ? 116 : mode === 'block' ? 44 : 84
+  leadMenu.left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - barWidth - 8))
+  leadMenu.top = Math.max(8, Math.min(anchorRect.top - barHeight - 8, window.innerHeight - barHeight - 8))
+  ed.dataset.lastLeadMenuTop = String(leadMenu.top)
+}
+
+function hideLeadMenu() {
+  leadMenu.visible = false
+  leadMenu.block = null
+}
+
+/** 检测块字号（行内 style.fontSize → 计算样式 → 默认 14） */
+function detectLeadFontSize(block) {
+  if (!block) return ''
+  let size = ''
+  try {
+    size = block.style?.fontSize || ''
+    if (!size) {
+      const span = block.querySelector?.('[style*="font-size"]')
+      size = span?.style?.fontSize || ''
+    }
+  } catch (_) { /* 忽略样式读取异常 */ }
+  if (size) return String(parseInt(size, 10))
+  try {
+    const cs = window.getComputedStyle(block)
+    if (cs?.fontSize) return String(parseInt(cs.fontSize, 10))
+  } catch (_) { /* 忽略计算样式异常 */ }
+  return ''
+}
+
+/** 文本操作栏：字体 —— 以 data-md-font-family 记录到块上，渲染与序列化都保留 */
+function onLeadFontFamily(family) {
+  const block = leadMenu.block
+  const ed = editorRef.value
+  if (!ed || !block || !ed.contains(block)) return
+  if (family) block.setAttribute('data-md-font-family', family)
+  else block.removeAttribute('data-md-font-family')
+  leadMenu.fontFamily = family || ''
+  syncAfterRowChange(block)
+  flashNotice('字体已更新')
+  hideLeadMenu()
+}
+
+/** 文本操作栏：字号 —— 以 data-md-font-size 记录到块上，渲染与序列化都保留，保证刷新后仍生效 */
+function onLeadFontSize(size) {
+  const block = leadMenu.block
+  const ed = editorRef.value
+  if (!ed || !block || !ed.contains(block)) return
+  const n = Math.max(10, Math.min(72, Number(size) || 14))
+  block.setAttribute('data-md-font-size', String(n))
+  leadMenu.fontSize = String(n)
+  syncAfterRowChange(block)
+  flashNotice(`字号已设为 ${n}`)
+  hideLeadMenu()
+}
+
+/** 文本操作栏：字体颜色 —— 写入块级 data-md-font-color，渲染与序列化都保留 */
+function onLeadColor(color) {
+  const block = leadMenu.block
+  const ed = editorRef.value
+  if (!ed || !block || !ed.contains(block)) return
+  block.setAttribute('data-md-font-color', color)
+  leadMenu.fontColor = color
+  syncAfterRowChange(block)
+  flashNotice('字体颜色已更新')
+}
+
+/** 表格操作菜单：表格填充色 —— 应用到当前选中单元格（未选则全部单元格） */
+function onLeadTableBg(color) {
+  const wrap = leadMenu.block
+  const ed = editorRef.value
+  if (!ed || !wrap || !ed.contains(wrap)) return
+  const t = readDocTableModel(wrap)
+  const cells = tableSel.active ? tableSelectedCells() : []
+  const targets = cells.length ? cells : docTableRenderCells(t).map((c) => ({ r: c.r, c: c.c }))
+  const styles = { ...(t.cellStyles || {}) }
+  for (const { r, c } of targets) {
+    const key = `${r}-${c}`
+    const s = { ...(styles[key] || {}) }
+    if (!color || color === '#ffffff') delete s.bg
+    else s.bg = color
+    if (Object.keys(s).length) styles[key] = s
+    else delete styles[key]
+  }
+  writeDocTableModel(wrap, { ...t, cellStyles: styles })
+  positionDocTableToolbar()
+  flashNotice('表格背景色已更新')
+  hideLeadMenu()
+}
+
+/** 行首操作栏动作：按模式执行分组操作，执行后自动关闭菜单 */
+async function onLeadAction(action) {
+  const ed = editorRef.value
+  if (!ed) return
+  const block = leadMenu.block
+  if (!block || !ed.contains(block)) {
+    hideLeadMenu()
+    return
+  }
+  const mode = leadMenu.mode
+  if (mode === 'text' || mode === 'heading') {
+    switch (action) {
+      case 'heading-h1':
+      case 'heading-h2':
+      case 'heading-h3':
+      case 'heading-h4':
+      case 'heading-h5':
+      case 'heading-h6': {
+        const tag = action.replace('heading-', '')
+        const next = replaceBlockTag(block, tag)
+        if (next) syncAfterRowChange(next)
+        hideLeadMenu()
+        return
+      }
+      case 'bold':
+      case 'italic':
+      case 'underline':
+      case 'strike': {
+        applyLeadInlineFormat(block, action)
+        hideLeadMenu()
+        return
+      }
+      case 'clear-format': {
+        clearLeadBlockFormat(block)
+        hideLeadMenu()
+        return
+      }
+      case 'list-ul':
+      case 'list-ol': {
+        const next = toggleList(block, action === 'list-ol' ? 'ol' : 'ul')
+        if (next) syncAfterRowChange(next)
+        hideLeadMenu()
+        return
+      }
+      case 'indent': {
+        applyLeadIndent(block, 1)
+        hideLeadMenu()
+        return
+      }
+      case 'outdent': {
+        applyLeadIndent(block, -1)
+        hideLeadMenu()
+        return
+      }
+      case 'align-left':
+      case 'align-center':
+      case 'align-right': {
+        applyLeadAlign(block, action.replace('align-', ''))
+        hideLeadMenu()
+        return
+      }
+      case 'copy': {
+        const md = blockMarkdown(block)
+        const ok = await copyTextToClipboard(md)
+        ed.dataset.lastCopied = md
+        ed.dataset.lastCopiedScope = 'line'
+        onRowFeedback(ok ? '已复制' : '复制失败')
+        flashNotice(ok ? '已复制该行内容' : '复制失败，请检查剪贴板权限', !ok)
+        hideLeadMenu()
+        return
+      }
+      case 'cut': {
+        const md = blockMarkdown(block)
+        await copyTextToClipboard(md)
+        ed.dataset.lastCopied = md
+        ed.dataset.lastCopiedScope = 'line'
+        removeRowBlock(block)
+        hideLeadMenu()
+        flashNotice('已剪切该行内容')
+        return
+      }
+      case 'delete': {
+        removeRowBlock(block)
+        hideLeadMenu()
+        flashNotice('已删除该行')
+        return
+      }
+      default:
+        break
+    }
+  } else if (mode === 'table') {
+    switch (action) {
+      case 'row-add': {
+        tableMenu.wrap = block
+        tableAddRow()
+        hideLeadMenu()
+        flashNotice('已增加一行')
+        return
+      }
+      case 'row-del': {
+        tableMenu.wrap = block
+        tableDelRow()
+        hideLeadMenu()
+        return
+      }
+      case 'col-add': {
+        tableMenu.wrap = block
+        tableAddCol()
+        hideLeadMenu()
+        flashNotice('已增加一列')
+        return
+      }
+      case 'col-del': {
+        tableMenu.wrap = block
+        tableDelCol()
+        hideLeadMenu()
+        return
+      }
+      case 'merge': {
+        tableMenu.wrap = block
+        if (!tableSel.active) {
+          tableSel.active = true
+          tableSel.mode = 'cell'
+          tableSel.multi = []
+          tableSel.anchorR = 0
+          tableSel.anchorC = 0
+          tableSel.focusR = Math.min(1, readDocTableModel(block).rows - 1)
+          tableSel.focusC = Math.min(1, readDocTableModel(block).cols - 1)
+        }
+        tableMergeCells()
+        hideLeadMenu()
+        return
+      }
+      case 'split': {
+        tableMenu.wrap = block
+        tableSplitCell()
+        hideLeadMenu()
+        return
+      }
+      case 'header': {
+        tableMenu.wrap = block
+        tableToggleHeader()
+        hideLeadMenu()
+        return
+      }
+      case 'equal': {
+        tableMenu.wrap = block
+        tableEqualizeSelected()
+        hideLeadMenu()
+        return
+      }
+      case 'copy': {
+        const md = blockMarkdown(block)
+        const ok = await copyTextToClipboard(md)
+        ed.dataset.lastCopied = md
+        ed.dataset.lastCopiedScope = 'line'
+        flashNotice(ok ? '已复制该表格' : '复制失败，请检查剪贴板权限', !ok)
+        hideLeadMenu()
+        return
+      }
+      case 'cut': {
+        const md = blockMarkdown(block)
+        await copyTextToClipboard(md)
+        removeRowBlock(block)
+        hideLeadMenu()
+        flashNotice('已剪切该表格')
+        return
+      }
+      case 'delete': {
+        removeRowBlock(block)
+        hideLeadMenu()
+        flashNotice('已删除该表格')
+        return
+      }
+      default:
+        break
+    }
+  } else {
+    switch (action) {
+      case 'enter-board': {
+        const el = topLevelBlockOf(ed, block) || block
+        hideLeadMenu()
+        if (el.isConnected) openBoardEditor(el)
+        return
+      }
+      case 'edit-source': {
+        const el = topLevelBlockOf(ed, block) || block
+        hideLeadMenu()
+        openMermaidEdit(el)
+        return
+      }
+      case 'copy': {
+        const md = blockMarkdown(block)
+        const ok = await copyTextToClipboard(md)
+        ed.dataset.lastCopied = md
+        ed.dataset.lastCopiedScope = 'line'
+        onRowFeedback(ok ? '已复制' : '复制失败')
+        flashNotice(ok ? '已复制该块内容' : '复制失败，请检查剪贴板权限', !ok)
+        hideLeadMenu()
+        return
+      }
+      case 'cut': {
+        const md = blockMarkdown(block)
+        await copyTextToClipboard(md)
+        ed.dataset.lastCopied = md
+        ed.dataset.lastCopiedScope = 'line'
+        removeRowBlock(block)
+        hideLeadMenu()
+        flashNotice('已剪切该块内容')
+        return
+      }
+      case 'delete': {
+        removeRowBlock(block)
+        hideLeadMenu()
+        flashNotice('已删除该块')
+        return
+      }
+      case 'insert-above':
+      case 'insert-below': {
+        const top = topLevelBlockOf(ed, block) || block
+        const node = action === 'insert-above' ? insertParagraphBeforeBlock(top) : insertParagraphAfterBlock(top)
+        hideLeadMenu()
+        syncAfterRowChange(node)
+        flashNotice('已插入段落')
+        return
+      }
+      default:
+        break
+    }
+  }
+  hideLeadMenu()
+}
+
+/** 文本/标题：切换块级加粗/斜体/下划线/删除线（整块包裹对应标签） */
+function applyLeadInlineFormat(block, action) {
+  if (!block) return
+  const tagMap = { bold: 'strong', italic: 'em', underline: 'u', strike: 'del' }
+  const tag = tagMap[action]
+  if (!tag) return
+  const stateMap = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike' }
+  const state = detectLeadInlineState(block)
+  const active = state[stateMap[action]]
+  const findTag = (el) => {
+    const tags = action === 'bold' ? 'strong,b' : action === 'italic' ? 'em,i' : action === 'strike' ? 'del,s,strike' : 'u'
+    return Array.from(el.children).find((c) => c.matches?.(tags))
+  }
+  if (active) {
+    const found = findTag(block)
+    if (found) {
+      const parent = found.parentNode
+      while (found.firstChild) parent.insertBefore(found.firstChild, found)
+      found.remove()
+    } else {
+      // 兜底：移除内部对应标签
+      block.querySelectorAll(action === 'bold' ? 'strong,b' : action === 'italic' ? 'em,i' : action === 'strike' ? 'del,s,strike' : 'u').forEach((el) => {
+        el.replaceWith(...Array.from(el.childNodes))
+      })
+    }
+  } else {
+    const wrapper = document.createElement(tag)
+    while (block.firstChild) wrapper.appendChild(block.firstChild)
+    block.appendChild(wrapper)
+  }
+  const nextState = detectLeadInlineState(block)
+  leadMenu[stateMap[action]] = nextState[stateMap[action]]
+  syncAfterRowChange(block)
+  flashNotice('文字样式已更新')
+}
+
+/** 清除格式：移除块级样式属性与行内格式标签 */
+function clearLeadBlockFormat(block) {
+  if (!block) return
+  ;['data-md-font-size', 'data-md-font-color', 'data-md-font-family', 'data-md-align', 'data-md-indent'].forEach((attr) => block.removeAttribute(attr))
+  block.querySelectorAll('strong,b,em,i,u,del,s,strike').forEach((el) => el.replaceWith(...Array.from(el.childNodes)))
+  syncAfterRowChange(block)
+  flashNotice('已清除格式')
+}
+
+/** 缩进：以 data-md-indent 记录层级（1-3），渲染/序列化均保留 */
+function applyLeadIndent(block, delta) {
+  if (!block) return
+  const target = block.tagName === 'LI' ? (block.closest('ul,ol') || block) : block
+  const cur = Math.max(0, Number(target.getAttribute('data-md-indent')) || 0)
+  const next = Math.min(3, Math.max(0, cur + delta))
+  if (next === 0) target.removeAttribute('data-md-indent')
+  else target.setAttribute('data-md-indent', String(next))
+  syncAfterRowChange(block)
+  flashNotice(next > 0 ? `缩进 ${next} 级` : '已取消缩进')
+}
+
+/** 对齐：以 data-md-align 记录（left/center/right），渲染/序列化均保留 */
+function applyLeadAlign(block, align) {
+  if (!block) return
+  const cur = block.getAttribute('data-md-align')
+  const next = cur === align ? 'left' : align
+  if (next === 'left') block.removeAttribute('data-md-align')
+  else block.setAttribute('data-md-align', next)
+  syncAfterRowChange(block)
+  flashNotice('对齐已更新')
+}
+
+
+/** 行首图标按下：短按弹出操作栏；长按（约 450ms）进入整块拖拽模式 */
+function onLeadIconPointerDown(event) {
+  const block = rowPlus.block
+  const ed = editorRef.value
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
+  if (leadDrag.active) return
+  leadPointerDown = {
+    x: event.clientX,
+    y: event.clientY,
+    block,
+    moved: false,
+    timer: window.setTimeout(() => {
+      leadPointerDown = null
+      startLeadDrag(block, event)
+    }, 450),
+  }
+  window.addEventListener('pointermove', onLeadIconPointerMove)
+  window.addEventListener('pointerup', onLeadIconPointerUp, { once: true })
+  window.addEventListener('pointercancel', onLeadIconPointerUp, { once: true })
+}
+
+function onLeadIconPointerMove(event) {
+  if (!leadPointerDown) return
+  if (!leadPointerDown.moved) {
+    const dx = event.clientX - leadPointerDown.x
+    const dy = event.clientY - leadPointerDown.y
+    if (Math.hypot(dx, dy) > 8) {
+      leadPointerDown.moved = true
+      clearTimeout(leadPointerDown.timer)
+      leadPointerDown.timer = null
+      leadPointerDown = null
+      hideRowPlusMenu()
+    }
+  }
+}
+
+function onLeadIconPointerUp() {
+  window.removeEventListener('pointermove', onLeadIconPointerMove)
+  if (leadDrag.active) return
+  if (!leadPointerDown) return
+  clearTimeout(leadPointerDown.timer)
+  leadPointerDown = null
+  onLeadIconClick()
+}
+
+function startLeadDrag(block, event) {
+  const ed = editorRef.value
+  if (!ed || !block) return
+  leadDrag.active = true
+  leadDrag.block = block
+  rowPlus.visible = false
+  hideLeadMenu()
+  hideRowBar()
+  updateLeadDragIndicator(event)
+  window.addEventListener('pointermove', onLeadDragMove)
+  window.addEventListener('pointerup', onLeadDragUp, { once: true })
+  window.addEventListener('pointercancel', onLeadDragUp, { once: true })
+}
+
+/** 计算落位指示线位置：当前悬停块上方（若指针位于其下半部则在其下方） */
+function updateLeadDragIndicator(event) {
+  const ed = editorRef.value
+  const block = leadDrag.block
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
+  const pointerBlock = resolveHoveredRowBlock(ed, event)
+  let target = pointerBlock && pointerBlock !== block ? topLevelBlockOf(ed, pointerBlock) : null
+  if (!target || target === block) {
+    const rect = block.getBoundingClientRect()
+    leadDrag.lineTop = rect.top - 3
+    leadDrag.lineLeft = rect.left
+    leadDrag.lineWidth = Math.max(40, rect.width)
+    return
+  }
+  const rect = target.getBoundingClientRect()
+  const after = event.clientY > rect.top + rect.height / 2
+  leadDrag.lineTop = after ? rect.bottom - 2 : rect.top - 2
+  leadDrag.lineLeft = rect.left
+  leadDrag.lineWidth = Math.max(40, rect.width)
+  leadDrag.dropTarget = target
+  leadDrag.dropAfter = after
+}
+
+function onLeadDragMove(event) {
+  updateLeadDragIndicator(event)
+}
+
+/** 取消行首拖拽：移除监听与指示线，不做任何位移 */
+function endLeadDragCleanup() {
+  leadDrag.active = false
+  leadDrag.block = null
+  leadDrag.dropTarget = null
+  leadDrag.dropAfter = false
+  leadDrag.lineWidth = 0
+  window.removeEventListener('pointermove', onLeadDragMove)
+  if (leadPointerDown) {
+    clearTimeout(leadPointerDown.timer)
+    leadPointerDown = null
+  }
+  window.removeEventListener('pointermove', onLeadIconPointerMove)
+}
+
+function onLeadDragUp(event) {
+  if (!leadDrag.active) return
+  const block = leadDrag.block
+  const ed = editorRef.value
+  const target = leadDrag.dropTarget
+  const after = leadDrag.dropAfter
+  leadDrag.active = false
+  leadDrag.block = null
+  leadDrag.dropTarget = null
+  leadDrag.dropAfter = false
+  leadDrag.lineWidth = 0
+  window.removeEventListener('pointermove', onLeadDragMove)
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
+  if (target && target !== block && ed.contains(target)) {
+    moveLeadBlock(block, target, after)
+  } else {
+    syncAfterRowChange(null)
+  }
+}
+
+/** 把整个块移动到目标块之前 / 之后，落位后同步草稿并自动保存 */
+function moveLeadBlock(block, target, after) {
+  const ed = editorRef.value
+  if (!ed || !block || !target) return
+  const moving = topLevelBlockOf(ed, block)
+  const dest = topLevelBlockOf(ed, target)
+  if (!moving || !dest || moving === dest || !ed.contains(moving) || !ed.contains(dest)) return
+  try {
+    if (after) dest.insertAdjacentElement('afterend', moving)
+    else dest.parentNode.insertBefore(moving, dest)
+  } catch (_) {
+    return
+  }
+  syncAfterRowChange(moving)
+  flashNotice('块已移动')
+}
+
+/** 行首悬浮块：悬停到操作菜单 / 行首图标区域的鼠标事件由菜单容器自行接管 */
+function onEditorMouseLeave() {
+  if (!rowInsertMenu.visible && !leadMenu.visible) scheduleRowPlusHide()
+}
+
+function openRowInsertMenu() {
+  const ed = editorRef.value
+  const block = rowPlus.block
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) {
+    hideRowPlusMenu()
+    return
+  }
+  hideRowBar()
+  hideImageMenu()
+  const menuW = 292
+  const menuH = 380
+  const pickerW = 216
+  let left = rowPlus.left + 34
+  if (left + menuW > window.innerWidth - 8) left = Math.max(8, rowPlus.left - menuW - 8)
+  const pickerLeft = left + menuW + 10 + pickerW > window.innerWidth - 8
+  rowInsertMenu.block = block
+  rowInsertMenu.left = left
+  rowInsertMenu.pickerLeft = pickerLeft
+  rowInsertMenu.top = Math.max(8, Math.min(rowPlus.top - 8, window.innerHeight - menuH - 8))
+  rowInsertMenu.visible = true
+}
+
+function isBlankRowBlock(block) {
+  return !!block && block.tagName === 'P' && !block.textContent.trim() && !block.querySelector('img,hr,table,.md-board,.md-doc-table,.md-mermaid')
+}
+
+function rowInsertAnchor(block) {
+  const ed = editorRef.value
+  if (!ed || !block) return null
+  if (block.tagName === 'LI') return block.closest('ul,ol') || block
+  return topLevelBlockOf(ed, block)
+}
+
+function createRowInsertNode(kind, rows = 3, cols = 3) {
+  if (kind === 'text' || kind === 'link') {
+    const p = document.createElement('p')
+    if (kind === 'link') {
+      const a = document.createElement('a')
+      a.href = 'https://'
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+      a.textContent = '链接文字'
+      p.appendChild(a)
+    } else {
+      p.innerHTML = '<br>'
+    }
+    return { node: p, focus: p }
+  }
+  if (/^h[1-6]$/.test(kind)) {
+    const h = document.createElement(kind)
+    h.innerHTML = '<br>'
+    return { node: h, focus: h }
+  }
+  if (kind === 'ol' || kind === 'ul' || kind === 'task') {
+    const list = document.createElement(kind === 'ol' ? 'ol' : 'ul')
+    list.className = kind === 'task' ? 'md-task-list' : 'md-list'
+    const item = kind === 'task' ? createTaskItem(false, '') : document.createElement('li')
+    if (kind !== 'task') item.innerHTML = '<br>'
+    list.appendChild(item)
+    return { node: list, focus: item }
+  }
+  if (kind === 'code') {
+    const pre = document.createElement('pre')
+    pre.setAttribute('data-lang', '')
+    const code = document.createElement('code')
+    pre.appendChild(code)
+    return { node: pre, focus: pre }
+  }
+  if (kind === 'highlight') {
+    const box = document.createElement('div')
+    box.className = 'md-highlight'
+    const p = document.createElement('p')
+    p.innerHTML = '<br>'
+    box.appendChild(p)
+    return { node: box, focus: p }
+  }
+  if (kind === 'quote') {
+    const quote = document.createElement('blockquote')
+    quote.innerHTML = '<br>'
+    return { node: quote, focus: quote }
+  }
+  if (kind === 'table') {
+    const wrap = buildDocTableElement(rows, cols)
+    const p = document.createElement('p')
+    p.innerHTML = '<br>'
+    return { node: [wrap, p], focus: p }
+  }
+  if (kind === 'draw') {
+    const block = buildMermaidBlock(DEFAULT_DRAW_SOURCE)
+    return { node: block.focus ? [block.wrap, block.focus] : block.wrap, focus: block.focus || block.wrap }
+  }
+  return null
+}
+
+/** 构建文本绘图块：渲染成功 → .md-mermaid（不可编辑）；失败 → 回退 pre 源码块 */
+function buildMermaidBlock(source) {
+  const src = String(source ?? '')
+  const svg = renderMermaidSvg(src)
+  if (svg) {
+    const wrap = document.createElement('div')
+    wrap.className = 'md-mermaid'
+    wrap.setAttribute('contenteditable', 'false')
+    wrap.setAttribute('data-mermaid', src)
+    wrap.innerHTML = svg
+    const p = document.createElement('p')
+    p.innerHTML = '<br>'
+    return { wrap, focus: p }
+  }
+  const pre = document.createElement('pre')
+  pre.className = 'md-pre'
+  pre.setAttribute('data-lang', 'mermaid')
+  const code = document.createElement('code')
+  code.textContent = src
+  pre.appendChild(code)
+  return { wrap: pre, focus: pre }
+}
+
+function cancelTablePickerClose() {
+  if (tablePickerCloseTimer) {
+    clearTimeout(tablePickerCloseTimer)
+    tablePickerCloseTimer = null
+  }
+}
+function closeTablePicker() {
+  cancelTablePickerClose()
+  tablePicker.open = false
+  tablePicker.rows = 3
+  tablePicker.cols = 3
+}
+function closeTablePickerSoon() {
+  cancelTablePickerClose()
+  tablePickerCloseTimer = window.setTimeout(() => {
+    tablePickerCloseTimer = null
+    tablePicker.open = false
+  }, 180)
+}
+function onCommonInsertRowEnter(item) {
+  if (item.kind === 'table') {
+    cancelTablePickerClose()
+    if (!tablePicker.open) {
+      tablePicker.rows = 3
+      tablePicker.cols = 3
+    }
+    tablePicker.open = true
+  } else {
+    closeTablePicker()
+  }
+}
+function onInsertItemEnter(item) {
+  onCommonInsertRowEnter(item)
+}
+function onInsertItemClick(item) {
+  if (item.kind === 'table') insertRowBlock('table', 3, 3)
+  else insertRowBlock(item.kind)
+}
+function onTablePickerHover(r, c) {
+  tablePicker.rows = r
+  tablePicker.cols = c
+}
+function resetTablePickerHover() {
+  // 鼠标移出网格时保持当前高亮为默认 3×3
+  tablePicker.rows = 3
+  tablePicker.cols = 3
+}
+
+function insertRowBlock(kind, rows, cols) {
+  const ed = editorRef.value
+  const block = rowInsertMenu.block
+  hideRowPlusMenu()
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
+  if (kind === 'board') {
+    const anchor = rowInsertAnchor(block)
+    openBoardEditor(null, anchor)
+    return
+  }
+  if (kind === 'image') {
+    insertImageAfterRow(block)
+    return
+  }
+
+  let created = null
+  if ((kind === 'ol' || kind === 'ul' || kind === 'task') && block.tagName === 'LI') {
+    const list = block.closest('ul,ol')
+    const wantsOrdered = kind === 'ol'
+    const wantsTask = kind === 'task'
+    const sameList = list && (wantsTask
+      ? list.classList.contains('md-task-list')
+      : !list.classList.contains('md-task-list') && (list.tagName === 'OL') === wantsOrdered)
+    if (sameList) {
+      const item = wantsTask ? createTaskItem(false, '') : document.createElement('li')
+      if (!wantsTask) item.innerHTML = '<br>'
+      block.insertAdjacentElement('afterend', item)
+      created = { node: item, focus: item }
+    }
+  }
+  if (!created) created = createRowInsertNode(kind, rows, cols)
+  if (!created) return
+
+  const nodes = Array.isArray(created.node) ? created.node : [created.node]
+  if (isBlankRowBlock(block)) {
+    const frag = document.createDocumentFragment()
+    nodes.forEach((node) => frag.appendChild(node))
+    block.replaceWith(frag)
+  } else {
+    const anchor = rowInsertAnchor(block)
+    if (!anchor?.parentNode) {
+      nodes.forEach((node) => ed.appendChild(node))
+    } else {
+      let ref = anchor
+      nodes.forEach((node) => {
+        ref.insertAdjacentElement('afterend', node)
+        ref = node
+      })
+    }
+  }
+  syncAfterRowChange(created.focus)
+  hideRowBar()
+}
+
+function insertImageAfterRow(block) {
+  const ed = editorRef.value
+  if (!ed || !block) return
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/*'
+  input.style.display = 'none'
+  input.addEventListener('change', () => {
+    const file = input.files?.[0]
+    if (file) {
+      const reader = new FileReader()
+      reader.onload = () => {
+        if (!editorRef.value) return
+        const p = document.createElement('p')
+        const img = document.createElement('img')
+        img.className = 'md-img'
+        img.src = String(reader.result || '')
+        img.alt = file.name || ''
+        p.appendChild(img)
+        if (block.isConnected && editorRef.value.contains(block) && isBlankRowBlock(block)) {
+          block.replaceWith(p)
+        } else {
+          const anchor = block.isConnected ? rowInsertAnchor(block) : editorRef.value.lastElementChild
+          if (anchor?.parentNode) anchor.insertAdjacentElement('afterend', p)
+          else editorRef.value.appendChild(p)
+        }
+        syncAfterRowChange(p)
+        flashNotice('已插入图片')
+      }
+      reader.readAsDataURL(file)
+    }
+    input.remove()
+  })
+  document.body.appendChild(input)
+  input.click()
 }
 
 function getEditorSelectionRange(ed) {
@@ -3091,18 +5043,38 @@ function onEditorContextMenu(event) {
   }
   hideImageMenu()
 
-  // 表格右键：显示表格悬浮菜单 + 复制/剪切/删除整表菜单
-  const tableCell = target.nodeType === 1 && (target.tagName === 'TD' || target.tagName === 'TH') ? target : target.closest?.('td, th')
-  const table = tableCell?.closest?.('table')
-  if (tableCell && table && ed.contains(table)) {
+  // 文档表格右键：选中对应单元格并显示复制 / 剪切 / 删除整表菜单
+  const docTableEl = target.closest?.('.md-doc-table')
+  if (docTableEl && ed.contains(docTableEl)) {
     hideRowBar()
-    activateTable(table, tableCell, event)
-    tableCellMenu.visible = true
+    hideImageMenu()
+    clearSelectedBoard()
+    const cellEl = target.closest?.('[data-doc-cell]')
+    activateDocTable(docTableEl, { reset: !cellEl })
+    if (cellEl) {
+      const [r, c] = (cellEl.dataset.docCell || '').split('-').map(Number)
+      if (Number.isFinite(r) && Number.isFinite(c)) {
+        tableSel.active = true
+        tableSel.mode = 'cell'
+        tableSel.multi = []
+        tableSel.anchorR = r
+        tableSel.anchorC = c
+        tableSel.focusR = r
+        tableSel.focusC = c
+        updateDocTableSelectionVisual(docTableEl)
+        positionDocTableToolbar()
+      }
+    }
+    tableCellMenu.wrap = docTableEl
     tableCellMenu.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 60))
     tableCellMenu.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 260))
+    tableCellMenu.visible = true
     return
   }
-  if (tableCellMenu.visible) tableCellMenu.visible = false
+  if (tableCellMenu.visible) {
+    tableCellMenu.visible = false
+    tableCellMenu.wrap = null
+  }
 
   const saveSel = window.getSelection()
   // 先记录右键前选区（右键未改变选区时保留）
@@ -3264,6 +5236,130 @@ function closeCrop() {
   crop.open = false
   crop.applying = false
   crop.targetImg = null
+}
+
+/** 文本绘图（Mermaid）放大预览：打开 / 关闭 / 缩放 / 平移 */
+function openMermaidZoom(block) {
+  const el = topLevelBlockOf(editorRef.value, block) || block
+  if (!el) return
+  const src = el.getAttribute?.('data-mermaid') || ''
+  const svg = renderMermaidSvg(src) || el.querySelector('svg')?.outerHTML || ''
+  if (!svg) {
+    openMermaidEdit(el)
+    return
+  }
+  hideRowBar()
+  hideImageMenu()
+  hideLeadMenu()
+  hideRowPlusMenu()
+  clearSelectedBoard()
+  mermaidZoom.open = true
+  mermaidZoom.block = el
+  mermaidZoom.svg = svg
+  mermaidZoom.scale = 1
+  mermaidZoom.tx = 0
+  mermaidZoom.ty = 0
+  mermaidZoom.panning = false
+}
+
+function closeMermaidZoom() {
+  mermaidZoom.open = false
+  mermaidZoom.block = null
+  mermaidZoom.svg = ''
+  mermaidZoom.panning = false
+}
+
+function clampMermaidScale(v) {
+  return Math.max(0.2, Math.min(4, Number(v.toFixed(3))))
+}
+
+function zoomMermaid(factor, cx = null, cy = null) {
+  const prev = mermaidZoom.scale
+  const next = clampMermaidScale(prev * factor)
+  if (next === prev) return
+  // 以视口中心（或给定光标点）为锚点缩放
+  const stage = document.querySelector('[data-md-mermaid-zoom-stage]')
+  const rect = stage?.getBoundingClientRect?.()
+  const ax = cx !== null && rect ? cx - (rect.left + rect.width / 2) : 0
+  const ay = cy !== null && rect ? cy - (rect.top + rect.height / 2) : 0
+  const ratio = next / prev
+  mermaidZoom.tx = ax - (ax - mermaidZoom.tx) * ratio
+  mermaidZoom.ty = ay - (ay - mermaidZoom.ty) * ratio
+  mermaidZoom.scale = next
+}
+
+function resetMermaidZoom() {
+  mermaidZoom.scale = 1
+  mermaidZoom.tx = 0
+  mermaidZoom.ty = 0
+}
+
+function onMermaidZoomWheel(event) {
+  if (!event.ctrlKey) return
+  event.preventDefault()
+  const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12
+  zoomMermaid(factor, event.clientX, event.clientY)
+}
+
+function startMermaidPan(event) {
+  if (event.button !== 0 && event.pointerType !== 'touch') return
+  mermaidZoom.panning = true
+  mermaidZoom.startX = event.clientX
+  mermaidZoom.startY = event.clientY
+  mermaidZoom.origTx = mermaidZoom.tx
+  mermaidZoom.origTy = mermaidZoom.ty
+}
+
+function moveMermaidPan(event) {
+  if (!mermaidZoom.panning) return
+  mermaidZoom.tx = mermaidZoom.origTx + (event.clientX - mermaidZoom.startX)
+  mermaidZoom.ty = mermaidZoom.origTy + (event.clientY - mermaidZoom.startY)
+}
+
+function endMermaidPan() {
+  mermaidZoom.panning = false
+}
+
+/** 打开文本绘图源码编辑弹窗 */
+function openMermaidEdit(block) {
+  const el = topLevelBlockOf(editorRef.value, block) || block
+  if (!el) return
+  const src = el.classList?.contains('md-mermaid')
+    ? (el.getAttribute('data-mermaid') || '')
+    : (el.textContent || '')
+  mermaidEdit.open = true
+  mermaidEdit.block = el
+  mermaidEdit.source = src || DEFAULT_DRAW_SOURCE
+}
+
+function closeMermaidEdit() {
+  mermaidEdit.open = false
+  mermaidEdit.block = null
+  mermaidEdit.source = ''
+}
+
+function editMermaidFromZoom() {
+  const block = mermaidZoom.block
+  closeMermaidZoom()
+  if (block) openMermaidEdit(block)
+}
+
+/** 应用源码：渲染成功替换为 .md-mermaid；失败则回退显示源码（.md-pre）且不阻塞编辑 */
+function applyMermaidEdit() {
+  const ed = editorRef.value
+  const block = mermaidEdit.block
+  const src = String(mermaidEdit.source ?? '').replace(/\r\n?/g, '\n')
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) {
+    closeMermaidEdit()
+    return
+  }
+  const built = buildMermaidBlock(src)
+  const isFallback = built.wrap.tagName === 'PRE'
+  const wrap = built.wrap
+  block.replaceWith(wrap)
+  closeMermaidEdit()
+  syncAfterRowChange(isFallback ? wrap : null)
+  flashNotice(isFallback ? 'Mermaid 渲染失败，已回退显示源码' : '文本绘图已更新')
 }
 
 function imageAction(action) {
@@ -3563,6 +5659,32 @@ function toggleCodeBlock(block) {
   return pre
 }
 
+function toggleHighlightBlock(block) {
+  const ed = editorRef.value
+  if (!block || !ed?.contains(block)) return null
+  const wrapper = block.closest?.('.md-highlight')
+  if (wrapper && ed.contains(wrapper)) {
+    const parent = wrapper.parentNode
+    const first = wrapper.firstElementChild || null
+    while (wrapper.firstChild) parent.insertBefore(wrapper.firstChild, wrapper)
+    wrapper.remove()
+    return first && first.parentNode ? first : null
+  }
+  if (['TABLE', 'HR'].includes(block.tagName) || block.classList?.contains('md-board')) return null
+  const box = document.createElement('div')
+  box.className = 'md-highlight'
+  if (block.tagName === 'LI') {
+    const p = document.createElement('p')
+    p.innerHTML = extractLiContent(block)
+    dereplaceLi(block, p)
+    box.appendChild(p)
+  } else {
+    block.parentNode.insertBefore(box, block)
+    box.appendChild(block)
+  }
+  return box
+}
+
 function blockMarkdown(block) {
   if (!block) return ''
   if (block.tagName === 'LI') {
@@ -3611,17 +5733,21 @@ function removeRowBlock(block) {
   } else {
     block.remove()
   }
-  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,.md-board')) ed.innerHTML = '<p><br></p>'
+  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,.md-board,.md-doc-table')) ed.innerHTML = '<p><br></p>'
   syncAfterRowChange(null)
 }
 
 function syncAfterRowChange(focusBlock) {
   const ed = editorRef.value
   if (!ed) return
+  hydrateDocTables(ed)
+  syncDocTableWidths(ed)
   draftContent.value = htmlToMarkdown(ed.innerHTML)
   syncEditorEmptyState(ed)
   refreshOutline()
   updateBlockValue()
+  // 重新读取行首悬浮块类型（内容变化后 ＋/图标 需立即切换）
+  if (rowPlus.block && ed.contains(rowPlus.block)) applyLeadIconForBlock(rowPlus.block)
   recordHistory()
   markChanged()
   if (focusBlock && focusBlock.isConnected) {
@@ -3650,6 +5776,24 @@ function insertNodeAfter(block) {
     node.innerHTML = '<br>'
     block.insertAdjacentElement('afterend', node)
   }
+  return node
+}
+
+/** 在指定块之前插入一个空段落（行首「上方插入」使用），返回新段落 */
+function insertParagraphBeforeBlock(block) {
+  const node = document.createElement('p')
+  node.innerHTML = '<br>'
+  if (!block || !block.parentNode) return node
+  block.parentNode.insertBefore(node, block)
+  return node
+}
+
+/** 在指定块之后插入一个空段落（行首「下方插入」使用），返回新段落 */
+function insertParagraphAfterBlock(block) {
+  const node = document.createElement('p')
+  node.innerHTML = '<br>'
+  if (!block || !block.parentNode) return node
+  block.insertAdjacentElement('afterend', node)
   return node
 }
 
@@ -4209,7 +6353,7 @@ function deleteSelectedRange() {
   const range = sel.getRangeAt(0)
   if (range.collapsed) return false
   range.deleteContents()
-  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,pre')) ed.innerHTML = '<p><br></p>'
+  if (!ed.textContent.trim() && !ed.querySelector('img,hr,table,pre,.md-doc-table,.md-board,.md-mermaid')) ed.innerHTML = '<p><br></p>'
   syncFromEditorImmediate()
   return true
 }
@@ -4338,7 +6482,7 @@ async function rowAction(action) {
       sel?.removeAllRanges()
       sel?.addRange(range)
     }
-    insertTable(2, 2)
+    insertTable(3, 3)
     flashNotice('已插入表格')
     return
   }
@@ -4388,7 +6532,7 @@ async function rowAction(action) {
         router.push('/chat')
         return
       }
-      if (action === 'list-ul' || action === 'list-ol' || action === 'task' || action === 'quote' || action === 'code') {
+      if (action === 'list-ul' || action === 'list-ol' || action === 'task' || action === 'quote' || action === 'code' || action === 'highlight') {
         let replacement = null
         if (action === 'list-ul' || action === 'list-ol') {
           replacement = replaceSelectionWithBlock((frag) => makeSelectionList(action === 'list-ol' ? 'ol' : 'ul', frag))
@@ -4404,6 +6548,13 @@ async function rowAction(action) {
             code.textContent = rowSelection ? rowSelection.toString() : ''
             pre.appendChild(code)
             return pre
+          })
+        } else if (action === 'highlight') {
+          replacement = replaceSelectionWithBlock((frag) => {
+            const box = document.createElement('div')
+            box.className = 'md-highlight'
+            box.appendChild(frag)
+            return box
           })
         }
         if (replacement) {
@@ -4423,6 +6574,8 @@ async function rowAction(action) {
           document.execCommand('formatBlock', false, '<pre>')
         } else if (action === 'task') {
           document.execCommand('insertUnorderedList')
+        } else if (action === 'highlight') {
+          document.execCommand('formatBlock', false, '<div>')
         }
         ed.dataset.lastRowScope = 'selection'
         syncFromEditorImmediate()
@@ -4465,6 +6618,11 @@ async function rowAction(action) {
     }
     if (action === 'code') {
       const next = toggleCodeBlock(block)
+      if (next) syncAfterRowChange(next)
+      return
+    }
+    if (action === 'highlight') {
+      const next = toggleHighlightBlock(block)
       if (next) syncAfterRowChange(next)
       return
     }
@@ -4561,55 +6719,29 @@ function onEditorClick(event) {
   const ed = editorRef.value
   const target = event.target
   if (!ed || !target) return
-  // 表格单元格：激活表格悬浮菜单，行首/列头选中整行/整列
-  const cell = target.closest?.('td, th')
-  const table = cell?.closest?.('table')
-  if (cell && table && ed.contains(table)) {
-    const tr = cell.parentElement
-    const cIndex = Array.from(tr.children).indexOf(cell)
-    const isRowHead = cIndex === 0 && event.offsetX < 14
-    const isColHead = tr.parentElement?.tagName === 'THEAD' || event.offsetY < 12
-    if (isRowHead || isColHead) {
-      const axis = isColHead ? 'col' : 'row'
-      const index = isColHead ? cIndex : tableRows(table).indexOf(tr)
-      const add = event.ctrlKey || event.metaKey
-      const range = event.shiftKey
-      if (!add && !range) {
-        tableCellEls(table).forEach((td) => td.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
-        tableSel.multi = []
-        tableSel.type = axis
-        tableSel.multi = [index]
-      } else if (range && tableSel.multi.length) {
-        tableCellEls(table).forEach((td) => td.classList.remove('md-cell-sel', 'md-row-sel', 'md-col-sel'))
-        const start = tableSel.multi[0]
-        const lo = Math.min(start, index), hi = Math.max(start, index)
-        tableSel.multi = Array.from({ length: axis === 'col' ? (tr.children.length) : tableRows(table).length }, (_, i) => i).filter((i) => i >= lo && i <= hi)
-      } else if (add) {
-        const i = tableSel.multi.indexOf(index)
-        if (i >= 0) tableSel.multi.splice(i, 1)
-        else tableSel.multi.push(index)
-      }
-      tableSel.type = axis
-      if (axis === 'col') tableSel.c = index
-      else tableSel.r = index
-      tableSel.count = tableSel.multi.length
-      tableCellEls(table).forEach((td) => {
-        const ci = Array.from(td.parentElement.children).indexOf(td)
-        const ri = tableRows(table).indexOf(td.parentElement)
-        const hit = axis === 'col' ? tableSel.multi.includes(ci) : tableSel.multi.includes(ri)
-        if (hit) td.classList.add('md-cell-sel', axis === 'col' ? 'md-col-sel' : 'md-row-sel')
-      })
-    } else {
-      tableSel.count = tableCellEls(table).filter((td) => td.classList.contains('md-cell-sel')).length
+  // 文档表格交互统一在 pointerdown / dblclick 中处理，click 不再重复处理
+  const docTableEl = target.closest?.('.md-doc-table')
+  if (docTableEl && ed.contains(docTableEl)) return
+  if (tableMenu.visible) hideTableMenu()
+  // 文本绘图：顶部视图切换（展示代码和图表 / 仅代码 / 仅图表）与放大展示
+  const mermaidEl = target.closest?.('.md-mermaid')
+  if (mermaidEl && ed.contains(mermaidEl)) {
+    event.preventDefault()
+    event.stopPropagation()
+    const viewBtn = target.closest?.('[data-mermaid-view]')
+    if (viewBtn) {
+      const view = viewBtn.getAttribute('data-mermaid-view')
+      mermaidEl.setAttribute('data-view', view)
+      mermaidEl.querySelectorAll('[data-mermaid-view]').forEach((b) => b.classList.toggle('is-active', b === viewBtn))
+      return
     }
-    hideRowBar()
-    hideImageMenu()
-    clearSelectedBoard()
-    tableMenu.table = table
-    activateTable(table, cell, event, true)
+    if (target.closest?.('[data-mermaid-zoom]')) {
+      openMermaidZoom(mermaidEl)
+      return
+    }
+    openMermaidZoom(mermaidEl)
     return
   }
-  if (tableMenu.visible) hideTableMenu()
   // 首次点击画板：仅选中并显示操作菜单（进入画板 / 复制 / 剪切 / 删除），双击或菜单进入编辑
   const boardEl = target.closest?.('.md-board')
   if (boardEl && ed.contains(boardEl)) {
@@ -4650,14 +6782,28 @@ function onEditorDblClick(event) {
   const ed = editorRef.value
   const target = event.target
   if (!ed || !target) return
+  const docCell = target.closest?.('[data-doc-cell]')
+  const docWrap = docCell?.closest?.('.md-doc-table')
+  if (docCell && docWrap && ed.contains(docWrap)) {
+    event.preventDefault()
+    const [r, c] = (docCell.dataset.docCell || '').split('-').map(Number)
+    if (Number.isFinite(r) && Number.isFinite(c)) startDocCellEdit(docWrap, r, c)
+    return
+  }
   const boardEl = target.closest?.('.md-board')
   if (boardEl && ed.contains(boardEl)) {
     event.preventDefault()
     openBoardEditor(boardEl)
+    return
+  }
+  const mermaidEl = target.closest?.('.md-mermaid')
+  if (mermaidEl && ed.contains(mermaidEl)) {
+    event.preventDefault()
+    openMermaidEdit(mermaidEl)
   }
 }
 
-const RICH_KEEP_TAGS = /^(H1|P|DIV|UL|OL|LI|BLOCKQUOTE|PRE|CODE|STRONG|B|EM|I|DEL|S|A|IMG|TABLE|THEAD|TBODY|TR|TH|TD|BR|HR|SPAN)$/
+const RICH_KEEP_TAGS = /^(H1|P|DIV|UL|OL|LI|BLOCKQUOTE|PRE|CODE|STRONG|B|EM|I|U|INS|DEL|S|STRIKE|A|IMG|TABLE|THEAD|TBODY|TR|TH|TD|BR|HR|SPAN)$/
 
 /** 富文本粘贴净化：只保留一级标题(H1)为标题，其余内容按普通正文粘贴 */
 function sanitizePastedRichHtml(html) {
@@ -4686,7 +6832,7 @@ function sanitizePastedRichHtml(html) {
         if (name === 'src' && /^\s*javascript:/i.test(attr.value)) el.removeAttribute('src')
         return
       }
-      if ((tag === 'TH' || tag === 'TD') && name === 'colspan') return
+      if ((tag === 'TH' || tag === 'TD') && (name === 'colspan' || name === 'rowspan')) return
       el.removeAttribute(attr.name)
     })
     if (tag === 'A') {
@@ -4715,6 +6861,66 @@ function plainLooksLikeMarkdown(text) {
     || /\*\*[^*\n]+\*\*/.test(text)
 }
 
+/** 编辑器是否处于全选状态（Ctrl+A 同时选中标题与正文 / 全选正文）或内容为空 */
+function selectionCoversEditor(ed) {
+  if (!ed) return false
+  if (!hasEditableContent(ed) && !ed.querySelector?.('.md-board,.md-doc-table,.md-mermaid')) return true
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return false
+  const range = sel.getRangeAt(0)
+  if (range.collapsed) return false
+  try {
+    const edRange = document.createRange()
+    edRange.selectNodeContents(ed)
+    return range.compareBoundaryPoints(Range.START_TO_START, edRange) <= 0
+      && range.compareBoundaryPoints(Range.END_TO_END, edRange) >= 0
+  } catch (_) {
+    return false
+  }
+}
+
+/** 全选/空文档粘贴带一级标题的文章：提取首行 `# 标题` 填入文档标题，其余作为正文渲染插入 */
+function tryExtractPastedTitle(raw, event) {
+  const ed = editorRef.value
+  if (!ed) return false
+  const text = String(raw || '').replace(/\r\n?/g, '\n')
+  if (!text.includes('\n')) return false
+  const m = text.match(/^#\s+(.+?)\s*(?:\n|$)/)
+  if (!m) return false
+  if (!selectionCoversEditor(ed)) return false
+  const title = m[1].replace(/^#+\s*/, '').trim()
+  if (!title) return false
+  const rest = text.slice(m[0].length).replace(/^\n+/, '')
+  event.preventDefault()
+  draftTitle.value = title
+  syncTitleDom()
+  const html = rest.trim() ? renderMarkdown(rest) : ''
+  ed.innerHTML = html || '<p><br></p>'
+  ensureEditableAroundBoards(ed)
+  hydrateDocTables(ed)
+  syncDocTableWidths(ed)
+  ensureBlockIds(ed)
+  syncEditorEmptyState(ed)
+  refreshOutline()
+  updateBlockValue()
+  recordHistory()
+  markChanged()
+  // 触发标题与正文立即保存
+  saveNow()
+  flashNotice(`已提取标题：${title}`)
+  try {
+    const sel = window.getSelection()
+    if (sel) {
+      const r = document.createRange()
+      r.selectNodeContents(ed)
+      r.collapse(false)
+      sel.removeAllRanges()
+      sel.addRange(r)
+    }
+  } catch (_) { /* 忽略选区异常 */ }
+  return true
+}
+
 function handlePaste(event) {
   const cd = event.clipboardData
   if (!cd) return
@@ -4726,6 +6932,11 @@ function handlePaste(event) {
       boardClipboardArmed = false
       return
     }
+  }
+  // 全选 / 空文档粘贴带一级标题的文章：自动提取标题并渲染剩余正文
+  if (raw && !raw.startsWith(BOARD_CLIPBOARD_PREFIX) && tryExtractPastedTitle(raw, event)) {
+    boardClipboardArmed = false
+    return
   }
   const hasFiles = !!(cd.files && cd.files.length)
   const richHtmlCheck = cd.getData('text/html')
@@ -4774,6 +6985,7 @@ function handleEnterKey(event) {
   let block = node.nodeType === 3 ? node.parentElement : node
   block = block?.closest('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,hr,table')
   if (!block || !ed.contains(block) || block === ed) return false
+  if (block.closest('.md-doc-table')) return false
   if (block.tagName === 'PRE' || block.tagName === 'TABLE' || block.tagName === 'HR') return false
   if (event.shiftKey) return false
   event.preventDefault()
@@ -4826,6 +7038,34 @@ function handleEnterKey(event) {
   return true
 }
 
+/** 全选后删除：同时清空标题与正文，并保存 */
+function clearWholeDocument() {
+  const ed = editorRef.value
+  draftTitle.value = ''
+  syncTitleDom()
+  if (ed) {
+    ed.innerHTML = '<p><br></p>'
+    ensureEditableAroundBoards(ed)
+    syncEditorEmptyState(ed)
+    refreshOutline()
+    updateBlockValue()
+    clearSelectedBoard()
+    hideTableMenu()
+    hideLeadMenu()
+    hideRowBar()
+    const sel = window.getSelection()
+    if (sel) {
+      const range = document.createRange()
+      range.setStart(ed, 0)
+      range.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+  }
+  recordHistory()
+  markChanged()
+  saveNow()
+}
 function selectAllEditor() {
   const ed = editorRef.value
   if (!ed) return
@@ -4833,14 +7073,28 @@ function selectAllEditor() {
   const sel = window.getSelection()
   if (!sel) return
   const range = document.createRange()
-  range.selectNodeContents(ed)
+  const titleEl = titleRef.value
+  if (titleEl && titleEl.isConnected) {
+    // Ctrl+A 同时选中文档标题与正文
+    range.setStart(titleEl, 0)
+    range.setEnd(ed, ed.childNodes.length)
+  } else {
+    range.selectNodeContents(ed)
+  }
   sel.removeAllRanges()
   sel.addRange(range)
-  ed.dataset.lastSelectAll = 'editor'
+  ed.dataset.lastSelectAll = 'document'
   updateBlockValue()
 }
 
 function handleEditorKeydown(event) {
+  // 全选（标题+正文）后按删除/退格：清空整个文档
+  if (!event.ctrlKey && !event.metaKey && (event.key === 'Delete' || event.key === 'Backspace') && selectionCoversEditor(editorRef.value)) {
+    event.preventDefault()
+    event.stopPropagation()
+    clearWholeDocument()
+    return
+  }
   // Excel 式表格导航优先：Tab / Enter / 方向键在单元格间移动
   if (docTableKeyNav(event)) return
   const mod = event.ctrlKey || event.metaKey
@@ -4917,11 +7171,45 @@ function handleEditorKeydown(event) {
   }
 }
 
+function selectAllDocument() {
+  selectAllEditor()
+}
+
 function handleTitleKeydown(event) {
   const mod = event.ctrlKey || event.metaKey
-  if (mod && event.key.toLowerCase() === 's') {
+  const key = String(event.key || '').toLowerCase()
+  // 全选（标题+正文）后按删除/退格：清空整个文档，而不是只删标题
+  if (!mod && (event.key === 'Delete' || event.key === 'Backspace')) {
+    const ed = editorRef.value
+    if (ed && selectionCoversEditor(ed)) {
+      event.preventDefault()
+      event.stopPropagation()
+      clearWholeDocument()
+      return
+    }
+  }
+  if (mod && key === 's') {
     event.preventDefault()
     saveNow()
+    return
+  }
+  if (mod && key === 'a') {
+    event.preventDefault()
+    selectAllDocument()
+    return
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const ed = editorRef.value
+    if (ed) {
+      ed.focus()
+      const range = document.createRange()
+      range.setStart(ed, 0)
+      range.collapse(true)
+      const sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
   }
 }
 
@@ -5110,6 +7398,21 @@ function stopResize() {
 function onGlobalKeydown(event) {
   // 画板编辑弹窗打开时由画板接管键盘（避免 Esc / Ctrl+S 穿透到文档）
   if (boardEditor.open) return
+  if (mermaidZoom.open && event.key === 'Escape') {
+    event.preventDefault()
+    closeMermaidZoom()
+    return
+  }
+  if (mermaidZoom.open && event.key === '0' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    resetMermaidZoom()
+    return
+  }
+  if (mermaidEdit.open && event.key === 'Escape') {
+    event.preventDefault()
+    closeMermaidEdit()
+    return
+  }
   if (selectedBoard.value && event.defaultPrevented === false) {
     const mod = event.ctrlKey || event.metaKey
     const key = String(event.key || '').toLowerCase()
@@ -5142,9 +7445,11 @@ function onGlobalKeydown(event) {
   }
   if (event.key === 'Escape') {
     hideRowBar()
+    hideRowPlusMenu()
     hideImageMenu()
     closeImageZoom()
     clearSelectedBoard()
+    hideTableMenu()
     importMenuOpen.value = false
     exportMenuOpen.value = false
     treeImportMenuOpen.value = false
@@ -5161,8 +7466,19 @@ function onGlobalKeydown(event) {
 function onGlobalMouseDown(event) {
   const target = event.target
   if (!target?.closest?.('[data-md-row-actions]')) hideRowBar()
-  const inTableUi = target?.closest?.('[data-md-table-bar]') || target?.closest?.('.md-grid-head') || target?.closest?.('table')
-  if (!inTableUi) tableMenu.visible = false
+  const inLeadUi = target?.closest?.('[data-md-lead-menu]') || target?.closest?.('[data-md-row-lead-icon]')
+  const inRowPlusUi = target?.closest?.('[data-md-row-plus]') || target?.closest?.('[data-md-row-insert-menu]')
+  if (!inRowPlusUi && !inLeadUi) {
+    hideRowPlusMenu()
+  } else if (!inLeadUi) {
+    // 点击 ＋ / 插入菜单时仅关闭行首操作菜单，不影响插入菜单
+    hideLeadMenu()
+  }
+  if (leadDrag.active) endLeadDragCleanup()
+  const inTableUi = target?.closest?.('[data-md-table-bar]') || target?.closest?.('[data-md-table-ctx]') || target?.closest?.('.md-doc-table') || target?.closest?.('table')
+  if (!inTableUi) {
+    if (tableMenu.visible) hideTableMenu()
+  }
   if (!target?.closest?.('[data-md-table-ctx]')) tableCellMenu.visible = false
   if (!target?.closest?.('[data-md-image-menu]')) hideImageMenu()
   if (!target?.closest?.('[data-md-board-menu]') && !target?.closest?.('.md-board')) clearSelectedBoard()
@@ -5172,23 +7488,33 @@ function onGlobalMouseDown(event) {
   if (!target?.closest?.('[data-md-dir-export]')) dirExportOpen.value = ''
 }
 
+watch(draftTitle, (val) => {
+  const el = titleRef.value
+  if (el && (el.textContent || '') !== (val || '')) el.textContent = val || ''
+  refreshOutline()
+})
+
 watch(query, () => {
   fileDeleteArmedId.value = ''
   folderDeleteArmedId.value = ''
 })
 
-/** 表格选中区域滚动出视口时隐藏悬浮工具栏与插入按钮 */
+/** 表格滚动出视口时隐藏悬浮工具栏，否则跟随表格重新定位 */
 function onEditorScroll() {
-  if (!tableMenu.visible || !tableMenu.table?.isConnected) return
-  const r = tableMenu.table.getBoundingClientRect()
+  // 行首操作菜单持续展示，不因滚动关闭；仅隐藏悬停 ＋ / 插入菜单
+  if (!leadMenu.visible) {
+    cancelRowPlusHide()
+    hideRowInsertMenu()
+    rowPlus.visible = false
+    rowPlus.block = null
+  }
+  endLeadDragCleanup()
+  if (!tableMenu.visible || !tableMenu.wrap?.isConnected) return
+  const r = tableMenu.wrap.getBoundingClientRect()
   if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
     hideTableMenu()
-    tableInserts.col = []
-    tableInserts.row = []
-    tableInsertMenu.visible = false
   } else {
-    refreshTableInserts()
-    refreshTableGrid()
+    positionDocTableToolbar()
   }
 }
 
@@ -5197,21 +7523,14 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
   document.addEventListener('mousedown', onGlobalMouseDown)
   window.addEventListener('scroll', onEditorScroll, true)
-  window.addEventListener('pointermove', onDocColResizeMove)
-  window.addEventListener('pointerup', onDocColResizeUp)
+  window.addEventListener('pointermove', onDocTablePointerMove)
+  window.addEventListener('pointerup', onDocTablePointerUp)
 })
-function onDocColResizeUp() {
-  if (tableColResize.active) {
-    tableColResize.active = false
-    tableColResize.index = -1
-    refreshTableGrid()
-    handleEditorInput()
-  }
-}
 
 onUnmounted(() => {
   stopResize()
   stopCropDrag()
+  cancelRowPlusHide()
   clearTimeout(saveTimer)
   clearTimeout(noticeTimer)
   clearTimeout(rowHideTimer)
@@ -5219,8 +7538,12 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   document.removeEventListener('mousedown', onGlobalMouseDown)
   window.removeEventListener('scroll', onEditorScroll, true)
-  window.removeEventListener('pointermove', onDocColResizeMove)
-  window.removeEventListener('pointerup', onDocColResizeUp)
+  window.removeEventListener('pointermove', onDocTablePointerMove)
+  window.removeEventListener('pointerup', onDocTablePointerUp)
+  if (docTableResizeObserver) {
+    docTableResizeObserver.disconnect()
+    docTableResizeObserver = null
+  }
 })
 </script>
 
@@ -5389,6 +7712,370 @@ onUnmounted(() => {
   font-size: 10px;
   color: #2563eb;
 }
+.md-row-plus {
+  position: fixed;
+  z-index: 84;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #dbe3ee;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #6b7280;
+  font-size: 18px;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.md-row-plus:hover {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+}
+/* 行首块类型图标（与 ＋ 同尺寸，T / H1 / 图 / ▦ 等） */
+.md-row-lead {
+  position: fixed;
+  z-index: 84;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: grab;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.md-row-lead:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.md-row-lead.is-dragging {
+  opacity: 0.6;
+  cursor: grabbing;
+}
+.md-row-lead.is-board {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  padding: 0 5px;
+}
+.md-row-lead.is-board:hover {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #ffffff;
+}
+.md-row-lead.is-table {
+  padding: 0 5px;
+}
+.md-row-lead-svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+.md-row-lead-text {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+/* 行首悬浮操作菜单（持续展示，点击菜单项或菜单外区域关闭） */
+.md-lead-panel {
+  position: fixed;
+  z-index: 86;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border: 1px solid #e5edf6;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.06);
+  backdrop-filter: blur(8px);
+  max-width: calc(100vw - 16px);
+}
+.md-lead-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.md-lead-label {
+  padding: 0 2px 0 3px;
+  font-size: 11px;
+  color: #6b7280;
+  white-space: nowrap;
+}
+.md-lead-select {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 11px;
+  color: #374151;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.md-lead-select:hover {
+  border-color: #93c5fd;
+}
+.md-lead-h-btn {
+  font-size: 11px;
+  min-width: 26px;
+}
+.md-lead-panel .md-row-btn.is-active {
+  background: #dbeafe;
+  color: #1d4ed8;
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+.md-lead-panel .md-row-color-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.md-lead-panel .md-lead-color {
+  gap: 2px;
+  padding: 0 5px;
+  border: 1px solid #e5e7eb;
+  font-weight: 700;
+}
+/* 行首操作栏（文本样式 / 块操作） */
+.md-lead-bar {
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+.md-lead-kind {
+  padding: 0 6px;
+  font-size: 11px;
+  color: #6b7280;
+}
+.md-lead-size {
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  font-size: 11px;
+  color: #374151;
+  outline: none;
+  cursor: pointer;
+}
+.md-lead-color {
+  position: relative;
+  overflow: hidden;
+}
+.md-lead-color input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+/* 行首拖拽落位指示线 */
+.md-row-drag-indicator {
+  position: fixed;
+  z-index: 85;
+  height: 2px;
+  border-radius: 2px;
+  background: #2563eb;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+  pointer-events: none;
+}
+.md-row-insert-menu {
+  position: fixed;
+  z-index: 86;
+  width: 292px;
+  padding: 6px 8px 8px;
+  border: 1px solid #e8eef5;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+.md-row-insert-heading {
+  padding: 2px 6px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+}
+.md-row-insert-section {
+  padding: 3px 6px 4px;
+  color: #9ca3af;
+  font-size: 11px;
+  font-weight: 500;
+}
+.md-row-insert-basic {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 2px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  max-height: 300px;
+  padding: 1px 2px 5px;
+  scrollbar-width: thin;
+  scrollbar-color: #dbe3ee transparent;
+}
+.md-row-insert-basic::-webkit-scrollbar { width: 5px; }
+.md-row-insert-basic::-webkit-scrollbar-thumb { background: #dbe3ee; border-radius: 999px; }
+.md-row-insert-tile-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+.md-row-insert-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 46px;
+  height: 48px;
+  padding: 4px 5px;
+  border-radius: 8px;
+  color: #374151;
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.md-row-insert-chip:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+.md-row-insert-svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: #4b5563;
+}
+.md-row-insert-chip:hover .md-row-insert-svg,
+.md-row-insert-row:hover .md-row-insert-svg {
+  color: #111827;
+}
+.md-row-insert-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: #4b5563;
+  letter-spacing: -0.3px;
+}
+.md-row-insert-chip:hover .md-row-insert-glyph {
+  color: #111827;
+}
+.md-row-insert-chip-label {
+  max-width: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-row-insert-divider {
+  height: 1px;
+  margin: 2px 4px 3px;
+  background: #eef2f7;
+}
+.md-row-insert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.md-row-insert-row-wrap {
+  position: relative;
+}
+.md-row-insert-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.md-row-insert-row:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+.md-row-insert-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.md-row-insert-arrow {
+  flex: 0 0 auto;
+  color: #9ca3af;
+  font-size: 16px;
+  line-height: 1;
+}
+.md-row-insert-row:hover .md-row-insert-arrow {
+  color: #6b7280;
+}
+.md-table-picker {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: -8px;
+  z-index: 90;
+  padding: 10px 12px 12px;
+  border: 1px solid #e8eef5;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+.md-table-picker.is-left {
+  left: auto;
+  right: calc(100% + 8px);
+}
+.md-table-picker-title {
+  margin-bottom: 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: #4b5563;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.md-table-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 16px);
+  grid-auto-rows: 16px;
+  gap: 1px;
+  padding: 1px;
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+.md-table-picker-cell {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #f1f5f9;
+  cursor: pointer;
+  transition: background-color 0.06s ease;
+}
+.md-table-picker-cell.is-active {
+  background: #3b82f6;
+}
 .md-image-menu {
   z-index: 82;
 }
@@ -5542,10 +8229,14 @@ onUnmounted(() => {
   outline: none;
   background: transparent;
   padding: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.md-doc-title::placeholder {
+.md-doc-title.is-empty::before {
+  content: attr(data-placeholder);
   color: #cbd5e1;
   font-weight: 600;
+  pointer-events: none;
 }
 
 /* 飞书文档风格编辑画布 */
@@ -5569,6 +8260,15 @@ onUnmounted(() => {
   pointer-events: none;
 }
 .md-doc-editor :deep(p) { margin: 6px 0; }
+.md-doc-editor :deep(p),
+.md-doc-editor :deep(h1),
+.md-doc-editor :deep(h2),
+.md-doc-editor :deep(h3),
+.md-doc-editor :deep(h4),
+.md-doc-editor :deep(h5),
+.md-doc-editor :deep(h6),
+.md-doc-editor :deep(li),
+.md-doc-editor :deep(blockquote) { white-space: pre-wrap; }
 .md-doc-editor :deep(h1) { font-size: 26px; font-weight: 700; margin: 22px 0 10px; line-height: 1.4; }
 .md-doc-editor :deep(h2) { font-size: 21px; font-weight: 700; margin: 20px 0 8px; line-height: 1.4; }
 .md-doc-editor :deep(h3) { font-size: 18px; font-weight: 600; margin: 16px 0 6px; }
@@ -5614,6 +8314,16 @@ onUnmounted(() => {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .md-doc-editor :deep(pre code) { background: transparent; color: inherit; padding: 0; }
+.md-doc-editor :deep(.md-highlight) {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid #ffe58f;
+  border-radius: 6px;
+  background: #fff8db;
+  color: #4b5563;
+}
+.md-doc-editor :deep(.md-highlight > p:first-child) { margin-top: 0; }
+.md-doc-editor :deep(.md-highlight > p:last-child) { margin-bottom: 0; }
 .md-doc-editor :deep(code) {
   padding: 1px 5px;
   border-radius: 4px;
@@ -5650,6 +8360,145 @@ onUnmounted(() => {
 .md-doc-editor :deep(.md-board .board-node) {
   cursor: pointer;
 }
+/* 文本绘图 / Mermaid 图块（不可编辑，点击放大预览，双击编辑源码） */
+.md-doc-editor :deep(.md-mermaid) {
+  margin: 14px 0 18px;
+  padding: 10px;
+  border: 1px solid #e6edf7;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow-x: auto;
+  cursor: zoom-in;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  user-select: none;
+}
+.md-doc-editor :deep(.md-mermaid:hover) {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+.md-doc-editor :deep(.md-mermaid svg) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+/* 文本绘图：顶部工具栏 + 左代码右图双栏 + 视图切换 */
+.md-doc-editor :deep(.md-mermaid) { padding: 0; overflow: hidden; }
+.md-doc-editor :deep(.md-mermaid-bar) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid #e6edf7;
+  background: #f8fafc;
+}
+.md-doc-editor :deep(.md-mermaid-title) { font-size: 12px; font-weight: 600; color: #334155; }
+.md-doc-editor :deep(.md-mermaid-lang) { font-size: 10px; color: #64748b; padding: 1px 6px; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; }
+.md-doc-editor :deep(.md-mermaid-views) { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
+.md-doc-editor :deep(.md-mermaid-views button) {
+  border: 0; background: transparent; border-radius: 6px; padding: 3px 8px;
+  font-size: 11px; color: #64748b; cursor: pointer; transition: background-color .12s ease, color .12s ease;
+}
+.md-doc-editor :deep(.md-mermaid-views button:hover) { background: #e2e8f0; color: #334155; }
+.md-doc-editor :deep(.md-mermaid-views button.is-active) { background: #e0e7ff; color: #3730a3; font-weight: 600; }
+.md-doc-editor :deep(.md-mermaid-zoom-btn) {
+  border: 1px solid #e2e8f0; background: #fff; border-radius: 6px; width: 24px; height: 24px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: #64748b; cursor: pointer;
+}
+.md-doc-editor :deep(.md-mermaid-zoom-btn:hover) { background: #eff6ff; color: #2563eb; border-color: #93c5fd; }
+.md-doc-editor :deep(.md-mermaid-body) { display: flex; min-height: 160px; }
+.md-doc-editor :deep(.md-mermaid-code) {
+  width: 48%; padding: 10px 8px; border-right: 1px solid #e6edf7; background: #fafbff;
+  font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px; line-height: 1.55;
+  color: #c026d3; white-space: pre; overflow-x: auto;
+}
+.md-doc-editor :deep(.md-mermaid-code .md-mermaid-ln) {
+  display: inline-block; width: 24px; margin-right: 8px; text-align: right; color: #94a3b8; user-select: none;
+}
+.md-doc-editor :deep(.md-mermaid-chart) { flex: 1; padding: 12px; display: flex; align-items: center; justify-content: center; overflow-x: auto; }
+.md-doc-editor :deep(.md-mermaid[data-view="code"]) .md-mermaid-chart { display: none; }
+.md-doc-editor :deep(.md-mermaid[data-view="code"]) .md-mermaid-code { width: 100%; border-right: 0; }
+.md-doc-editor :deep(.md-mermaid[data-view="chart"]) .md-mermaid-code { display: none; }
+.md-doc-editor :deep(.md-mermaid[data-view="chart"]) .md-mermaid-chart { width: 100%; }
+/* 文本绘图放大预览 */
+.md-mermaid-zoom-wrap {
+  position: relative;
+  width: min(1180px, 96vw);
+  height: min(820px, 90vh);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+  overflow: hidden;
+}
+.md-mermaid-zoom-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  background-color: #f8fafc;
+  background-image: radial-gradient(#dbe3ee 1px, transparent 1px);
+  background-size: 18px 18px;
+  user-select: none;
+}
+.md-mermaid-zoom-stage:active {
+  cursor: grabbing;
+}
+.md-mermaid-zoom-content {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin-left: -120px;
+  margin-top: -60px;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+}
+.md-mermaid-zoom-content svg {
+  display: block;
+  max-width: none;
+}
+.md-mermaid-zoom-toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+.md-mermaid-zoom-toolbar .md-zoom-btn {
+  width: auto;
+  min-width: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.md-mermaid-source-dialog {
+  width: min(720px, 94vw);
+  padding: 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+}
+.md-mermaid-source-input {
+  display: block;
+  width: 100%;
+  min-height: 280px;
+  padding: 10px 12px;
+  border: 1px solid #dbe3ee;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #1e293b;
+  resize: vertical;
+  outline: none;
+}
+.md-mermaid-source-input:focus {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
 .md-row-board-btn {
   width: auto !important;
   padding: 0 7px;
@@ -5660,98 +8509,400 @@ onUnmounted(() => {
   outline-offset: 2px;
   box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.16);
 }
-.md-doc-editor :deep(table) { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
-.md-doc-editor :deep(th),
-.md-doc-editor :deep(td) { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; position: relative; }
-.md-doc-editor :deep(th) { background: #f8fafc; font-weight: 600; }
-.md-doc-editor :deep(td.md-cell-sel),
-.md-doc-editor :deep(th.md-cell-sel) { background: #dbeafe !important; box-shadow: inset 0 0 0 1.5px #3b82f6; }
-.md-doc-editor :deep(td.md-row-sel),
-.md-doc-editor :deep(th.md-row-sel) { background: #eff6ff !important; }
-.md-doc-editor :deep(td.md-col-sel),
-.md-doc-editor :deep(th.md-col-sel) { background: #eff6ff !important; }
-.md-doc-editor :deep(.md-cell-img) { max-width: 100%; height: auto; border-radius: 6px; display: block; margin: 4px 0; }
-.md-table-bar { gap: 2px; }
-.md-table-color-btn,
-.md-table-size-btn { position: relative; overflow: hidden; cursor: pointer; }
-.md-table-color-input,
-.md-table-size-range { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.md-table-color-input { width: 1px; height: 1px; left: 2px; top: 2px; }
-.md-table-ctx { gap: 2px; }
-/* 文档表格：行列选中热区视觉提示（顶/左细条） */
-.md-doc-editor :deep(td::before),
-.md-doc-editor :deep(th::before) {
-  content: '';
+/* ---------- 文档表格：与画板表格同款外观与交互 ---------- */
+.md-doc-editor :deep(.md-doc-table) {
+  position: relative;
+  margin: 20px 0 18px 18px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.md-doc-editor :deep(.md-doc-table-stage) {
+  position: relative;
+}
+.md-doc-editor :deep(.md-doc-table .md-doc-table-shell) {
   position: absolute;
-  top: 0;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 2px;
+  background: #ffffff;
+  pointer-events: auto;
+}
+.md-doc-editor :deep(.md-doc-table .board-table-grid) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  pointer-events: auto;
+}
+.md-doc-editor :deep(.md-doc-table .board-table-cell) {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #cbd5e1;
+  font-size: 12px;
+  line-height: 1.25;
+  overflow: hidden;
+  box-sizing: border-box;
+  color: #1e293b;
+  background: transparent;
+}
+.md-doc-editor :deep(.md-doc-table .board-table-cell.is-header) {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.md-doc-editor :deep(.md-doc-table .board-table-cell.is-cell-selected) {
+  box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.65);
+  z-index: 2;
+}
+.md-doc-editor :deep(.md-doc-table .board-table-cell.is-editing) {
+  padding: 0;
+}
+.md-doc-editor :deep(.md-doc-table .board-cell-input) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: none;
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
+  background: #ffffff;
+  padding: 3px 5px;
+  font: inherit;
+  color: #0f172a;
+  text-align: left;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.md-doc-editor :deep(.md-doc-table .bt-col-hotzones) {
+  position: absolute;
   left: 0;
   right: 0;
-  height: 5px;
-  cursor: copy;
-  background: transparent;
-  z-index: 2;
-  transition: background-color 0.12s ease;
-}
-.md-doc-editor :deep(td::after),
-.md-doc-editor :deep(th::after) {
-  content: '';
-  position: absolute;
   top: 0;
-  left: 0;
-  bottom: 0;
-  width: 5px;
-  cursor: copy;
+  height: 8px;
+  display: grid;
+  z-index: 8;
+  pointer-events: none;
+}
+.md-doc-editor :deep(.md-doc-table .bt-col-hot) {
+  pointer-events: auto;
+  cursor: pointer;
+  border-right: 1px solid transparent;
   background: transparent;
-  z-index: 2;
   transition: background-color 0.12s ease;
 }
-.md-doc-editor :deep(td:hover::before),
-.md-doc-editor :deep(th:hover::before) {
-  background: rgba(59, 130, 246, 0.32);
+.md-doc-editor :deep(.md-doc-table .bt-col-hot:hover) {
+  background: rgba(59, 130, 246, 0.35);
 }
-.md-doc-editor :deep(td:hover::after),
-.md-doc-editor :deep(th:hover::after) {
-  background: rgba(59, 130, 246, 0.32);
-}
-.md-doc-editor :deep(td.md-col-sel::before),
-.md-doc-editor :deep(th.md-col-sel::before),
-.md-doc-editor :deep(td.md-row-sel::after),
-.md-doc-editor :deep(th.md-row-sel::after) {
+.md-doc-editor :deep(.md-doc-table .bt-col-hot.is-active) {
   background: rgba(59, 130, 246, 0.55);
 }
-/* 文档表格插入行列按钮：悬停到分界线附近才显示，移走隐藏 */
-.md-table-insert {
-  position: fixed;
-  z-index: 82;
-  width: 16px;
-  height: 16px;
+.md-doc-editor :deep(.md-doc-table .bt-row-hotzones) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  display: grid;
+  z-index: 8;
+  pointer-events: none;
+}
+.md-doc-editor :deep(.md-doc-table .bt-row-hot) {
+  pointer-events: auto;
+  cursor: pointer;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.md-doc-editor :deep(.md-doc-table .bt-row-hot:hover) {
+  background: rgba(59, 130, 246, 0.35);
+}
+.md-doc-editor :deep(.md-doc-table .bt-row-hot.is-active) {
+  background: rgba(59, 130, 246, 0.55);
+}
+.md-doc-editor :deep(.md-doc-table .table-col-resizer),
+.md-doc-editor :deep(.md-doc-table .table-row-resizer) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.md-doc-editor :deep(.md-doc-table:hover .table-col-resizer),
+.md-doc-editor :deep(.md-doc-table:hover .table-row-resizer),
+.md-doc-editor :deep(.md-doc-table.is-active .table-col-resizer),
+.md-doc-editor :deep(.md-doc-table.is-active .table-row-resizer) {
+  opacity: 1;
+  pointer-events: all;
+}
+.md-doc-editor :deep(.md-doc-table .table-col-resizer) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  margin-left: -5px;
+  z-index: 9;
+  cursor: col-resize;
+}
+.md-doc-editor :deep(.md-doc-table .table-col-resizer::after) {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.md-doc-editor :deep(.md-doc-table .table-col-resizer:hover::after) {
+  background: #3b82f6;
+}
+.md-doc-editor :deep(.md-doc-table .table-col-resizer.is-edge) {
+  margin-left: -10px;
+}
+.md-doc-editor :deep(.md-doc-table .table-row-resizer.is-edge) {
+  margin-top: -10px;
+}
+.md-doc-editor :deep(.md-doc-table .table-row-resizer) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 10px;
+  margin-top: -5px;
+  z-index: 9;
+  cursor: row-resize;
+}
+.md-doc-editor :deep(.md-doc-table .table-row-resizer::after) {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.md-doc-editor :deep(.md-doc-table .table-row-resizer:hover::after) {
+  background: #3b82f6;
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert) {
+  position: absolute;
+  z-index: 13;
+  width: 12px;
+  height: 12px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid #3b82f6;
-  background: #fff;
+  border: 1.5px solid #9dbaf6;
+  background: rgba(255, 255, 255, 0.92);
   color: #2563eb;
-  font-size: 12px;
+  font-size: 9px;
   line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+  pointer-events: none;
   opacity: 0;
-  transition: opacity 0.12s ease, background-color 0.12s ease, transform 0.12s ease;
+  cursor: pointer;
+  transition: opacity 0.12s ease, transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
 }
-.md-table-insert::after {
+.md-doc-editor :deep(.md-doc-table:hover .bt-insert),
+.md-doc-editor :deep(.md-doc-table.is-active .bt-insert) {
+  pointer-events: auto;
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert-col) {
+  top: -7px;
+  transform: translate(-50%, -50%);
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert-row) {
+  left: -7px;
+  transform: translate(-50%, -50%);
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert::after) {
   content: '';
   position: absolute;
-  top: -8px;
-  bottom: -8px;
-  left: -9px;
-  right: -9px;
+  inset: -8px;
 }
-.md-table-insert:hover { opacity: 1; }
-.md-table-insert-col { transform: translate(-50%, -50%); }
-.md-table-insert-row { transform: translate(-50%, -50%); }
-.md-table-insert:hover { background: #3b82f6; color: #fff; }
-.md-table-insert-col:hover, .md-table-insert-row:hover { transform: translate(-50%, -50%) scale(1.12); }
-.md-table-insert-menu { gap: 3px; }
+.md-doc-editor :deep(.md-doc-table .bt-insert:hover) {
+  opacity: 1;
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #ffffff;
+  transform: translate(-50%, -50%) scale(1.28);
+  z-index: 30;
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert::before) {
+  content: attr(data-tip);
+  position: absolute;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease 0.05s;
+  z-index: 31;
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert-col::before) {
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert-row::before) {
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert:hover::before) {
+  opacity: 1;
+}
+.md-doc-editor :deep(.md-doc-table .bt-guide) {
+  position: absolute;
+  background: rgba(59, 130, 246, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.md-doc-editor :deep(.md-doc-table .bt-guide-v) {
+  top: 9px;
+  left: 50%;
+  width: 1.5px;
+  height: var(--tbl-h, 96px);
+  transform: translateX(-50%);
+}
+.md-doc-editor :deep(.md-doc-table .bt-guide-h) {
+  left: 9px;
+  top: 50%;
+  height: 1.5px;
+  width: var(--tbl-w, 640px);
+  transform: translateY(-50%);
+}
+.md-doc-editor :deep(.md-doc-table .bt-insert:hover .bt-guide) {
+  opacity: 1;
+}
+
+/* 文档表格悬浮工具栏（沿用画板表格工具栏样式） */
+.md-table-bar {
+  z-index: 80;
+  gap: 2px;
+  height: 34px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  font-size: 11px;
+  color: #475569;
+}
+.md-table-bar::-webkit-scrollbar {
+  display: none;
+}
+.md-table-bar.bt-context-bar {
+  width: auto;
+  min-width: min(320px, calc(100vw - 16px));
+}
+.md-table-ctx {
+  gap: 2px;
+}
+.bt-fsel,
+.bt-fsize {
+  height: 24px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+  font-size: 11px;
+  color: #374151;
+  background: #fff;
+  padding: 0 3px;
+  outline: none;
+  flex-shrink: 0;
+}
+.bt-fsel {
+  width: 68px;
+}
+.bt-fsize {
+  width: 50px;
+}
+.bt-align {
+  width: 74px;
+}
+.board-stb-label {
+  padding: 0 3px;
+  font-weight: 500;
+  color: #64748b;
+}
+.board-stb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #6b7280;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+}
+.board-stb-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #2563eb;
+}
+.board-stb-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.board-stb-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.board-stb-btn.is-active {
+  background: #eff6ff;
+  color: #2563eb;
+}
+.board-stb-count {
+  min-width: 16px;
+  text-align: center;
+  font-weight: 600;
+  color: #1e293b;
+  font-variant-numeric: tabular-nums;
+}
+.board-stb-sep {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+.board-tb-color {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.board-tb-color input {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
 </style>

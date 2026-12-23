@@ -97,6 +97,22 @@
                 <span class="text-xs text-gray-700">{{ t.label }}</span>
                 <span v-if="t.id === bgId" class="ml-auto text-primary-600 text-xs">✓</span>
               </button>
+              <div class="mt-1 border-t border-gray-200 pt-1">
+                <div class="px-2 py-1 text-[10px] text-gray-400">气泡样式</div>
+                <button
+                  v-for="b in CHAT_BUBBLE_STYLES"
+                  :key="b.id"
+                  type="button"
+                  class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-50 text-left"
+                  :class="b.id === bubbleStyle ? 'bg-primary-50' : ''"
+                  :data-chat-bubble-style="b.id"
+                  @click="pickBubbleStyle(b.id)"
+                >
+                  <span class="w-4 h-4 rounded border border-gray-200 shrink-0" :style="{ background: b.swatch }"></span>
+                  <span class="text-xs text-gray-700">{{ b.label }}</span>
+                  <span v-if="b.id === bubbleStyle" class="ml-auto text-primary-600 text-xs">✓</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -108,7 +124,7 @@
       </div>
 
       <!-- 消息列表 -->
-      <div ref="messageContainer" class="flex-1 overflow-y-auto px-4 py-4 chat-bg-layer" :style="chatBgStyle" :data-chat-dark="chatTheme?.dark ? 'true' : undefined">
+      <div ref="messageContainer" class="flex-1 overflow-y-auto px-4 py-4 chat-bg-layer" :style="chatBgStyle" :data-chat-dark="chatTheme?.dark ? 'true' : undefined" :data-bubble-style="bubbleStyle">
         <div v-if="store.messages.length === 0 && !store.streaming" class="flex flex-col items-center justify-center h-full" :class="chatTheme?.dark ? 'text-gray-300' : 'text-gray-400'">
           <span class="text-5xl mb-4">💬</span>
           <p class="text-lg font-medium mb-1">开始与 AI 对话</p>
@@ -155,7 +171,7 @@ import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '../../stores/chat'
 import { useDeviceStore } from '../../stores/device'
 import { useUiStore } from '../../stores/ui'
-import { CHAT_BACKGROUNDS, getChatBackgroundId, setChatBackgroundId, chatBackgroundStyle } from '../../utils/chatBackground'
+import { CHAT_BACKGROUNDS, CHAT_BUBBLE_STYLES, getChatBackgroundId, setChatBackgroundId, getChatBubbleStyle, setChatBubbleStyle, chatBackgroundStyle, chatBubbleStyleStyle } from '../../utils/chatBackground'
 import modelApi from '../../api/model'
 import statsApi from '../../api/stats'
 import ConversationList from './ConversationList.vue'
@@ -185,11 +201,18 @@ const showApiSettings = ref(false)
 const bgMenuOpen = ref(false)
 const bgId = ref(getChatBackgroundId())
 const chatTheme = computed(() => CHAT_BACKGROUNDS.find((t) => t.id === bgId.value) || CHAT_BACKGROUNDS[0])
-const chatBgStyle = computed(() => chatBackgroundStyle(bgId.value))
+// 气泡样式（深底白字 / 浅底黑字）：独立于背景主题，单独持久化
+const bubbleStyle = ref(getChatBubbleStyle())
+/** 容器样式 = 背景主题 + 气泡样式，两者互不冲突 */
+const chatBgStyle = computed(() => ({ ...chatBackgroundStyle(bgId.value), ...chatBubbleStyleStyle(bubbleStyle.value) }))
 function pickBackground(id) {
   bgId.value = id
   setChatBackgroundId(id)
   bgMenuOpen.value = false
+}
+function pickBubbleStyle(style) {
+  bubbleStyle.value = style
+  setChatBubbleStyle(style)
 }
 function onBgDocClick(event) {
   if (!bgMenuOpen.value) return

@@ -92,6 +92,18 @@ describe('Markdown On — 富文本编辑器回写 Markdown', () => {
     expect(md).toContain('---')
   })
 
+  it('高亮块可渲染并往返 Markdown', () => {
+    const html = renderMarkdown(':::highlight\n重点内容\n\n- 条目\n:::')
+    expect(html).toContain('<div class="md-highlight">')
+    expect(html).toContain('重点内容')
+    expect(html).toContain('<li>条目</li>')
+    const md = htmlToMarkdown('<div class="md-highlight"><p>重点内容</p><ul><li>条目</li></ul></div>')
+    expect(md).toContain(':::highlight')
+    expect(md).toContain('重点内容')
+    expect(md).toContain('- 条目')
+    expect(md).toContain(':::')
+  })
+
   it('空内容返回空串', () => {
     expect(htmlToMarkdown('')).toBe('')
     expect(htmlToMarkdown('<p><br></p>')).toBe('')
