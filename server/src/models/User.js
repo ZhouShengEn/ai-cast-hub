@@ -40,7 +40,10 @@ function writeSessions(list) {
   dataStore.global.set(KEY_SESSIONS, list);
 }
 
-/* ---------- 管理员安全配置（仅环境变量，禁止硬编码） ---------- */
+/* ---------- 管理员安全配置（环境变量优先；未配置时默认 zhouse） ---------- */
+
+/** 默认管理员用户名：未配置 ADMIN_USERNAME 时，已存在的同名账户自动拥有管理员权限 */
+const DEFAULT_ADMIN_USERNAME = 'zhouse';
 
 /** 读取管理员凭据：只从环境变量（.env，已被 .gitignore 忽略）读取 */
 function getAdminCredentials() {
@@ -50,19 +53,21 @@ function getAdminCredentials() {
   };
 }
 
-/** 是否为系统保留的管理员用户名（大小写不敏感，防止注册同名/变形账号） */
-function isReservedAdminUsername(username) {
-  const { username: adminName } = getAdminCredentials();
-  if (!adminName) return false;
-  return String(username || '').trim().toLowerCase() === adminName.toLowerCase();
+/** 生效的管理员用户名：优先 ADMIN_USERNAME，未配置时回退到默认 zhouse */
+function getAdminUsername() {
+  const { username } = getAdminCredentials();
+  return username || DEFAULT_ADMIN_USERNAME;
 }
 
-/** 是否管理员账号：唯一配置用户名 + 落库 role=admin */
+/** 是否为系统保留的管理员用户名（大小写不敏感，防止注册同名/变形账号） */
+function isReservedAdminUsername(username) {
+  return String(username || '').trim().toLowerCase() === getAdminUsername().toLowerCase();
+}
+
+/** 是否管理员账号：落库 role=admin 且用户名为生效的管理员用户名 */
 function isAdminUser(user) {
   if (!user || user.role !== 'admin') return false;
-  const { username } = getAdminCredentials();
-  if (!username) return false;
-  return String(user.username || '') === username;
+  return String(user.username || '') === getAdminUsername();
 }
 
 /* ---------- 工具 ---------- */
@@ -153,24 +158,28 @@ function findById(id) {
 
 /**
  * 确保固定且唯一的管理员账户存在：
- * - 凭据只来自 ADMIN_USERNAME / ADMIN_PASSWORD；
- * - 同名账号存在则同步为管理员并校正密码哈希（兼容升级前已注册同名账号）；
+ * - 用户名优先取 ADMIN_USERNAME，未配置时默认 zhouse；
+ * - 显式配置 ADMIN_USERNAME + ADMIN_PASSWORD 时自动创建 / 校正密码哈希；
+ * - 未配置 ADMIN_PASSWORD 时不创建新账号：若已存在同名账户（如历史 zhouse），
+ *   仅提升为管理员并保留原密码，不覆盖登录凭据；
  * - 其它任何 role=admin 的历史账号会被降级为普通用户，保证管理员唯一；
  * - 管理员密码不明文落盘（仅保存 scrypt 哈希；列表展示时从安全配置读取）。
- * @returns {object|null} 管理员用户对象；未配置环境变量时返回 null
+ * @returns {object|null} 管理员用户对象；既无配置也无同名账户时返回 null
  */
 function ensureAdmin() {
-  const { username, password } = getAdminCredentials();
-  if (!username || !password) {
-    console.warn('[Auth] 未配置 ADMIN_USERNAME / ADMIN_PASSWORD，管理员账户未初始化');
-    return null;
-  }
+  const { username: envUsername, password } = getAdminCredentials();
+  const username = envUsername || DEFAULT_ADMIN_USERNAME;
   const users = readUsers();
   let changed = false;
   let admin = users.find((u) => u.username === username) || null;
   const now = new Date().toISOString();
 
   if (!admin) {
+    if (!envUsername || !password) {
+      // 未显式配置完整管理员凭据且不存在同名账户：不创建账号，避免无密码管理员
+      console.warn('[Auth] 未配置 ADMIN_USERNAME / ADMIN_PASSWORD，管理员账户未初始化');
+      return null;
+    }
     admin = {
       id: crypto.randomUUID(),
       username,
@@ -186,7 +195,8 @@ function ensureAdmin() {
       admin.role = 'admin';
       changed = true;
     }
-    if (!verifyPassword(password, admin.passwordHash)) {
+    // 只有显式配置了 ADMIN_PASSWORD 才同步密码；默认管理员沿用账户原有密码
+    if (password && !verifyPassword(password, admin.passwordHash)) {
       admin.passwordHash = hashPassword(password);
       changed = true;
     }
@@ -316,6 +326,8 @@ module.exports = {
   deleteSession,
   publicUser,
   getAdminCredentials,
+  DEFAULT_ADMIN_USERNAME,
+  getAdminUsername,
   isReservedAdminUsername,
   isAdminUser,
   getDisplayPassword,

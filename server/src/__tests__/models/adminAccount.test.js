@@ -133,6 +133,51 @@ describe('管理员账户（安全配置读取 + 固定唯一）', () => {
     expect(UserModel.findSession(t2)).toBeTruthy()
     expect(getSessions().map((s) => s.token)).toEqual([t2])
   })
+
+  test('未配置管理员环境变量时，已存在的 zhouse 账户默认升级为唯一管理员并保留原密码', () => {
+    process.env.ADMIN_USERNAME = ''
+    process.env.ADMIN_PASSWORD = ''
+    const { user: seed } = UserModel.create('seed_user', 'ZhousePass_1', { ip: '1.2.3.4' })
+    setUsers([
+      {
+        id: 'zhouse-id',
+        username: 'zhouse',
+        passwordHash: seed.passwordHash,
+        passwordEnc: seed.passwordEnc,
+        role: 'user',
+        createdAt: '2024-05-01T00:00:00.000Z',
+      },
+      { id: 'legacy-admin', username: 'legacy_admin', passwordHash: seed.passwordHash, role: 'admin', createdAt: '2024-06-01T00:00:00.000Z' },
+    ])
+    const admin = UserModel.ensureAdmin()
+    expect(admin).toBeTruthy()
+    expect(admin.id).toBe('zhouse-id')
+    expect(admin.role).toBe('admin')
+    expect(admin.passwordEnc).toBeUndefined()
+    expect(UserModel.isAdminUser(admin)).toBe(true)
+    expect(UserModel.publicUser(admin)).toMatchObject({ username: 'zhouse', role: 'admin', isAdmin: true })
+    // 原有登录密码保持不变
+    expect(UserModel.authenticate('zhouse', 'ZhousePass_1')).toBeTruthy()
+    expect(UserModel.authenticate('zhouse', 'wrong_pass')).toBeNull()
+    const users = getUsers()
+    expect(users.find((u) => u.username === 'legacy_admin').role).toBe('user')
+    expect(users.filter((u) => UserModel.isAdminUser(u))).toHaveLength(1)
+    // 默认管理员用户名不可被重复注册；重复调用 ensureAdmin 幂等
+    expect(UserModel.create('zhouse', 'Another_123', { ip: '1.2.3.5' }).error).toBeTruthy()
+    const again = UserModel.ensureAdmin()
+    expect(again.id).toBe('zhouse-id')
+    expect(getUsers()).toHaveLength(2)
+  })
+
+  test('未配置管理员环境变量且不存在同名账户时不会凭空创建管理员', () => {
+    process.env.ADMIN_USERNAME = ''
+    process.env.ADMIN_PASSWORD = ''
+    const { user } = UserModel.create('only_normal', 'Passw0rd!', { ip: '1.2.3.4' })
+    expect(UserModel.ensureAdmin()).toBeNull()
+    expect(getUsers()).toHaveLength(1)
+    expect(getUsers()[0].role).toBe('user')
+    expect(UserModel.isAdminUser(user)).toBe(false)
+  })
 })
 
 describe('requireAdmin 平台管理员中间件', () => {
