@@ -441,6 +441,18 @@
                     <marker id="board-editor-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                       <path d="M1 1.2 9 5 1 8.8" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                     </marker>
+                    <marker id="board-editor-uml-triangle-hollow" viewBox="0 0 14 12" refX="12.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+                      <path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" />
+                    </marker>
+                    <marker id="board-editor-uml-arrow-open" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+                      <path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                    </marker>
+                    <marker id="board-editor-uml-diamond-hollow" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
+                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" />
+                    </marker>
+                    <marker id="board-editor-uml-diamond-filled" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
+                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#64748b" stroke="#64748b" stroke-width="1.2" stroke-linejoin="round" />
+                    </marker>
                     <filter id="board-editor-hand" x="-8%" y="-8%" width="116%" height="116%">
                       <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="3" result="noise"></feTurbulence>
                       <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
@@ -540,7 +552,7 @@
                       :stroke-linecap="ev.lineStyle.id === 'dotted' ? 'round' : undefined"
                       :filter="ev.lineStyle.hand ? 'url(#board-editor-hand)' : undefined"
                       :marker-start="ev.arrowStart ? 'url(#board-editor-arrow)' : undefined"
-                      :marker-end="ev.arrowEnd ? 'url(#board-editor-arrow)' : undefined"
+                      :marker-end="ev.arrowEnd ? `url(#${ev.umlMarker || 'board-editor-arrow'})` : undefined"
                       :data-board-edge="ev.idx"
                     />
                     <path
@@ -571,8 +583,8 @@
                     </g>
                     <template v-if="ev.selected && !editingNodeId">
                       <!-- 连接点锁定：仅显示端点提示，不再支持拖动换边/换目标 -->
-                      <circle :cx="ev.geo.x1" :cy="ev.geo.y1" r="4" class="edge-endpoint is-locked" data-board-edge-endpoint="from"></circle>
-                      <circle :cx="ev.geo.x2" :cy="ev.geo.y2" r="4" class="edge-endpoint is-locked" data-board-edge-endpoint="to"></circle>
+                      <circle :cx="ev.geo.x1" :cy="ev.geo.y1" r="4.5" class="edge-endpoint" data-board-edge-endpoint="from" @pointerdown.stop="startReconnect(ev.idx, 'from', $event)"></circle>
+                      <circle :cx="ev.geo.x2" :cy="ev.geo.y2" r="4.5" class="edge-endpoint" data-board-edge-endpoint="to" @pointerdown.stop="startReconnect(ev.idx, 'to', $event)"></circle>
                     </template>
                   </g>
                 </svg>
@@ -735,7 +747,10 @@
                     ></div>
                   </template>
                   <template v-else>
-                    <svg v-if="isSpecialShape(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <svg v-if="isLifelineKind(n)" class="node-shape-svg" :viewBox="`0 0 ${n.w} ${n.h}`" :width="n.w" :height="n.h" aria-hidden="true">
+                      <g v-html="lifelineSvgInner(n, n.w, n.h)"></g>
+                    </svg>
+                    <svg v-else-if="isSpecialShape(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                       <path
                         v-for="(p, pi) in shapePathsFor(n)"
                         :key="pi"
@@ -743,7 +758,8 @@
                         :fill="pathFill(n, p)"
                         :opacity="p.opacity ?? 1"
                         :stroke="nodeResolvedStyle(n).stroke"
-                        :stroke-dasharray="NODE_LINE_STYLE_KINDS.includes(shapeKindOf(n)) ? (BOARD_LINE_STYLES.find((l) => l.id === n.lineStyle)?.dash || (n.lineStyle === 'dashed' ? '6 4' : undefined)) : undefined"
+                        :stroke-dasharray="shapeKindOf(n) === 'line' && n.uml ? (BOARD_UML_STYLES.find((u) => u.id === n.uml)?.dash || undefined) : (NODE_LINE_STYLE_KINDS.includes(shapeKindOf(n)) ? (BOARD_LINE_STYLES.find((l) => l.id === n.lineStyle)?.dash || (n.lineStyle === 'dashed' ? '6 4' : undefined)) : undefined)"
+                        :marker-end="shapeKindOf(n) === 'line' && n.uml ? `url(#board-editor-uml-${BOARD_UML_STYLES.find((u) => u.id === n.uml)?.marker || 'arrow-open'})` : undefined"
                         stroke-width="1.5"
                         vector-effect="non-scaling-stroke"
                         stroke-linejoin="round"
@@ -1506,6 +1522,17 @@
                             @click="selectedNode.lineStyle = ls.id; pushHistory()"
                           >{{ ls.label }}</button>
                         </div>
+                        <select
+                          v-if="shapeKindOf(selectedNode) === 'line'"
+                          class="board-field-select mt-1.5"
+                          :value="selectedNode.uml || ''"
+                          :disabled="selectedNode.locked"
+                          data-board-line-uml
+                          @change="applyLineNodeUml($event.target.value)"
+                        >
+                          <option value="">UML 样式（无）</option>
+                          <option v-for="us in BOARD_UML_STYLES" :key="'lnu-' + us.id" :value="us.id">{{ us.label }} — {{ us.hint }}</option>
+                        </select>
                       </div>
 
                       <div>
@@ -1604,6 +1631,12 @@
                           <button v-for="ls in BOARD_LINE_STYLES" :key="ls.id" type="button" class="board-dropdown-item gap-2" :class="currentEdgeLineStyle === ls.id ? 'is-active' : ''" :data-board-edge-linestyle-option="ls.id" @click="applyEdgeLineStyle(ls.id)">
                             <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 8" aria-hidden="true"><line x1="2" y1="4" x2="38" y2="4" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="ls.dash" :stroke-linecap="ls.id === 'dotted' ? 'round' : 'butt'" /></svg>
                             <span>{{ ls.label }}</span>
+                          </button>
+                          <div class="board-dropdown-title mt-1 border-t border-surface-100 pt-1">UML 关系</div>
+                          <button v-for="us in BOARD_UML_STYLES" :key="'puml-' + us.id" type="button" class="board-dropdown-item gap-2" :class="selectedEdge?.uml === us.id ? 'is-active' : ''" :title="us.hint" :data-board-edge-uml-option="us.id" @click="applyEdgeUml(us.id)">
+                            <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" /><polygon v-if="us.marker === 'triangle-hollow'" points="30,1 39,5 30,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-hollow'" points="28,5 33,1 39,5 33,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-filled'" points="28,5 33,1 39,5 33,9" fill="currentColor" /><polyline v-else points="30,2 39,5 30,8" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+                            <span class="flex-1 text-left">{{ us.label }}</span>
+                            <span class="text-[9px] text-gray-400 truncate max-w-[90px]">{{ us.hint.split('：')[1] || '' }}</span>
                           </button>
                         </div>
                       </div>
@@ -1855,6 +1888,8 @@ import {
   defaultPools,
   defaultTable,
   UML_STRUCTURED_KINDS,
+  isLifelineKind,
+  lifelineSvgInner,
   defaultUmlData,
   deriveEdgeAnchors,
   edgeAnchorPoint,
@@ -1873,7 +1908,6 @@ import {
   layoutBoard,
   layoutMindTree,
   mindHiddenIds,
-  mindRootOf,
   normalizeBoard,
   normalizeBoardSettings,
   normalizeChart,
@@ -2123,6 +2157,7 @@ const currentEdgeRouting = computed(() => {
   return ['straight', 'elbow', 'curve'].includes(r) ? r : 'elbow'
 })
 const panelTitle = computed(() => {
+  if (selectedNode.value && shapeKindOf(selectedNode.value) === 'line') return '连线属性'
   if (selectedNode.value) return '节点属性'
   if (selectedEdge.value) return '连线属性'
   if (selectedIds.value.size > 1) return '多选'
@@ -2543,6 +2578,14 @@ function labelEditorStyle(n) {
   const maxH = Math.max(22, n.h - 4)
   const height = Math.max(Math.ceil(linePx) + padY, Math.min(maxH, Math.ceil(lines.length * linePx) + padY))
   const isTextShape = shape === 'text'
+  // 生命线对象框：编辑框固定在顶部方框内，不随整图高度居中
+  if (isLifelineKind(n) && shape === 'uml_lifeline') {
+    style.top = '2px'
+    style.left = `${Math.max(4, (n.w - 84) / 2)}px`
+    style.width = `${Math.min(84, n.w - 8)}px`
+    style.height = '28px'
+    return style
+  }
   const style = {
     width: `${width}px`,
     height: `${height}px`,
@@ -2600,6 +2643,8 @@ const edgeViews = computed(() => {
     const offX = Number(edge.labelOffset?.x) || 0
     const offY = Number(edge.labelOffset?.y) || 0
     const ls = edgeLineStyle(edge)
+    const uml = edgeUmlStyle(edge)
+    const umlDash = uml?.dash
     out.push({
       idx,
       edge,
@@ -2607,7 +2652,8 @@ const edgeViews = computed(() => {
       selected: selectedEdgeIdx.value === idx,
       color: edge.color || boardDefaults.value.edgeColor,
       lineStyle: ls,
-      dasharray: ls.dash,
+      umlMarker: uml ? `board-editor-uml-${uml.marker}` : '',
+      dasharray: umlDash !== undefined ? umlDash : ls.dash,
       arrowEnd: edge.arrowEnd !== false,
       arrowStart: edge.arrowStart === true,
       labelX: geo.mx + offX,
@@ -3275,6 +3321,21 @@ function onWheel(event) {
   }
   view.x -= event.deltaX
   view.y -= event.deltaY
+  repositionContextMenu()
+}
+/** 右键菜单锚定对应世界坐标：画布平移/缩放时同步重算屏幕位置，避免与图形错位 */
+function repositionContextMenu() {
+  if (!contextMenu.visible) return
+  const vp = viewportEl.value?.getBoundingClientRect()
+  if (!vp) return
+  const sx = vp.left + view.x + contextMenu.worldX * view.zoom
+  const sy = vp.top + view.y + contextMenu.worldY * view.zoom
+  if (sx < -40 || sy < -40 || sx > window.innerWidth + 40 || sy > window.innerHeight + 40) {
+    contextMenu.visible = false
+    return
+  }
+  contextMenu.x = Math.min(sx, Math.max(8, (window.innerWidth || 1200) - 198))
+  contextMenu.y = Math.min(sy, Math.max(8, (window.innerHeight || 800) - 428))
 }
 
 /* ---------- 指针坐标辅助 ---------- */
@@ -3392,11 +3453,14 @@ function updateAutoConnect(primaryId) {
     if (autoConnect.active) clearAutoConnect()
     return
   }
+  const NO_AUTO_CONNECT = new Set(['lane_divider_h', 'lane_divider_v', 'line'])
+  if (NO_AUTO_CONNECT.has(shapeKindOf(from))) { if (autoConnect.active) clearAutoConnect(); return }
   const maxDist = Math.min(240, Math.max(8, Number(local.settings.autoConnectDist) || AUTO_CONNECT_DIST))
   let best = null
   const vpRect = viewportEl.value?.getBoundingClientRect()
   for (const target of local.nodes) {
     if (target.id === from.id) continue
+    if (NO_AUTO_CONNECT.has(shapeKindOf(target))) continue
     if (target.locked) continue
     if (dragging.originIds.includes(target.id)) continue
     const linked = local.edges.some((e) => (e.from === from.id && e.to === target.id) || (e.from === target.id && e.to === from.id))
@@ -3471,6 +3535,35 @@ function alignmentGuideLines(bestX, bestY) {
   if (bestX) gs.push({ x1: Math.round(bestX.line), y1: minY, x2: Math.round(bestX.line), y2: maxY })
   if (bestY) gs.push({ x1: minX, y1: Math.round(bestY.line), x2: maxX, y2: Math.round(bestY.line) })
   return gs
+}
+/** 计算任意世界坐标与其余图形的对齐虚线及吸附偏移（拖图形/拖连线共用） */
+function computeAlignmentGuides(px, py, excludeIds = []) {
+  const excluded = new Set(excludeIds)
+  const threshold = 6 / view.zoom
+  const others = local.nodes.filter((n) => !excluded.has(n.id))
+  let bestX = null
+  let bestY = null
+  for (const other of others) {
+    for (const ox of [other.x, other.x + other.w / 2, other.x + other.w]) {
+      const diff = ox - px
+      if (Math.abs(diff) <= threshold && (!bestX || Math.abs(diff) < Math.abs(bestX.diff))) bestX = { diff, line: ox }
+    }
+    for (const oy of [other.y, other.y + other.h / 2, other.y + other.h]) {
+      const diff = oy - py
+      if (Math.abs(diff) <= threshold && (!bestY || Math.abs(diff) < Math.abs(bestY.diff))) bestY = { diff, line: oy }
+    }
+  }
+  const lines = []
+  if (bestX || bestY) {
+    const all = local.nodes
+    const minX = Math.min(...all.map((n) => n.x)) - 28
+    const maxX = Math.max(...all.map((n) => n.x + n.w)) + 28
+    const minY = Math.min(...all.map((n) => n.y)) - 28
+    const maxY = Math.max(...all.map((n) => n.y + n.h)) + 28
+    if (bestX) lines.push({ x1: Math.round(bestX.line), y1: minY, x2: Math.round(bestX.line), y2: maxY })
+    if (bestY) lines.push({ x1: minX, y1: Math.round(bestY.line), x2: maxX, y2: Math.round(bestY.line) })
+  }
+  return { lines, adjX: bestX?.diff || 0, adjY: bestY?.diff || 0 }
 }
 function applyDraggedPositions(dx, dy) {
   const ids = dragging.originIds
@@ -4549,9 +4642,18 @@ function startConnectFromAnchor(n, side, event) {
   connecting.y2 = w.y
 }
 function startReconnect(edgeIdx, end, event) {
-  // 连接点锁定：不允许通过拖动端点改变连接目标/连接点
+  if (event.button !== 0 && event.pointerType === 'mouse') return
   event?.stopPropagation?.()
   event?.preventDefault?.()
+  const edge = local.edges[edgeIdx]
+  if (!edge) return
+  selectEdge(edgeIdx, event)
+  reconnect.active = true
+  reconnect.edgeIdx = Number(edgeIdx)
+  reconnect.end = end
+  const w = toWorld(event.clientX, event.clientY)
+  reconnect.x = w.x
+  reconnect.y = w.y
 }
 function beginDuplicateDrag() {
   const oldIds = dragging.originIds.filter((id) => local.nodes.some((n) => n.id === id))
@@ -4799,9 +4901,12 @@ function onWindowPointerMove(event) {
     const dy = (event.clientY - edgePathDrag.startY) / view.zoom
     if (!edgePathDrag.moved && Math.hypot(dx, dy) < 3) return
     edgePathDrag.moved = true
+    const w = toWorld(event.clientX, event.clientY)
+    const gs = computeAlignmentGuides(w.x, w.y, [edge.from, edge.to])
+    guides.value = gs.lines
     edge.pathOffset = {
-      x: Math.round(edgePathDrag.origX + dx),
-      y: Math.round(edgePathDrag.origY + dy),
+      x: Math.round(edgePathDrag.origX + dx + (gs.adjX || 0)),
+      y: Math.round(edgePathDrag.origY + dy + (gs.adjY || 0)),
     }
     return
   }
@@ -5148,10 +5253,23 @@ function onWindowPointerUp(event) {
     return
   }
   if (reconnect.active) {
-    // 连接点锁定：拖动图形或连线端点不允许变更连接目标/连接点，仅重置状态
+    const w = toWorld(event.clientX, event.clientY)
+    const edge = local.edges[reconnect.edgeIdx]
+    const target = local.nodes.find((n) => n.id !== (reconnect.end === 'from' ? edge?.to : edge?.from)
+      && w.x >= n.x - 8 && w.x <= n.x + n.w + 8 && w.y >= n.y - 8 && w.y <= n.y + n.h + 8
+      && !['lane_divider_h', 'lane_divider_v', 'line'].includes(shapeKindOf(n)))
+    if (edge && target && !cancelled) {
+      const side = Math.abs(w.x - target.x) < Math.abs(w.x - (target.x + target.w)) ? 'left' : 'right'
+      const t = Math.min(0.9, Math.max(0.1, (w.y - target.y) / Math.max(1, target.h)))
+      const anchor = { side, t: Math.round(t * 1000) / 1000 }
+      if (reconnect.end === 'from') { edge.from = target.id; edge.fromAnchor = anchor }
+      else { edge.to = target.id; edge.toAnchor = anchor }
+      pushHistory()
+    }
     reconnect.active = false
     reconnect.edgeIdx = -1
     reconnect.end = 'to'
+    guides.value = []
     return
   }
   if (rotating.active) {
@@ -5848,6 +5966,16 @@ function applyEdgeUml(id) {
   }
   pushHistory()
 }
+/** 独立连接线图形的 UML 样式设置 */
+function applyLineNodeUml(umlId) {
+  const n = selectedNode.value
+  if (!n || n.locked) return
+  const spec = BOARD_UML_STYLES.find((x) => x.id === umlId)
+  if (umlId) n.uml = umlId
+  else delete n.uml
+  if (spec) n.lineStyle = spec.dash ? 'dashed' : 'solid'
+  pushHistory()
+}
 function applyEdgeLineStyle(id) {
   const edges = targetEdges()
   openDropdown.value = ''
@@ -6258,15 +6386,112 @@ function mindHasChildren(n) {
 function mindHasParent(n) {
   return local.edges.some((e) => e.to === n.id)
 }
+/** 思维导图 / 树形图：自动树形布局，避免任何子节点重叠 */
+function mindRootNode(n) {
+  const byId = new Map(local.nodes.map((x) => [x.id, x]))
+  let cur = n
+  const seen = new Set()
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id)
+    const parentEdge = local.edges.find((e) => e.to === cur.id)
+    if (!parentEdge) break
+    cur = byId.get(parentEdge.from)
+  }
+  return cur || n
+}
+function mindRelayout(rootId = null) {
+  const mindNodes = local.nodes.filter((n) => isMindKind(n))
+  if (!mindNodes.length) return
+  const byId = new Map(local.nodes.map((n) => [n.id, n]))
+  const childrenOf = new Map()
+  const hasParent = new Set()
+  for (const e of local.edges) {
+    if (byId.has(e.from) && byId.has(e.to) && isMindKind(byId.get(e.to))) {
+      if (!childrenOf.has(e.from)) childrenOf.set(e.from, [])
+      childrenOf.get(e.from).push(e.to)
+      hasParent.add(e.to)
+    }
+  }
+  const roots = mindNodes.filter((n) => !hasParent.has(n.id))
+  if (!roots.length) return
+  const root = roots.find((n) => String(n.id) === String(rootId)) || roots[0]
+  const vertical = root.dir === 'v' || root.dir === 'vertical'
+  const NODE_W = 150
+  const NODE_H = 46
+  const GAP_X = 52
+  const GAP_Y = 18
+  // 计算子树高度（叶子占一行），折叠节点视为叶子
+  const spanOf = (id, memo = new Map()) => {
+    if (memo.has(id)) return memo.get(id)
+    const n = byId.get(id)
+    const kids = n?.collapsed ? [] : (childrenOf.get(id) || [])
+    const span = kids.length ? kids.reduce((sum, k) => sum + spanOf(k, memo), 0) : 1
+    memo.set(id, span)
+    return span
+  }
+  const baseX = root.x
+  const baseY = root.y
+  root.w = NODE_W
+  root.h = NODE_H
+  const place = (id, depth, rowStart, memo) => {
+    const n = byId.get(id)
+    if (!n) return
+    const span = memo.get(id) || 1
+    if (depth === 0) {
+      n.x = baseX
+      n.y = baseY
+    } else if (vertical) {
+      n.x = baseX + (rowStart - spanOf(root.id, memo) / 2) * (NODE_W + GAP_X)
+      n.y = baseY + depth * (NODE_H + 52)
+    } else {
+      n.x = baseX + depth * (NODE_W + GAP_X)
+      n.y = baseY + (rowStart - spanOf(root.id, memo) / 2) * (NODE_H + GAP_Y)
+    }
+    n.w = NODE_W
+    n.h = NODE_H
+    const kids = n.collapsed ? [] : (childrenOf.get(id) || [])
+    let cursor = rowStart
+    for (const kid of kids) {
+      const kspan = memo.get(kid) || 1
+      place(kid, depth + 1, cursor, memo)
+      cursor += kspan
+    }
+  }
+  const memo = new Map()
+  spanOf(root.id, memo)
+  place(root.id, 0, 0, memo)
+  // 思维导图/树形图连线固定为曲线，并差异化节点样式
+  const mindIds = new Set(mindNodes.map((n) => n.id))
+  for (const e of local.edges) {
+    if (mindIds.has(e.from) && mindIds.has(e.to)) e.routing = 'curve'
+  }
+  for (const n of mindNodes) {
+    const isRoot = n.id === root.id
+    const depth = mindDepth(n.id, root.id, childrenOf, new Set())
+    if (isRoot) { n.fill = '#4f46e5'; n.stroke = '#4338ca'; n.textColor = '#ffffff'; n.fontWeight = 700 }
+    else if (depth === 1) { n.fill = '#eef2ff'; n.stroke = '#818cf8'; n.textColor = '#312e81'; n.fontWeight = 600 }
+    else { n.fill = '#ffffff'; n.stroke = '#cbd5e1'; n.textColor = '#334155'; n.fontWeight = 500 }
+  }
+}
+function mindDepth(id, rootId, childrenOf, seen) {
+  if (id === rootId || seen.has(id)) return 0
+  seen.add(id)
+  for (const [parent, kids] of childrenOf) {
+    if (kids.includes(id)) return 1 + mindDepth(parent, rootId, childrenOf, seen)
+  }
+  return 1
+}
 function mindAddChild(parent) {
   if (!parent || parent.locked) return
-  const horizontal = parent.dir === 'v' || parent.dir === 'vertical'
-  const child = createBoardShape(parent.kind, parent.x + (horizontal ? 0 : parent.w + 60), parent.y + (horizontal ? parent.h + 52 : 0), '')
-  child.dir = parent.dir || 'h'
+  const root = mindRootNode(parent)
+  const vertical = root.dir === 'v' || root.dir === 'vertical' || parent.kind === 'tree'
+  const child = createBoardShape(parent.kind, parent.x + (vertical ? 0 : parent.w + 52), parent.y + (vertical ? parent.h + 52 : 0), '')
+  child.dir = root.dir || (parent.kind === 'tree' ? 'v' : 'h')
   ensureKindData(child)
   local.nodes.push(child)
   local.edges.push({ from: parent.id, to: child.id, label: '' })
   delete parent.collapsed
+  mindRelayout(root.id)
   selectedIds.value = new Set([child.id])
   pushHistory()
 }
@@ -6274,10 +6499,12 @@ function mindToggleCollapse(n) {
   if (!n || n.locked) return
   if (n.collapsed) delete n.collapsed
   else n.collapsed = true
+  mindRelayout(mindRootNode(n).id)
   pushHistory()
 }
 function mindDelNode(n) {
   if (!n || n.locked) return
+  const root = mindRootNode(n)
   const removeIds = new Set([n.id])
   let changed = true
   while (changed) {
@@ -6288,6 +6515,7 @@ function mindDelNode(n) {
   }
   local.nodes = local.nodes.filter((x) => !removeIds.has(x.id))
   local.edges = local.edges.filter((e) => !removeIds.has(e.from) && !removeIds.has(e.to))
+  mindRelayout(root.id)
   selectedIds.value = new Set()
   pushHistory()
 }

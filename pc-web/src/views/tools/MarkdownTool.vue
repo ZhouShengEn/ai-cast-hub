@@ -539,7 +539,7 @@
               data-md-editor
               data-placeholder="输入内容，直接粘贴或输入 Markdown（# / **粗体** / `代码` / - [ ] 待办）即可实时渲染…"
               style="order: 3"
-              @input="handleEditorInput"
+              @input="onMermaidEditorInput"
               @pointerdown="onEditorPointerDown"
               @keydown="handleEditorKeydown"
               @paste="handlePaste"
@@ -824,17 +824,15 @@
     >
       <div class="md-row-insert-heading">插入内容</div>
       <div class="md-row-insert-section">基础模块</div>
-      <div class="md-row-insert-basic" data-md-insert-basic @mouseleave="closeTablePickerSoon">
+      <div class="md-row-insert-basic" data-md-insert-basic>
         <div
-          v-for="item in INSERT_MENU_ITEMS"
+          v-for="item in INSERT_BASIC_ITEMS"
           :key="'ins-' + item.kind"
           class="md-row-insert-tile-wrap"
-          @mouseenter="onInsertItemEnter(item)"
         >
           <button
             type="button"
             class="md-row-insert-chip"
-            :class="{ 'is-wide': item.wide }"
             :title="item.title"
             :data-md-row-insert="item.kind"
             @click="onInsertItemClick(item)"
@@ -844,6 +842,30 @@
               <path v-for="(d, di) in item.paths" :key="di" :d="d" />
             </svg>
             <span class="md-row-insert-chip-label">{{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="md-row-insert-section mt-1">图表模块</div>
+      <div class="md-row-insert-chart" data-md-insert-chart>
+        <div
+          v-for="item in INSERT_CHART_ITEMS"
+          :key="'insc-' + item.kind"
+          class="md-row-insert-row-wrap"
+          @mouseenter="onInsertItemEnter(item)"
+          @mouseleave="closeTablePickerSoon"
+        >
+          <button
+            type="button"
+            class="md-row-insert-list-item"
+            :title="item.title"
+            :data-md-row-insert="item.kind"
+            @click="onInsertItemClick(item)"
+          >
+            <svg class="md-row-insert-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path v-for="(d, di) in item.paths" :key="di" :d="d" />
+            </svg>
+            <span class="md-row-insert-chip-label">{{ item.label }}</span>
+            <span v-if="item.submenu" class="md-row-insert-caret">›</span>
           </button>
           <div
             v-if="item.kind === 'table' && tablePicker.open"
@@ -1300,11 +1322,11 @@ const INSERT_COMMON_ITEMS = [
   { kind: 'board', label: '画板', title: '画板', submenu: false, paths: ['M4 8h6v8H4z', 'M14 4h6v6h-6z', 'M14 14h6v6h-6z', 'M10 12h2', 'M12 12V7h2', 'M12 12v5h2'] },
 ]
 /** 插入菜单平铺项：基础模块一次性平铺展示（不做横向滚动 / 折叠 / 更多收纳） */
-const INSERT_MENU_ITEMS = [
-  ...INSERT_BASIC_ITEMS,
+const INSERT_CHART_ITEMS = [
   ...INSERT_COMMON_ITEMS,
   { kind: 'draw', label: '文本绘图', title: '文本绘图（Mermaid 流程图 / 时序图）', submenu: false, paths: ['M4 5h7v5H4z', 'M13 14h7v5h-7z', 'M11 7.5h2V16.5h-2', 'M7.5 10v4h3.5'] },
 ]
+const INSERT_MENU_ITEMS = [...INSERT_BASIC_ITEMS, ...INSERT_CHART_ITEMS]
 const DEFAULT_DRAW_SOURCE = 'flowchart TD\n  A[开始] --> B[处理]\n  B --> C[结束]'
 const INSERT_PICKER_CELLS = Array.from({ length: 100 }, (_, i) => ({ r: Math.floor(i / 10) + 1, c: (i % 10) + 1 }))
 /** 画板编辑弹窗：board 为编辑中的初始数据，target 为文档内被编辑的画板块（新建时为空） */
@@ -1443,11 +1465,14 @@ const tree = computed(() => {
       folderNodes.get(String(node.parentId)).children.push(node)
     }
   }
-  const sortGroup = (list) => {
-    const dirs = list.filter((n) => n.type === 'folder').sort((a, b) => a.sortOrder - b.sortOrder)
-    const fls = list.filter((n) => n.type === 'file').sort((a, b) => a.sortOrder - b.sortOrder)
-    return [...dirs, ...fls]
-  }
+  // 目录与文档按同一 sortOrder 序列混排，目录不再强制置顶
+  const sortGroup = (list) => [...list].sort((a, b) => {
+    const ao = Number(a.sortOrder) || 0
+    const bo = Number(b.sortOrder) || 0
+    if (ao !== bo) return ao - bo
+    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1
+    return String(a.id).localeCompare(String(b.id))
+  })
   for (const node of folderList) node.children = sortGroup(node.children)
   const rootDirs = folderList.filter((n) => !n.parentId || !folderNodes.has(String(n.parentId)))
   return sortGroup([...rootDirs, ...rootFiles])
@@ -3626,6 +3651,21 @@ function autoRenderInline(root) {
   return changed
 }
 
+function onMermaidEditorInput(event) {
+  const ta = event.target?.closest?.('[data-mermaid-editor]')
+  if (!ta) return
+  const block = ta.closest('.md-mermaid')
+  if (!block) return
+  const src = ta.value
+  block.setAttribute('data-mermaid', src)
+  const chart = block.querySelector('.md-mermaid-chart')
+  if (chart) {
+    const svg = renderMermaidSvg(src)
+    if (svg) chart.innerHTML = svg
+  }
+  handleEditorInput()
+}
+
 function handleEditorInput() {
   const ed = editorRef.value
   if (!ed) return
@@ -4531,6 +4571,10 @@ async function onLeadAction(action) {
         const node = action === 'insert-above' ? insertParagraphBeforeBlock(top) : insertParagraphAfterBlock(top)
         hideLeadMenu()
         syncAfterRowChange(node)
+        if (node?.isConnected) {
+          try { node.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch (_) {}
+          placeCaretAtEnd(node)
+        }
         flashNotice('已插入段落')
         return
       }
@@ -4856,7 +4900,12 @@ function buildMermaidBlock(source) {
     wrap.className = 'md-mermaid'
     wrap.setAttribute('contenteditable', 'false')
     wrap.setAttribute('data-mermaid', src)
-    wrap.innerHTML = svg
+    wrap.setAttribute('data-view', 'split')
+    wrap.innerHTML = `<div class="md-mermaid-bar"><span class="md-mermaid-title">文本绘图</span><span class="md-mermaid-lang">Mermaid</span>`
+      + `<span class="md-mermaid-views"><button type="button" class="is-active" data-mermaid-view="split" title="展示代码和图表">展示代码和图表</button><button type="button" data-mermaid-view="code" title="仅展示代码">仅展示代码</button><button type="button" data-mermaid-view="chart" title="仅展示图表">仅展示图表</button></span>`
+      + `<button type="button" class="md-mermaid-zoom-btn" data-mermaid-zoom title="放大展示">⤢</button></div>`
+      + `<div class="md-mermaid-body"><div class="md-mermaid-code"><textarea class="md-mermaid-editor" spellcheck="false" data-mermaid-editor placeholder="输入 Mermaid 代码…"></textarea></div><div class="md-mermaid-chart">${svg}</div></div>`
+    wrap.querySelector('[data-mermaid-editor]').value = src
     const p = document.createElement('p')
     p.innerHTML = '<br>'
     return { wrap, focus: p }
@@ -6735,6 +6784,10 @@ function onEditorClick(event) {
       mermaidEl.querySelectorAll('[data-mermaid-view]').forEach((b) => b.classList.toggle('is-active', b === viewBtn))
       return
     }
+    if (target.closest?.('[data-mermaid-editor]')) {
+      // 左栏为代码编辑器，点击不放大
+      return
+    }
     if (target.closest?.('[data-mermaid-zoom]')) {
       openMermaidZoom(mermaidEl)
       return
@@ -7359,6 +7412,27 @@ async function moveDraggedTo(drag, target, position) {
       const item = collection.find((x) => String(x.id) === String(id))
       if (item) item.sortOrder = index
     })
+    // 与同层另一类型（目录/文档）共享统一 sortOrder 序列，避免目录总被置顶
+    try {
+      const otherKind = isFolder ? 'file' : 'folder'
+      const otherCollection = isFolder ? files.value : folders.value
+      const otherKey = isFolder ? 'folderId' : 'parentId'
+      const others = otherCollection
+        .filter((item) => (item[otherKey] || null) === (newParent || null))
+        .map((item) => ({ kind: otherKind, id: String(item.id), order: Number(item.sortOrder) || 0 }))
+      const entries = [
+        ...orderedIds.map((id, idx) => ({ kind: drag.kind, id: String(id), order: idx })),
+        ...others,
+      ].sort((a, b) => a.order - b.order)
+      const otherIds = []
+      entries.forEach((entry, idx) => {
+        if (entry.kind === otherKind) otherIds.push(entry.id)
+        const coll = entry.kind === otherKind ? otherCollection : collection
+        const item = coll.find((x) => String(x.id) === String(entry.id))
+        if (item) item.sortOrder = idx
+      })
+      if (otherIds.length) await markdownApi.reorder(otherKind, otherIds)
+    } catch (_) { /* 次序列同步失败不影响主移动 */ }
     if (isFolder && newParent) collapsedFolders.delete(String(newParent))
   } catch (err) {
     flashNotice('移动失败：' + err.message, true)
@@ -7501,7 +7575,16 @@ watch(query, () => {
 
 /** 表格滚动出视口时隐藏悬浮工具栏，否则跟随表格重新定位 */
 function onEditorScroll() {
-  // 行首操作菜单持续展示，不因滚动关闭；仅隐藏悬停 ＋ / 插入菜单
+  // 行首操作菜单锚定对应行：随行实时重定位，行滚出视口则关闭
+  if (leadMenu.visible) {
+    if (leadMenu.block?.isConnected) {
+      const r = leadMenu.block.getBoundingClientRect()
+      const scroller = document.querySelector('[data-md-scroll]')
+      const sr = scroller?.getBoundingClientRect() || { top: 0, bottom: window.innerHeight }
+      if (r.bottom < sr.top || r.top > sr.bottom) hideLeadMenu()
+      else leadMenu.top = Math.max(8, Math.min(r.top - 42, window.innerHeight - 48))
+    } else hideLeadMenu()
+  }
   if (!leadMenu.visible) {
     cancelRowPlusHide()
     hideRowInsertMenu()
@@ -7922,15 +8005,40 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: stretch;
   gap: 2px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  max-height: 300px;
-  padding: 1px 2px 5px;
+  overflow: visible;
+  padding: 1px 2px 3px;
   scrollbar-width: thin;
   scrollbar-color: #dbe3ee transparent;
 }
 .md-row-insert-basic::-webkit-scrollbar { width: 5px; }
 .md-row-insert-basic::-webkit-scrollbar-thumb { background: #dbe3ee; border-radius: 999px; }
+.md-row-insert-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 2px 4px;
+}
+.md-row-insert-row-wrap { position: relative; }
+.md-row-insert-list-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #374151;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.md-row-insert-list-item:hover { background: #eff6ff; color: #2563eb; }
+.md-row-insert-list-item .md-row-insert-svg { width: 16px; height: 16px; }
+.md-row-insert-caret { margin-left: auto; color: #9ca3af; font-size: 15px; line-height: 1; }
 .md-row-insert-tile-wrap {
   position: relative;
   flex: 0 0 auto;
@@ -8368,9 +8476,9 @@ onUnmounted(() => {
   border-radius: 12px;
   background: #ffffff;
   overflow-x: auto;
-  cursor: zoom-in;
+  cursor: default;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  user-select: none;
+  overflow-x: hidden;
 }
 .md-doc-editor :deep(.md-mermaid:hover) {
   border-color: #93c5fd;
@@ -8411,10 +8519,14 @@ onUnmounted(() => {
 .md-doc-editor :deep(.md-mermaid-code) {
   width: 48%; padding: 10px 8px; border-right: 1px solid #e6edf7; background: #fafbff;
   font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px; line-height: 1.55;
-  color: #c026d3; white-space: pre; overflow-x: auto;
+  color: #c026d3; cursor: text; overflow-x: hidden; overflow-y: auto;
 }
-.md-doc-editor :deep(.md-mermaid-code .md-mermaid-ln) {
-  display: inline-block; width: 24px; margin-right: 8px; text-align: right; color: #94a3b8; user-select: none;
+.md-doc-editor :deep(.md-mermaid-editor) {
+  display: block; width: 100%; min-height: 140px; height: 100%;
+  border: 0; outline: none; resize: none; background: transparent;
+  color: #c026d3; font: inherit; line-height: inherit; cursor: text;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; overflow-y: auto;
+  padding: 0; margin: 0;
 }
 .md-doc-editor :deep(.md-mermaid-chart) { flex: 1; padding: 12px; display: flex; align-items: center; justify-content: center; overflow-x: auto; }
 .md-doc-editor :deep(.md-mermaid[data-view="code"]) .md-mermaid-chart { display: none; }

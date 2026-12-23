@@ -119,12 +119,11 @@ function mermaidToHtml(source) {
   const src = String(source ?? '').replace(/\r\n?/g, '\n')
   const svg = renderMermaidSvg(src)
   if (!svg) return ''
-  const lines = src.split('\n').map((line, i) => `<span class="md-mermaid-ln">${i + 1}</span><span class="md-mermaid-code-line">${escapeHtml(line) || ' '}</span>`).join('')
   return `<div class="md-mermaid" contenteditable="false" data-mermaid="${escapeHtml(src)}" data-view="split">`
     + `<div class="md-mermaid-bar"><span class="md-mermaid-title">文本绘图</span><span class="md-mermaid-lang">Mermaid</span>`
     + `<span class="md-mermaid-views"><button type="button" class="is-active" data-mermaid-view="split" title="展示代码和图表">展示代码和图表</button><button type="button" data-mermaid-view="code" title="仅展示代码">仅展示代码</button><button type="button" data-mermaid-view="chart" title="仅展示图表">仅展示图表</button></span>`
     + `<button type="button" class="md-mermaid-zoom-btn" data-mermaid-zoom title="放大展示">⤢</button></div>`
-    + `<div class="md-mermaid-body"><div class="md-mermaid-code">${lines}</div><div class="md-mermaid-chart">${svg}</div></div></div>`
+    + `<div class="md-mermaid-body"><div class="md-mermaid-code"><textarea class="md-mermaid-editor" spellcheck="false" data-mermaid-editor placeholder="输入 Mermaid 代码…">${escapeHtml(src)}</textarea></div><div class="md-mermaid-chart">${svg}</div></div></div>`
 }
 
 /** 块级样式属性序列化为 HTML 注释后缀（不破坏其他 Markdown 阅读器） */

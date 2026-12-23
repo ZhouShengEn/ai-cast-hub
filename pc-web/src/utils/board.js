@@ -201,8 +201,6 @@ export const BOARD_SHAPE_GROUPS = [
       { id: 'triangle', label: '三角形', desc: '三角形，常用于合并或提取', w: 112, h: 88 },
       { id: 'frame', label: '容器框', desc: '虚线容器框，用于分组与边界', w: 280, h: 176 },
       { id: 'note', label: '便签', desc: '便签备注（黄色折叠便签）', w: 140, h: 100 },
-      { id: 'mindmap', label: '思维导图', desc: '思维导图根主题，支持横列 / 竖列布局、增删子节点与折叠', w: 160, h: 54 },
-      { id: 'tree', label: '树形图', desc: '树形结构图，支持横向 / 纵向布局、增删子节点与折叠', w: 160, h: 54 },
       { id: 'line', label: '连接线', desc: '独立连接线（可切换实线 / 虚线）', w: 160, h: 24 },
     ],
   },
@@ -238,12 +236,18 @@ export const BOARD_SHAPE_GROUPS = [
     ],
   },
   {
+    group: '思维导图',
+    items: [
+      { id: 'mindmap', label: '横列思维导图', desc: '左→右思维导图，自动布局、增删子节点、折叠展开', w: 160, h: 54, dir: 'h' },
+      { id: 'mindmap_v', label: '竖列思维导图', desc: '上→下思维导图，自动布局、增删子节点、折叠展开', w: 160, h: 54, dir: 'v' },
+      { id: 'tree', label: '树形图', desc: '树形结构图，自动布局、增删子节点、折叠展开', w: 160, h: 54, dir: 'v' },
+    ],
+  },
+  {
     group: '泳池/泳道',
     items: [
       { id: 'swimlane_v', label: '纵向泳道', desc: '纵向泳道容器（含标题带与多条泳道）', w: 460, h: 280 },
       { id: 'swimlane_h', label: '横向泳道', desc: '横向泳道容器（左侧泳道名 + 多行泳道）', w: 340, h: 160 },
-      { id: 'lane_divider_h', label: '水平分隔线', desc: '泳道水平分隔线', w: 160, h: 18 },
-      { id: 'lane_divider_v', label: '垂直分隔线', desc: '泳道垂直分隔线', w: 18, h: 160 },
     ],
   },
   {
@@ -891,9 +895,9 @@ function clampNum(v, min, max, fallback) {
 /* ---------- 可编辑 UML 图形数据（类 / 枚举 / 接口） ---------- */
 export function defaultUmlData(kind = 'uml_class') {
   const k = shapeKindOf(kind)
-  if (k === 'uml_enum') return { name: '', values: [] }
-  if (k === 'uml_interface') return { name: '', slots: [], methods: [] }
-  return { name: '', attrs: [], methods: [] }
+  if (k === 'uml_enum') return { name: 'Enumeration', values: ['literal1'] }
+  if (k === 'uml_interface') return { name: 'Interface1', slots: ['slot1'], methods: ['+ operation(): void'] }
+  return { name: 'ClassName', attrs: ['+ attribute:type = defaultValue'], methods: ['+ operation(params): returnType'] }
 }
 function cleanUmlLines(raw, maxItems = 40, maxLen = 120) {
   if (!Array.isArray(raw)) return []
@@ -1393,40 +1397,29 @@ export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
       ? `M${x1} ${y1} L${mx + offX} ${my + offY} L${x2} ${y2}`
       : `M${x1} ${y1} L${x2} ${y2}`
   } else if (route === 'elbow') {
-    if (!hasAnchor) {
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        const midX = mx + offX
-        d = `M${x1} ${y1} L${midX} ${y1} L${midX} ${y2} L${x2} ${y2}`
-      } else {
-        const midY = my + offY
-        d = `M${x1} ${y1} L${x1} ${midY} L${x2} ${midY} L${x2} ${y2}`
-      }
+    // 纯正交折线：所有段水平或垂直，末段严格垂直于目标图形接入边，箭头不斜插；不自交、不回折
+    const fromH = fromSide === 'left' || fromSide === 'right'
+    const toH = toSide === 'left' || toSide === 'right'
+    const signH = (side) => (side === 'right' || side === 'bottom' ? 1 : -1)
+    const startDir = fromH ? signH(fromSide) : signH(fromSide)
+    const endDir = toH ? signH(toSide) : signH(toSide)
+    const stub = Math.max(18, Math.min(48, Math.abs(toH ? x2 - x1 : y2 - y1) * 0.25))
+    const sx = fromH ? x1 + startDir * stub : x1
+    const sy = fromH ? y1 : y1 + startDir * stub
+    const ex = toH ? x2 + endDir * stub : x2
+    const ey = toH ? y2 : y2 + endDir * stub
+    if (fromH && toH) {
+      const bx = Math.round((sx + ex) / 2 + offX)
+      d = `M${x1} ${y1} L${bx} ${y1} L${bx} ${y2} L${x2} ${y2}`
+    } else if (!fromH && !toH) {
+      const by = Math.round((sy + ey) / 2 + offY)
+      d = `M${x1} ${y1} L${x1} ${by} L${x2} ${by} L${x2} ${y2}`
+    } else if (fromH && !toH) {
+      const hy = Math.round((y1 + ey) / 2 + offY)
+      d = `M${x1} ${y1} L${ex} ${y1} L${ex} ${hy} L${x2} ${hy} L${x2} ${y2}`
     } else {
-      const fromH = fromSide === 'left' || fromSide === 'right'
-      const toH = toSide === 'left' || toSide === 'right'
-      if (fromH && toH) {
-        const bx = mx + offX
-        d = `M${x1} ${y1} L${bx} ${y1} L${bx} ${y2} L${x2} ${y2}`
-      } else if (!fromH && !toH) {
-        const by = my + offY
-        d = `M${x1} ${y1} L${x1} ${by} L${x2} ${by} L${x2} ${y2}`
-      } else if (fromH) {
-        if (offX || offY) {
-          const vx = x2 + offX
-          const hy = y1 + offY
-          d = `M${x1} ${y1} L${x2} ${hy} L${vx} ${hy} L${vx} ${y2} L${x2} ${y2}`
-        } else {
-          d = `M${x1} ${y1} L${x2} ${y1} L${x2} ${y2}`
-        }
-      } else {
-        if (offX || offY) {
-          const vx = x1 + offX
-          const hy = y2 + offY
-          d = `M${x1} ${y1} L${vx} ${y1} L${vx} ${hy} L${x2} ${hy} L${x2} ${y2}`
-        } else {
-          d = `M${x1} ${y1} L${x1} ${y2} L${x2} ${y2}`
-        }
-      }
+      const vx = Math.round((sx + x2) / 2 + offX)
+      d = `M${x1} ${y1} L${x1} ${ey} L${vx} ${ey} L${vx} ${y2} L${x2} ${y2}`
     }
   } else if (hasAnchor) {
     // 曲线：按锚点所在边的法线方向出/入，保证箭头始终垂直指向目标图形边缘
@@ -1469,9 +1462,39 @@ function nodeDashAttr(n, shape) {
   const ls = BOARD_LINE_STYLES.find((l) => l.id === n?.lineStyle)
   return ls && ls.dash ? ` stroke-dasharray="${ls.dash}"` : ''
 }
+/** 生命线类图形：顶部角色/对象框高度固定，下方虚线随节点高度独立伸缩 */
+export function isLifelineKind(nodeOrKind) {
+  return ['uml_lifeline', 'uml_actor_lifeline'].includes(shapeKindOf(nodeOrKind))
+}
+export function lifelineSvgInner(node, w, h) {
+  const kind = shapeKindOf(node)
+  const stroke = safeColor(node?.stroke) || '#475569'
+  const fill = safeColor(node?.fill) || '#ffffff'
+  const cx = w / 2
+  const topH = kind === 'uml_actor_lifeline' ? 42 : 32
+  const lineTop = topH
+  const parts = []
+  if (kind === 'uml_lifeline') {
+    parts.push(`<rect x="${Math.max(4, cx - 42)}" y="2" width="${Math.min(84, w - 8)}" height="${topH - 4}" rx="3" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="1.4"></rect>`)
+    const label = String(node?.label || node?.uml?.name || '').slice(0, 30)
+    if (label) parts.push(`<text x="${cx}" y="${topH / 2 + 4}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(label, Math.min(84, w - 8) - 8, 11))}</text>`)
+  } else {
+    // 小人：固定尺寸，头部圆 + 身体/手臂/腿
+    const cy = topH / 2
+    parts.push(`<circle cx="${cx}" cy="${cy - 11}" r="5" fill="none" stroke="${esc(stroke)}" stroke-width="1.4"></circle>`)
+    parts.push(`<path d="M${cx} ${cy - 6} V${cy + 6} M${cx - 10} ${cy - 1} H${cx + 10} M${cx} ${cy + 6} L${cx - 8} ${cy + 16} M${cx} ${cy + 6} L${cx + 8} ${cy + 16}" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
+  }
+  // 下方虚线：随 h 变化，顶部固定
+  const dash = dashedSegments(cx, lineTop, cx, Math.max(lineTop + 4, h - 6))
+  parts.push(`<path d="${dash}" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
+  return parts.join('')
+}
 function shapePrimitive(n, style) {
   const { x, y, w, h } = n
   const shape = shapeKindOf(n)
+  if (isLifelineKind(shape)) {
+    return `<g transform="translate(${esc(x)} ${esc(y)})">${lifelineSvgInner(n, w, h)}</g>`
+  }
   const common = `fill="${style.fill}" stroke="${style.stroke}" stroke-width="1.5" stroke-linejoin="round"`
   const dash = nodeDashAttr(n, shape)
   const cx = x + w / 2
@@ -3032,10 +3055,26 @@ function buildClassTemplate() {
     fill: '#fff7ed', stroke: '#f59e0b', textColor: '#9a3412', fontSize: 13,
     uml: { name: '订单项 OrderItem', attrs: ['- skuId: String', '- qty: int'], methods: ['+ subtotal(): BigDecimal'] },
   })
+  const base = b.add('uml_class', '', 80, 520, 220, 145, {
+    fill: '#f8fafc', stroke: '#475569', textColor: '#1e293b', fontSize: 13,
+    uml: { name: '抽象支付 BasePay', attrs: ['# channel: String'], methods: ['+ pay(): Boolean'] },
+  })
+  const status = b.add('uml_enum', '', 420, 520, 200, 145, {
+    fill: '#fef3c7', stroke: '#d97706', textColor: '#92400e', fontSize: 13,
+    uml: { name: '支付状态', values: ['PENDING', 'SUCCESS', 'FAILED'] },
+  })
+  const customer = b.add('uml_class', '', 760, 520, 230, 145, {
+    fill: '#fce7f3', stroke: '#db2777', textColor: '#9d174d', fontSize: 13,
+    uml: { name: '客户 Customer', attrs: ['- name: String'], methods: ['+ placeOrder(): Order'] },
+  })
   b.link(alipay, repo, '', { routing: 'elbow', uml: 'realize', color: '#2563eb' })
   b.link(wechat, repo, '', { routing: 'elbow', uml: 'realize', color: '#10b981' })
+  b.link(alipay, base, '', { routing: 'elbow', uml: 'inherit', color: '#0ea5e9' })
+  b.link(wechat, base, '', { routing: 'elbow', uml: 'inherit', color: '#0ea5e9' })
   b.link(item, order, '', { routing: 'elbow', uml: 'compose', color: '#7c3aed' })
+  b.link(customer, order, '', { routing: 'elbow', uml: 'aggregate', color: '#db2777' })
   b.link(order, repo, '', { routing: 'elbow', uml: 'depend', color: '#f59e0b' })
+  b.link(order, status, '', { routing: 'elbow', uml: 'assoc', color: '#d97706' })
   return b.finish()
 }
 
