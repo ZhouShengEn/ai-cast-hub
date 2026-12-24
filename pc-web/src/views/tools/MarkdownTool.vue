@@ -539,7 +539,7 @@
       <!-- 文档画布 -->
       <div class="flex-1 min-h-0 overflow-y-auto" data-md-scroll>
         <template v-if="currentFile">
-          <div class="mx-auto w-full max-w-[860px] px-4 pt-6 pb-28 md:px-10 md:pt-10 flex flex-col">
+          <div class="mx-auto w-full max-w-[860px] pl-10 pr-4 pt-6 pb-28 md:pl-12 md:pr-10 md:pt-10 flex flex-col">
             <div
               ref="titleRef"
               class="md-doc-title w-full"
@@ -672,7 +672,7 @@
       class="md-row-lead"
       :class="{ 'is-dragging': leadDrag.active, 'is-active': leadMenu.visible, 'is-board': leadIcon.kind === 'board', 'is-table': leadIcon.kind === 'table', 'is-textdraw': leadIcon.kind === 'textdraw' }"
       :style="{ top: rowPlus.top + 'px', left: rowPlus.left + 'px' }"
-      :title="leadIcon.title + '（单击打开操作栏，长按/右击拖动调整位置）'"
+      :title="leadIcon.title + '（单击打开操作栏，按住拖动调整位置）'"
       :aria-label="leadIcon.title"
       :data-md-row-lead-kind="leadIcon.kind"
       :data-md-row-lead-active="leadMenu.visible ? '1' : '0'"
@@ -1296,7 +1296,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, 
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../../stores/ui'
 import markdownApi from '../../api/markdownTool'
-import { escapeHtml, htmlToMarkdown, normalizeImportedMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
+import { escapeHtml, extractPastedTitleAndBody, htmlToMarkdown, normalizeImportedMarkdown, renderMarkdown, searchFiles } from '../../utils/markdownTool'
 import { buildDocxBytes, DOCX_MIME, docxToMarkdown, readZipEntries, scanMarkdownImages, parseImageDataUrl } from '../../utils/docx'
 import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
 import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeBoardsInMarkdown, rasterizeSvg, safeName } from '../../utils/exportDirectory'
@@ -2210,8 +2210,15 @@ function onTitleInput() {
 }
 
 function onTitlePaste(event) {
+  const raw = String(event.clipboardData?.getData('text/plain') || '')
+  const ed = editorRef.value
+  // Ctrl+A 全选（标题+正文）后在标题/编辑器上粘贴：按整篇文档替换，识别标题行并把其余内容写入正文
+  if (ed && raw && isWholeDocumentSelection()) {
+    replaceDocumentFromPastedText(raw, event)
+    return
+  }
   event.preventDefault()
-  const text = String(event.clipboardData?.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' ')
+  const text = raw.replace(/\s*\n+\s*/g, ' ')
   const sel = window.getSelection()
   if (!sel || !sel.rangeCount) return
   const range = sel.getRangeAt(0)
@@ -4661,7 +4668,8 @@ function onEditorMouseMove(event) {
   cancelRowPlusHide()
   const rect = block.getBoundingClientRect()
   rowPlus.block = block
-  rowPlus.left = Math.max(6, Math.min(rect.left - 28, window.innerWidth - 30))
+  // 行首按钮与正文块保留约 10px 间距，避免按钮边框与表格/代码块/画板的左侧边框或选中描边重合
+  rowPlus.left = Math.max(4, Math.min(rect.left - 36, window.innerWidth - 30))
   rowPlus.top = Math.max(6, Math.min(rect.top + 3, window.innerHeight - 30))
   applyLeadIconForBlock(block)
   rowPlus.visible = true
@@ -5213,21 +5221,18 @@ function applyLeadAlign(block, align) {
 }
 
 
-/** 行首图标按下：短按弹出操作栏；长按（约 450ms）进入整块拖拽模式 */
+/** 行首图标按下：按住即准备拖拽（移动超过阈值立即进入整块拖拽）；未移动松开则打开操作栏 */
 function onLeadIconPointerDown(event) {
   const block = rowPlus.block
   const ed = editorRef.value
   if (!ed || !block || !block.isConnected || !ed.contains(block)) return
   if (leadDrag.active) return
+  if (event.button === 1) return
   leadPointerDown = {
     x: event.clientX,
     y: event.clientY,
     block,
     moved: false,
-    timer: window.setTimeout(() => {
-      leadPointerDown = null
-      startLeadDrag(block, event)
-    }, 450),
   }
   window.addEventListener('pointermove', onLeadIconPointerMove)
   window.addEventListener('pointerup', onLeadIconPointerUp, { once: true })
@@ -5235,16 +5240,17 @@ function onLeadIconPointerDown(event) {
 }
 
 function onLeadIconPointerMove(event) {
-  if (!leadPointerDown) return
-  if (!leadPointerDown.moved) {
-    const dx = event.clientX - leadPointerDown.x
-    const dy = event.clientY - leadPointerDown.y
-    if (Math.hypot(dx, dy) > 8) {
-      leadPointerDown.moved = true
-      clearTimeout(leadPointerDown.timer)
-      leadPointerDown.timer = null
+  const pending = leadPointerDown
+  if (!pending) return
+  if (!pending.moved) {
+    const dx = event.clientX - pending.x
+    const dy = event.clientY - pending.y
+    if (Math.hypot(dx, dy) > 4) {
+      pending.moved = true
       leadPointerDown = null
+      window.removeEventListener('pointermove', onLeadIconPointerMove)
       hideRowPlusMenu()
+      startLeadDrag(pending.block, event)
     }
   }
 }
@@ -5253,7 +5259,6 @@ function onLeadIconPointerUp() {
   window.removeEventListener('pointermove', onLeadIconPointerMove)
   if (leadDrag.active) return
   if (!leadPointerDown) return
-  clearTimeout(leadPointerDown.timer)
   leadPointerDown = null
   onLeadIconClick()
 }
@@ -5447,7 +5452,6 @@ function endLeadDragCleanup() {
   window.removeEventListener('pointercancel', onLeadDragUp)
   window.removeEventListener('contextmenu', preventLeadDragContextMenu, true)
   if (leadPointerDown) {
-    clearTimeout(leadPointerDown.timer)
     leadPointerDown = null
   }
   window.removeEventListener('pointermove', onLeadIconPointerMove)
@@ -5526,8 +5530,18 @@ function rowInsertAnchor(block) {
   return topLevelBlockOf(ed, block)
 }
 
-function createRowInsertNode(kind, rows = 3, cols = 3) {
-  if (kind === 'text' || kind === 'link') {
+/** 构建代码块节点：空代码块写入 <br> 保证占位行高与深色块初始样式一致（与写入正文后的样式相同） */
+function createCodeBlockElement(text = '', lang = '') {
+  const pre = document.createElement('pre')
+  pre.setAttribute('data-lang', lang)
+  const code = document.createElement('code')
+  if (text) code.textContent = text
+  else code.innerHTML = '<br>'
+  pre.appendChild(code)
+  return pre
+}
+
+function createRowInsertNode(kind, rows = 3, cols = 3) {  if (kind === 'text' || kind === 'link') {
     const p = document.createElement('p')
     if (kind === 'link') {
       const a = document.createElement('a')
@@ -5555,10 +5569,7 @@ function createRowInsertNode(kind, rows = 3, cols = 3) {
     return { node: list, focus: item }
   }
   if (kind === 'code') {
-    const pre = document.createElement('pre')
-    pre.setAttribute('data-lang', '')
-    const code = document.createElement('code')
-    pre.appendChild(code)
+    const pre = createCodeBlockElement('')
     return { node: pre, focus: pre }
   }
   if (kind === 'highlight') {
@@ -6400,14 +6411,11 @@ function toggleCodeBlock(block) {
   if (block.tagName === 'PRE') {
     const p = document.createElement('p')
     p.textContent = block.textContent || ''
+    if (!p.textContent) p.innerHTML = '<br>'
     block.replaceWith(p)
     return p
   }
-  const pre = document.createElement('pre')
-  pre.setAttribute('data-lang', '')
-  const code = document.createElement('code')
-  code.textContent = block.textContent || ''
-  pre.appendChild(code)
+  const pre = createCodeBlockElement(block.textContent || '')
   if (block.tagName === 'LI') dereplaceLi(block, pre)
   else block.replaceWith(pre)
   return pre
@@ -7304,12 +7312,7 @@ async function rowAction(action) {
           replacement = replaceSelectionWithBlock((frag) => makeSelectionElement('blockquote', frag))
         } else if (action === 'code') {
           replacement = replaceSelectionWithBlock(() => {
-            const pre = document.createElement('pre')
-            pre.setAttribute('data-lang', '')
-            const code = document.createElement('code')
-            code.textContent = rowSelection ? rowSelection.toString() : ''
-            pre.appendChild(code)
-            return pre
+            return createCodeBlockElement(rowSelection ? rowSelection.toString() : '')
           })
         } else if (action === 'highlight') {
           replacement = replaceSelectionWithBlock((frag) => {
@@ -7654,22 +7657,37 @@ function selectionCoversEditor(ed) {
   }
 }
 
-/** 全选/空文档粘贴带一级标题的文章：提取首行 `# 标题` 填入文档标题，其余作为正文渲染插入 */
-function tryExtractPastedTitle(raw, event) {
+/** 当前选区是否覆盖整篇文档（Ctrl+A 同时选中标题与正文，或选区从标题跨到编辑器末尾） */
+function isWholeDocumentSelection() {
+  const ed = editorRef.value
+  const titleEl = titleRef.value
+  if (!ed) return false
+  if (selectionCoversEditor(ed)) return true
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount) return false
+  const range = sel.getRangeAt(0)
+  if (range.collapsed) return false
+  try {
+    const startInTitle = !!titleEl && (titleEl === range.startContainer || titleEl.contains(range.startContainer))
+    const endInEditor = range.endContainer === ed || ed.contains(range.endContainer)
+    return startInTitle && endInEditor
+  } catch (_) {
+    return false
+  }
+}
+
+/** 整篇文档粘贴替换：识别出的标题行写入文档标题，其余内容按 Markdown 渲染到正文 */
+function replaceDocumentFromPastedText(raw, event) {
   const ed = editorRef.value
   if (!ed) return false
   const text = String(raw || '').replace(/\r\n?/g, '\n')
-  if (!text.includes('\n')) return false
-  const m = text.match(/^#\s+(.+?)\s*(?:\n|$)/)
-  if (!m) return false
-  if (!selectionCoversEditor(ed)) return false
-  const title = m[1].replace(/^#+\s*/, '').trim()
-  if (!title) return false
-  const rest = text.slice(m[0].length).replace(/^\n+/, '')
-  event.preventDefault()
+  const extracted = extractPastedTitleAndBody(text)
+  const title = extracted ? extracted.title : ''
+  const body = extracted ? extracted.body : text
+  if (event?.preventDefault) event.preventDefault()
   draftTitle.value = title
   syncTitleDom()
-  const html = rest.trim() ? renderMarkdown(rest) : ''
+  const html = body.trim() ? renderMarkdown(body) : ''
   ed.innerHTML = html || '<p><br></p>'
   ensureEditableAroundBoards(ed)
   hydrateDocTables(ed)
@@ -7680,9 +7698,9 @@ function tryExtractPastedTitle(raw, event) {
   updateBlockValue()
   recordHistory()
   markChanged()
-  // 触发标题与正文立即保存
   saveNow()
-  flashNotice(`已提取标题：${title}`)
+  if (title) flashNotice(`已识别标题：${title}`)
+  else flashNotice('已替换为粘贴内容')
   try {
     const sel = window.getSelection()
     if (sel) {
@@ -7694,6 +7712,18 @@ function tryExtractPastedTitle(raw, event) {
     }
   } catch (_) { /* 忽略选区异常 */ }
   return true
+}
+
+/** 全选/空文档粘贴文章：提取标题行填入文档标题，其余作为正文渲染插入 */
+function tryExtractPastedTitle(raw, event) {
+  const ed = editorRef.value
+  if (!ed) return false
+  const text = String(raw || '').replace(/\r\n?/g, '\n')
+  if (!text.trim()) return false
+  if (isWholeDocumentSelection()) return replaceDocumentFromPastedText(text, event)
+  if (!/^#\s+/.test(text.replace(/^\n+/, ''))) return false
+  if (!selectionCoversEditor(ed)) return false
+  return replaceDocumentFromPastedText(text, event)
 }
 
 function handlePaste(event) {
@@ -9226,10 +9256,12 @@ onUnmounted(() => {
   color: #e2e8f0;
   font-size: 13px;
   line-height: 1.6;
+  min-height: 48px;
+  box-sizing: border-box;
   overflow-x: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-.md-doc-editor :deep(pre code) { background: transparent; color: inherit; padding: 0; }
+.md-doc-editor :deep(pre code) { display: block; min-height: 1.6em; background: transparent; color: inherit; padding: 0; }
 .md-doc-editor :deep(.md-highlight) {
   margin: 12px 0;
   padding: 10px 14px;

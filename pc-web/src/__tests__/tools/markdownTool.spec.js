@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest'
-import { renderMarkdown, searchFiles, escapeHtml, htmlToMarkdown } from '../../utils/markdownTool'
+import { renderMarkdown, searchFiles, escapeHtml, htmlToMarkdown, extractPastedTitleAndBody } from '../../utils/markdownTool'
 
 describe('Markdown 工具 — 安全渲染', () => {
   it('转义 HTML，不执行脚本', () => {
@@ -107,5 +107,41 @@ describe('Markdown On — 富文本编辑器回写 Markdown', () => {
   it('空内容返回空串', () => {
     expect(htmlToMarkdown('')).toBe('')
     expect(htmlToMarkdown('<p><br></p>')).toBe('')
+  })
+})
+
+
+describe('Markdown On — 全选粘贴识别标题行', () => {
+  it('识别 `# 标题` 并分离正文', () => {
+    expect(extractPastedTitleAndBody('# 周报\n\n正文第一段\n\n- 条目')).toEqual({
+      title: '周报', heading: true, body: '正文第一段\n\n- 条目',
+    })
+    expect(extractPastedTitleAndBody('\uFEFF# 标题\r\n正文')).toEqual({ title: '标题', heading: true, body: '正文' })
+  })
+
+  it('识别 Setext 标题与首行纯标题', () => {
+    expect(extractPastedTitleAndBody('项目方案\n=====\n正文内容')).toEqual({
+      title: '项目方案', heading: true, body: '正文内容',
+    })
+    expect(extractPastedTitleAndBody('会议纪要\n第一段内容\n第二段内容')).toEqual({
+      title: '会议纪要', heading: false, body: '第一段内容\n第二段内容',
+    })
+  })
+
+  it('列表/引用/代码块/表格/多级标题/完整句/超长首行不当作标题', () => {
+    expect(extractPastedTitleAndBody('- 项一\n- 项二')).toBeNull()
+    expect(extractPastedTitleAndBody('1. 步骤一\n2. 步骤二')).toBeNull()
+    expect(extractPastedTitleAndBody('> 引用\n正文')).toBeNull()
+    expect(extractPastedTitleAndBody('```js\nconst a = 1\n```')).toBeNull()
+    expect(extractPastedTitleAndBody('| A | B |\n| --- | --- |')).toBeNull()
+    expect(extractPastedTitleAndBody('## 二级标题\n正文')).toBeNull()
+    expect(extractPastedTitleAndBody('这一整句话已经结束。\n下一段内容')).toBeNull()
+    expect(extractPastedTitleAndBody(`${'长'.repeat(101)}\n正文`)).toBeNull()
+  })
+
+  it('单行与空文本返回 null', () => {
+    expect(extractPastedTitleAndBody('只有一行标题')).toBeNull()
+    expect(extractPastedTitleAndBody('   \n\n')).toBeNull()
+    expect(extractPastedTitleAndBody('')).toBeNull()
   })
 })

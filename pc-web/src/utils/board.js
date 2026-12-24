@@ -1027,7 +1027,8 @@ export function normalizeBoard(input) {
     if (shape === 'line') {
       if (BOARD_UML_STYLES.some((s) => s.id === raw.uml)) node.uml = raw.uml
       if (raw.arrowStart === true) node.arrowStart = true
-      if (raw.arrowEnd === false) node.arrowEnd = false
+      if (raw.arrowEnd === true) node.arrowEnd = true
+      else if (raw.arrowEnd === false) node.arrowEnd = false
       if (['straight', 'elbow', 'curve'].includes(raw.routing)) node.routing = raw.routing
       for (const key of ['linkFrom', 'linkTo']) {
         const rawLink = raw[key]
@@ -1576,8 +1577,7 @@ export function nearestAnchorOnNode(node, worldPoint) {
  * 独立连接线的几何：支持自由、单端吸附、双端吸附不同图形（折线/直线/曲线）与双端吸附同一图形（外环回线）。
  * 返回 null 表示两端均未吸附；否则包含 d / start / end / mx / my / 吸附标记。
  */
-export function lineNodeConnectionGeometry(node, nodes) {
-  if (!node || (!node.linkFrom && !node.linkTo)) return null
+export function lineNodeConnectionGeometry(node, nodes) {  if (!node || (!node.linkFrom && !node.linkTo)) return null
   const getNode = (id) => {
     if (nodes instanceof Map) return nodes.get(id) || null
     if (Array.isArray(nodes)) return nodes.find((n) => String(n.id) === String(id)) || null
@@ -1649,6 +1649,37 @@ export function lineNodeConnectionGeometry(node, nodes) {
   }
 }
 
+/** 独立连接线起始/终点箭头是否开启：默认均不显示；显式 arrowStart/arrowEnd 控制；携带 UML 关系的旧数据默认显示终点形态标记 */
+export function lineNodeArrowFlags(node) {
+  if (!node) return { start: false, end: false }
+  const start = node.arrowStart === true
+  const end = node.arrowEnd === true || (node.arrowEnd !== false && !!edgeUmlStyle(node))
+  return { start, end }
+}
+
+/**
+ * 独立连接线渲染几何（自由线也返回直线几何）：统一供编辑器覆盖层与导出使用。
+ * 两端均吸附时与 lineNodeConnectionGeometry 一致；自由/单端时按自由端点绘制直线。
+ */
+export function lineNodeRenderGeometry(node, nodes) {
+  if (!node) return null
+  const linked = lineNodeConnectionGeometry(node, nodes)
+  if (linked) return linked
+  const { start, end } = lineNodeFreeEndpoints(node)
+  const r2 = (v) => Math.round(v * 100) / 100
+  return {
+    d: `M${r2(start.x)} ${r2(start.y)} L${r2(end.x)} ${r2(end.y)}`,
+    start,
+    end,
+    mx: (start.x + end.x) / 2,
+    my: (start.y + end.y) / 2,
+    linkedFrom: false,
+    linkedTo: false,
+    sameTarget: false,
+    free: true,
+  }
+}
+
 /** 把双端已吸附不同图形的独立连接线转换为普通连线（保留文字/线型/UML/箭头/路由/偏移） */
 export function lineNodeToEdge(node) {
   if (!node || !node.linkFrom || !node.linkTo) return null
@@ -1665,8 +1696,10 @@ export function lineNodeToEdge(node) {
   if (BOARD_UML_STYLES.some((s) => s.id === node.uml)) edge.uml = node.uml
   if (['straight', 'elbow', 'curve'].includes(node.routing)) edge.routing = node.routing
   if (BOARD_LINE_STYLES.some((l) => l.id === node.lineStyle)) edge.lineStyle = node.lineStyle
-  if (node.arrowStart === true) edge.arrowStart = true
-  if (node.arrowEnd === false) edge.arrowEnd = false
+  const arrowFlags = lineNodeArrowFlags(node)
+  if (arrowFlags.start) edge.arrowStart = true
+  if (!arrowFlags.end) edge.arrowEnd = false
+  if (arrowFlags.end && node.arrowEnd === true) edge.arrowEnd = true
   if (node.pathOffset && typeof node.pathOffset === 'object') {
     const px = Number(node.pathOffset.x)
     const py = Number(node.pathOffset.y)
@@ -2736,7 +2769,7 @@ export function boardSvg(board, opts = {}) {
     }
     let lineGeo = null
     if (shape === 'line') {
-      lineGeo = lineNodeConnectionGeometry(n, byId)
+      lineGeo = lineNodeRenderGeometry(n, byId)
       const strokeColor = safeColor(n.stroke) || '#64748b'
       const markerId = markerIdByColor.get(strokeColor) || markerBase
       const uml = edgeUmlStyle(n)
@@ -2744,8 +2777,9 @@ export function boardSvg(board, opts = {}) {
       const markerForArrow = umlId || markerId
       const dashVal = lineNodeDashArray(n)
       const dashAttr = dashVal ? ` stroke-dasharray="${dashVal}"` : ''
-      const startAttr = n.arrowStart === true ? ` marker-start="url(#${markerForArrow})"` : ''
-      const endAttr = n.arrowEnd === false ? '' : ` marker-end="url(#${markerForArrow})"`
+      const arrowFlags = lineNodeArrowFlags(n)
+      const startAttr = arrowFlags.start ? ` marker-start="url(#${markerForArrow})"` : ''
+      const endAttr = arrowFlags.end ? ` marker-end="url(#${markerForArrow})"` : ''
       let d = ''
       if (lineGeo) {
         d = lineGeo.d

@@ -770,3 +770,32 @@ export function searchFiles(files, keyword) {
   }
   return result
 }
+
+/**
+ * 从粘贴文本中识别标题行与正文：支持 `# 标题`、Setext 标题与首行纯标题
+ * （首行为列表/引用/代码块/表格/多级标题/完整句末标点长句时不作为标题）。
+ * @param {string} raw 剪贴板纯文本
+ * @returns {{title:string, body:string, heading:boolean}|null}
+ */
+export function extractPastedTitleAndBody(raw) {
+  const text = String(raw || '').replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '').replace(/^\n+/, '')
+  if (!text.trim()) return null
+  let m = text.match(/^#\s+(.+?)\s*(?:\n|$)/)
+  if (m) {
+    const title = m[1].replace(/^#+\s*/, '').trim()
+    if (title) return { title, body: text.slice(m[0].length).replace(/^\n+/, ''), heading: true }
+  }
+  m = text.match(/^([^\n]+)\n\s*=+\s*(?:\n|$)/)
+  if (m) {
+    const title = m[1].trim()
+    if (title) return { title, body: text.slice(m[0].length).replace(/^\n+/, ''), heading: true }
+  }
+  const lines = text.split('\n')
+  const first = (lines[0] || '').trim()
+  const hasMore = lines.slice(1).some((l) => l.trim())
+  if (!first || !hasMore) return null
+  if (/^(?:[-*+]\s|\d+[.)]\s|>\s?|```|~~~|\||#{2,6}\s)/.test(first)) return null
+  if (first.length > 100) return null
+  if (/[。！？；;]$/.test(first)) return null
+  return { title: first, body: lines.slice(1).join('\n').replace(/^\n+/, ''), heading: false }
+}

@@ -442,19 +442,19 @@
                 <svg class="board-edges" :width="1" :height="1" aria-hidden="true">
                   <defs>
                     <marker id="board-editor-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                      <path d="M1 1.2 9 5 1 8.8" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M1 1.2 9 5 1 8.8" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-triangle-hollow" viewBox="0 0 14 12" refX="12.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
-                      <path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" />
+                      <path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="#ffffff" stroke="context-stroke" stroke-width="1.4" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-arrow-open" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-                      <path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-diamond-hollow" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
-                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" />
+                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#ffffff" stroke="context-stroke" stroke-width="1.4" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-diamond-filled" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
-                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#64748b" stroke="#64748b" stroke-width="1.2" stroke-linejoin="round" />
+                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="context-stroke" stroke="context-stroke" stroke-width="1.2" stroke-linejoin="round" />
                     </marker>
                     <filter id="board-editor-hand" x="-8%" y="-8%" width="116%" height="116%">
                       <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="3" result="noise"></feTurbulence>
@@ -629,7 +629,7 @@
                   </g>
                 </svg>
 
-                <!-- 独立连接线：已吸附任一端点的连线（随所连图形移动/缩放实时更新） -->
+                <!-- 独立连接线图形：自由端点与已吸附连线统一按世界坐标绘制（随图形移动/缩放实时更新，端点显示/箭头/标签一致） -->
                 <svg
                   v-if="lineLinkViews.length"
                   class="board-edges board-line-links"
@@ -839,7 +839,7 @@
                     <svg v-if="isLifelineKind(n)" class="node-shape-svg" :viewBox="`0 0 ${n.w} ${n.h}`" :width="n.w" :height="n.h" aria-hidden="true">
                       <g v-html="lifelineSvgInner(n, n.w, n.h)"></g>
                     </svg>
-                    <svg v-else-if="isSpecialShape(n) && !isLinkedLineNode(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <svg v-else-if="isSpecialShape(n) && !isLineNode(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                       <path
                         v-for="(p, pi) in shapePathsFor(n)"
                         :key="pi"
@@ -848,14 +848,12 @@
                         :opacity="p.opacity ?? 1"
                         :stroke="nodeResolvedStyle(n).stroke"
                         :stroke-dasharray="lineNodeDash(n)"
-                        :marker-start="shapeKindOf(n) === 'line' && n.arrowStart ? `url(#${lineNodeMarker(n)})` : undefined"
-                        :marker-end="shapeKindOf(n) === 'line' && n.arrowEnd !== false ? `url(#${lineNodeMarker(n)})` : undefined"
                         stroke-width="1.5"
                         vector-effect="non-scaling-stroke"
                         stroke-linejoin="round"
                       />
                     </svg>
-                    <svg v-else-if="isLinkedLineNode(n)" class="node-line-link-placeholder" viewBox="0 0 1 1" aria-hidden="true"></svg>
+                    <svg v-else-if="isLineNode(n)" class="node-line-link-placeholder" viewBox="0 0 1 1" aria-hidden="true"></svg>
                     <div v-else class="node-box" :style="nodeBoxStyle(n)"></div>
 
                     <textarea
@@ -877,7 +875,7 @@
                       @keydown.shift.enter.prevent
                       @blur="commitLabelEdit(n)"
                     ></textarea>
-                    <div v-else-if="!isDescOnlyKind(n) && !isLifelineKind(n) && !isLinkedLineNode(n)" class="node-label" :style="nodeLabelStyle(n)">
+                    <div v-else-if="!isDescOnlyKind(n) && !isLifelineKind(n) && !isLineNode(n)" class="node-label" :style="nodeLabelStyle(n)">
                       <span class="node-label-text" :style="nodeLabelTextStyle(n)" data-board-node-label>{{ n.label }}</span>
                     </div>
                   </template>
@@ -1029,37 +1027,37 @@
                   </template>
 
                 </div>
-              </div>
 
-              <!-- 独立连接线端点控制点：选中独立连接线时显示于两端（大命中区 + 拖拽吸附） -->
-              <svg
-                v-if="lineNodeHandles.length"
-                class="board-edges board-line-handles"
-                :width="1"
-                :height="1"
-                aria-hidden="true"
-                style="z-index: 20"
-              >
-                <g v-for="h in lineNodeHandles" :key="'line-endpoint-' + h.end">
-                  <circle
-                    :cx="h.x"
-                    :cy="h.y"
-                    :r="h.hitR"
-                    class="line-endpoint-hit"
-                    :data-board-line-endpoint-hit="h.end"
-                    @pointerdown.stop="startLineEndpointDrag(selectedNode.id, h.end, $event)"
-                  />
-                  <circle
-                    :cx="h.x"
-                    :cy="h.y"
-                    :r="h.r"
-                    class="edge-endpoint line-endpoint"
-                    :data-board-line-endpoint="h.end"
-                    @pointerdown.stop="startLineEndpointDrag(selectedNode.id, h.end, $event)"
-                  />
-                  <circle :cx="h.x" :cy="h.y" :r="Math.max(1.5, h.r * 0.35)" class="line-endpoint-dot" />
-                </g>
-              </svg>
+                <!-- 独立连接线端点控制点：选中独立连接线时显示于两端（大命中区 + 拖拽吸附），置于 board-world 内跟随缩放/平移 -->
+                <svg
+                  v-if="lineNodeHandles.length"
+                  class="board-edges board-line-handles"
+                  :width="1"
+                  :height="1"
+                  aria-hidden="true"
+                  style="z-index: 5000"
+                >
+                  <g v-for="h in lineNodeHandles" :key="'line-endpoint-' + h.end">
+                    <circle
+                      :cx="h.x"
+                      :cy="h.y"
+                      :r="h.hitR"
+                      class="line-endpoint-hit"
+                      :data-board-line-endpoint-hit="h.end"
+                      @pointerdown.stop="startLineEndpointDrag(selectedNode.id, h.end, $event)"
+                    />
+                    <circle
+                      :cx="h.x"
+                      :cy="h.y"
+                      :r="h.r"
+                      class="edge-endpoint line-endpoint"
+                      :data-board-line-endpoint="h.end"
+                      @pointerdown.stop="startLineEndpointDrag(selectedNode.id, h.end, $event)"
+                    />
+                    <circle :cx="h.x" :cy="h.y" :r="Math.max(1.5, h.r * 0.35)" class="line-endpoint-dot" />
+                  </g>
+                </svg>
+              </div>
 
               <!-- 连线文字双击编辑框（显示在双击位置） -->
               <input
@@ -1520,34 +1518,8 @@
                             <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 8" aria-hidden="true"><line x1="2" y1="4" x2="38" y2="4" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="ls.dash" :stroke-linecap="ls.id === 'dotted' ? 'round' : 'butt'" /></svg>
                             <span>{{ ls.label }}</span>
                           </button>
-                          <div class="board-dropdown-title mt-1 border-t border-surface-100 pt-1">UML 关系</div>
-                          <button
-                            v-for="us in BOARD_UML_STYLES"
-                            :key="'lnuml-' + us.id"
-                            type="button"
-                            class="board-dropdown-item gap-2"
-                            :class="lineNodeUmlId === us.id ? 'is-active' : ''"
-                            :title="us.hint"
-                            :data-board-line-uml-option="us.id"
-                            :data-board-edge-uml-option="us.id"
-                            @click="applyLineNodeUml(us.id)"
-                          >
-                            <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" /><polygon v-if="us.marker === 'triangle-hollow'" points="30,1 39,5 30,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-hollow'" points="28,5 33,1 39,5 33,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-filled'" points="28,5 33,1 39,5 33,9" fill="currentColor" /><polyline v-else points="30,2 39,5 30,8" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
-                            <span class="flex-1 text-left">{{ us.label }}</span>
-                            <span class="text-[9px] text-gray-400 truncate max-w-[90px]">{{ us.hint.split('：')[1] || '' }}</span>
-                          </button>
                         </div>
                       </div>
-                      <select
-                        class="board-field-select mt-1.5"
-                        :value="lineNodeUmlId"
-                        :disabled="selectedLineNode.locked"
-                        data-board-line-uml
-                        @change="applyLineNodeUml($event.target.value)"
-                      >
-                        <option value="">UML 样式（无）</option>
-                        <option v-for="us in BOARD_UML_STYLES" :key="'lnu-' + us.id" :value="us.id">{{ us.label }} — {{ us.hint }}</option>
-                      </select>
                     </div>
                     <label class="block">
                       <span class="board-field-label">颜色</span>
@@ -1568,7 +1540,7 @@
                         起点箭头
                       </label>
                       <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                        <input type="checkbox" class="accent-primary-600" :checked="selectedLineNode.arrowEnd !== false" :disabled="selectedLineNode.locked" data-board-line-arrow-end data-board-edge-arrow-end @change="onLineNodeFlagChange('arrowEnd', $event.target.checked)" />
+                        <input type="checkbox" class="accent-primary-600" :checked="selectedLineNode.arrowEnd === true || (selectedLineNode.arrowEnd !== false && !!selectedLineNode.uml)" :disabled="selectedLineNode.locked" data-board-line-arrow-end data-board-edge-arrow-end @change="onLineNodeFlagChange('arrowEnd', $event.target.checked)" />
                         终点箭头
                       </label>
                     </div>
@@ -1752,7 +1724,7 @@
                         </label>
                       </div>
 
-                      <!-- 水平/垂直分割线与独立连接线：线条样式 / 线条类型 / 起止箭头 -->
+                      <!-- 水平/垂直分割线：线条样式 -->
                       <div v-if="NODE_LINE_STYLE_KINDS.includes(shapeKindOf(selectedNode))">
                         <span class="board-field-label">线条样式</span>
                         <div class="grid grid-cols-3 gap-1.5 mt-1">
@@ -1766,27 +1738,6 @@
                             :data-board-node-linestyle="ls.id"
                             @click="selectedNode.lineStyle = ls.id; pushHistory()"
                           >{{ ls.label }}</button>
-                        </div>
-                        <select
-                          v-if="shapeKindOf(selectedNode) === 'line'"
-                          class="board-field-select mt-1.5"
-                          :value="selectedNode.uml || ''"
-                          :disabled="selectedNode.locked"
-                          data-board-line-uml
-                          @change="applyLineNodeUml($event.target.value)"
-                        >
-                          <option value="">UML 样式（无）</option>
-                          <option v-for="us in BOARD_UML_STYLES" :key="'lnu-' + us.id" :value="us.id">{{ us.label }} — {{ us.hint }}</option>
-                        </select>
-                        <div v-if="shapeKindOf(selectedNode) === 'line'" class="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-gray-600">
-                          <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                            <input type="checkbox" class="accent-primary-600" :checked="selectedNode.arrowStart === true" :disabled="selectedNode.locked" data-board-line-arrow-start @change="selectedNode.arrowStart = $event.target.checked || undefined; pushHistory()" />
-                            起点箭头
-                          </label>
-                          <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                            <input type="checkbox" class="accent-primary-600" :checked="selectedNode.arrowEnd !== false" :disabled="selectedNode.locked" data-board-line-arrow-end @change="selectedNode.arrowEnd = $event.target.checked ? undefined : false; pushHistory()" />
-                            终点箭头
-                          </label>
                         </div>
                       </div>
 
@@ -2158,6 +2109,8 @@ import {
   lineNodeDashArray,
   lineNodeFreeEndpoints,
   lineNodeHasLink,
+  lineNodeArrowFlags,
+  lineNodeRenderGeometry,
   lineNodeToEdge,
   nearestAnchorOnNode,
   getBoardTemplate,
@@ -2955,6 +2908,9 @@ function lineNodeMarker(n) {
   }
   return 'board-editor-arrow'
 }
+function lineNodeArrowEndOn(n) {
+  return lineNodeArrowFlags(n).end
+}
 function colorInputValue(color, fallback) {
   const c = String(color || '').trim()
   if (/^#[0-9a-fA-F]{6}$/.test(c)) return c
@@ -3039,15 +2995,16 @@ const edgeLayers = computed(() => {
     .sort((a, b) => a[0] - b[0])
     .map(([z, edges]) => ({ z, edges }))
 })
-/** 独立连接线：已吸附任一端点的连线几何视图（世界坐标，覆盖在画布上并随图形移动实时更新） */
+/** 独立连接线图形：自由线与已吸附连线统一按世界坐标生成视图（随图形移动/缩放实时更新） */
 const lineLinkViews = computed(() => {
   const byId = new Map(local.nodes.map((n) => [n.id, n]))
   const out = []
   for (const n of local.nodes) {
-    if (!isLinkedLineNode(n)) continue
-    const geo = lineNodeConnectionGeometry(n, byId)
+    if (!isLineNode(n)) continue
+    const geo = lineNodeRenderGeometry(n, byId)
     if (!geo) continue
     const st = styleOf(n)
+    const flags = lineNodeArrowFlags(n)
     out.push({
       id: n.id,
       node: n,
@@ -3055,8 +3012,8 @@ const lineLinkViews = computed(() => {
       selected: selectedIds.value.size === 1 && selectedIds.value.has(n.id) && !editingNodeId.value,
       color: st.stroke || '#64748b',
       dasharray: lineNodeDash(n) || undefined,
-      arrowStart: n.arrowStart === true,
-      arrowEnd: n.arrowEnd !== false,
+      arrowStart: flags.start,
+      arrowEnd: flags.end,
       marker: lineNodeMarker(n),
       label: String(n.label || ''),
       labelX: geo.mx,
@@ -3070,7 +3027,7 @@ const lineNodeHandles = computed(() => {
   const n = selectedLineNode.value
   if (!n || n.locked || editingNodeId.value) return []
   const byId = new Map(local.nodes.map((x) => [x.id, x]))
-  const geo = lineNodeConnectionGeometry(n, byId) || lineNodeFreeEndpoints(n)
+  const geo = lineNodeRenderGeometry(n, byId) || lineNodeFreeEndpoints(n)
   const z = Math.max(0.25, view.zoom || 1)
   const r = Math.max(3.5, 6 / z)
   const hitR = Math.max(9, 15 / z)
@@ -3084,7 +3041,7 @@ const lineEndpointPreview = computed(() => {
   const n = local.nodes.find((x) => x.id === lineEndpointDrag.nodeId)
   if (!n) return null
   const byId = new Map(local.nodes.map((x) => [x.id, x]))
-  const geo = lineNodeConnectionGeometry(n, byId) || lineNodeFreeEndpoints(n)
+  const geo = lineNodeRenderGeometry(n, byId) || lineNodeFreeEndpoints(n)
   const other = lineEndpointDrag.end === 'start' ? geo.end : geo.start
   const targetPoint = lineEndpointDrag.targetId && lineEndpointDrag.anchor
     ? { x: lineEndpointDrag.snapX, y: lineEndpointDrag.snapY }
@@ -6672,7 +6629,7 @@ function onLineNodeFlagChange(field, value) {
   const n = selectedLineNode.value
   if (!n || n.locked) return
   if (field === 'arrowEnd') {
-    if (value) delete n.arrowEnd
+    if (value) n.arrowEnd = true
     else n.arrowEnd = false
   } else if (field === 'arrowStart') {
     if (value) n.arrowStart = true
@@ -7850,6 +7807,25 @@ onUnmounted(() => {
 .board-node-el.is-linked-line {
   pointer-events: none;
   outline: none !important;
+}
+.board-node-el.is-line-node {
+  pointer-events: none !important;
+  outline: none !important;
+  background: transparent !important;
+  filter: none !important;
+}
+.board-node-el.is-line-node.is-selected,
+.board-node-el.is-line-node.is-connect-source,
+.board-node-el.is-line-node.is-connect-target,
+.board-node-el.is-line-node.is-auto-connect-target {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.board-node-el.is-line-node .node-label,
+.board-node-el.is-line-node .node-label-editor,
+.board-node-el.is-line-node .node-desc,
+.board-node-el.is-line-node .node-lock-badge {
+  display: none !important;
 }
 .node-line-link-placeholder {
   display: none;

@@ -5,10 +5,12 @@ import {
   boardSvg,
   edgeAnchorPoint,
   edgeGeometry,
+  lineNodeArrowFlags,
   lineNodeConnectionGeometry,
   lineNodeDashArray,
   lineNodeFreeEndpoints,
   lineNodeHasLink,
+  lineNodeRenderGeometry,
   layoutBoard,
   lineNodeToEdge,
   nearestAnchorOnNode,
@@ -250,5 +252,98 @@ describe('画板：独立连接线图形（kind: line）', () => {
     const edgeTag = svg.match(/<path d="M124 54 [^>]+>/)?.[0] || ''
     expect(edgeTag).toContain('marker-start=')
     expect(edgeTag).toContain('marker-end=')
+  })
+
+  it('lineNodeArrowFlags：默认无箭头；显式 arrowStart/arrowEnd 才显示；UML 旧数据默认终点形态', () => {
+    expect(lineNodeArrowFlags(null)).toEqual({ start: false, end: false })
+    expect(lineNodeArrowFlags({ kind: 'line' })).toEqual({ start: false, end: false })
+    expect(lineNodeArrowFlags({ kind: 'line', arrowStart: true })).toEqual({ start: true, end: false })
+    expect(lineNodeArrowFlags({ kind: 'line', arrowEnd: true })).toEqual({ start: false, end: true })
+    expect(lineNodeArrowFlags({ kind: 'line', uml: 'inherit' })).toEqual({ start: false, end: true })
+    expect(lineNodeArrowFlags({ kind: 'line', uml: 'inherit', arrowEnd: false })).toEqual({ start: false, end: false })
+    expect(lineNodeArrowFlags({ kind: 'line', uml: 'realize', arrowStart: true, arrowEnd: false })).toEqual({ start: true, end: false })
+  })
+
+  it('lineNodeRenderGeometry：自由线返回直线几何，已吸附端点委托连接几何', () => {
+    const nodes = baseNodes()
+    const free = { id: 'ln', kind: 'line', x: 100, y: 50, w: 200, h: 20 }
+    const geo = lineNodeRenderGeometry(free, nodes)
+    expect(geo.free).toBe(true)
+    expect(geo.linkedFrom).toBe(false)
+    expect(geo.linkedTo).toBe(false)
+    expect(geo.d).toBe('M104 60 L296 60')
+    const one = { ...free, linkFrom: { id: 'a', anchor: { side: 'right', t: 0.5 } } }
+    const geo1 = lineNodeRenderGeometry(one, nodes)
+    expect(geo1.free).toBeUndefined()
+    expect(geo1.linkedFrom).toBe(true)
+    expect(geo1.linkedTo).toBe(false)
+    expect(geo1.d.startsWith('M200 130 L')).toBe(true)
+    expect(lineNodeRenderGeometry(null, nodes)).toBeNull()
+  })
+
+  it('lineNodeToEdge 箭头语义：默认无箭头、显式终点箭头保留、UML 形态不写 arrowEnd', () => {
+    const base = {
+      id: 'ln', kind: 'line', label: 'L',
+      linkFrom: { id: 'a', anchor: { side: 'right', t: 0.5 } },
+      linkTo: { id: 'b', anchor: { side: 'left', t: 0.5 } },
+    }
+    const def = lineNodeToEdge(base)
+    expect(def.arrowStart).toBeUndefined()
+    expect(def.arrowEnd).toBe(false)
+    const explicit = lineNodeToEdge({ ...base, arrowEnd: true })
+    expect(explicit.arrowEnd).toBe(true)
+    const uml = lineNodeToEdge({ ...base, uml: 'inherit' })
+    expect(uml.uml).toBe('inherit')
+    // UML 关系由 uml 字段负责终点形态标记，不额外写 arrowEnd
+    expect(uml.arrowEnd).toBeUndefined()
+    expect(uml.arrowStart).toBeUndefined()
+  })
+
+  it('normalizeBoard 保留显式 arrowEnd:true 与默认未设置（undefined）', () => {
+    const norm = normalizeBoard({
+      v: 1, type: 'flow', edges: [],
+      nodes: [
+        ...baseNodes(),
+        { id: 'l1', kind: 'line', x: 0, y: 0, w: 100, h: 20 },
+        { id: 'l2', kind: 'line', x: 0, y: 40, w: 100, h: 20, arrowEnd: true, arrowStart: true },
+      ],
+    })
+    const l1 = norm.nodes.find((n) => n.id === 'l1')
+    const l2 = norm.nodes.find((n) => n.id === 'l2')
+    expect(l1.arrowEnd).toBeUndefined()
+    expect(l1.arrowStart).toBeUndefined()
+    expect(l2.arrowEnd).toBe(true)
+    expect(l2.arrowStart).toBe(true)
+  })
+
+  it('boardSvg 独立连接线：默认无箭头、显式双端箭头、UML 默认终点空心三角 marker', () => {
+    const freeBoard = normalizeBoard({
+      v: 1, type: 'flow', edges: [],
+      nodes: [...baseNodes(), { id: 'ln', kind: 'line', label: '默认线', x: 120, y: 220, w: 160, h: 20, stroke: '#ef4444' }],
+    })
+    const svgDefault = boardSvg(freeBoard, { markerId: 'd' })
+    const pathDefault = svgDefault.match(/<path[^>]*class="board-line-node"[^>]*>/)?.[0] || ''
+    expect(pathDefault).toContain('stroke="#ef4444"')
+    expect(pathDefault).not.toContain('marker-start=')
+    expect(pathDefault).not.toContain('marker-end=')
+
+    const arrowBoard = normalizeBoard({
+      v: 1, type: 'flow', edges: [],
+      nodes: [...baseNodes(), { id: 'ln', kind: 'line', x: 120, y: 220, w: 160, h: 20, stroke: '#ef4444', arrowStart: true, arrowEnd: true }],
+    })
+    const svgArrows = boardSvg(arrowBoard, { markerId: 'a' })
+    const pathArrows = svgArrows.match(/<path[^>]*class="board-line-node"[^>]*>/)?.[0] || ''
+    expect(pathArrows).toContain('marker-start="url(#board-arrow-a-')
+    expect(pathArrows).toContain('marker-end="url(#board-arrow-a-')
+
+    const umlBoard = normalizeBoard({
+      v: 1, type: 'flow', edges: [],
+      nodes: [...baseNodes(), { id: 'ln', kind: 'line', x: 120, y: 220, w: 160, h: 20, stroke: '#2563eb', uml: 'inherit' }],
+    })
+    const svgUml = boardSvg(umlBoard, { markerId: 'u' })
+    const pathUml = svgUml.match(/<path[^>]*class="board-line-node"[^>]*>/)?.[0] || ''
+    expect(pathUml).not.toContain('marker-start=')
+    expect(pathUml).toMatch(/marker-end="url\(#board-arrow-u-u\d+\)"/)
+    expect(svgUml).toMatch(/<marker id="board-arrow-u-u\d+"[^>]*><path d="M1\.5 1\.5 L12 6 L1\.5 10\.5 Z" fill="#ffffff" stroke="#2563eb"/)
   })
 })
