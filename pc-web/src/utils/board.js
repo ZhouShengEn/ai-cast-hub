@@ -1023,6 +1023,36 @@ export function normalizeBoard(input) {
       if (Object.keys(tl).length) node.titleLine = tl
     }
     const shape = shapeKindOf(node)
+    // 独立连接线：保留线条样式 / UML 关系 / 起止箭头 / 路由与端点连接（自由或吸附图形）
+    if (shape === 'line') {
+      if (BOARD_UML_STYLES.some((s) => s.id === raw.uml)) node.uml = raw.uml
+      if (raw.arrowStart === true) node.arrowStart = true
+      if (raw.arrowEnd === false) node.arrowEnd = false
+      if (['straight', 'elbow', 'curve'].includes(raw.routing)) node.routing = raw.routing
+      for (const key of ['linkFrom', 'linkTo']) {
+        const rawLink = raw[key]
+        if (!rawLink || typeof rawLink !== 'object') continue
+        const targetId = String(rawLink.id || '')
+        const anchorRaw = rawLink.anchor
+        if (!targetId || !anchorRaw || typeof anchorRaw !== 'object') continue
+        if (!['top', 'right', 'bottom', 'left'].includes(anchorRaw.side)) continue
+        const t = Number(anchorRaw.t)
+        node[key] = {
+          id: targetId,
+          anchor: { side: anchorRaw.side, t: Number.isFinite(t) ? Math.min(1, Math.max(0, Math.round(t * 1000) / 1000)) : 0.5 },
+        }
+      }
+      if (raw.pathOffset && typeof raw.pathOffset === 'object') {
+        const px = Number(raw.pathOffset.x)
+        const py = Number(raw.pathOffset.y)
+        if (Number.isFinite(px) && Number.isFinite(py) && (px || py)) {
+          node.pathOffset = {
+            x: Math.max(-100000, Math.min(100000, Math.round(px * 100) / 100)),
+            y: Math.max(-100000, Math.min(100000, Math.round(py * 100) / 100)),
+          }
+        }
+      }
+    }
     // 图形库宫格表格统一转为真正可编辑的 table 节点（无居中默认文字、全部单元格可编辑）
     const grid = tableGridForKind(shape)
     if (grid) {
@@ -1054,6 +1084,20 @@ export function normalizeBoard(input) {
     nodes.push(node)
   }
   if (!nodes.length) return null
+  // 独立连接线端点吸附校验：目标必须为当前画板中存在的普通图形（不允许连接自身/连接线/分割线）
+  const nodeById = new Map(nodes.map((n) => [n.id, n]))
+  for (const n of nodes) {
+    if (shapeKindOf(n) !== 'line') continue
+    for (const key of ['linkFrom', 'linkTo']) {
+      const link = n[key]
+      if (!link) continue
+      const target = nodeById.get(link.id)
+      const targetShape = target ? shapeKindOf(target) : ''
+      if (!target || target.id === n.id || targetShape === 'line' || ['lane_divider_h', 'lane_divider_v'].includes(targetShape)) {
+        delete n[key]
+      }
+    }
+  }
   const edges = []
   const edgeSeen = new Set()
   for (const raw of Array.isArray(input.edges) ? input.edges : []) {
@@ -1458,6 +1502,185 @@ export function edgeGeoOptions(edge) {
     toAnchor: edge?.toAnchor,
     offset: edge?.pathOffset,
   }
+}
+
+/* ---------- 独立连接线图形（kind: line）辅助 ---------- */
+
+/** 独立连接线是否存在任意一端吸附图形 */
+export function lineNodeHasLink(node) {
+  return !!(node && (node.linkFrom || node.linkTo))
+}
+
+/** 独立连接线的线型虚线（UML 关系优先于普通线条样式） */
+export function lineNodeDashArray(node) {
+  const uml = edgeUmlStyle(node)
+  if (uml) return uml.dash || undefined
+  const ls = BOARD_LINE_STYLES.find((l) => l.id === node?.lineStyle)
+  if (ls) return ls.dash || undefined
+  return undefined
+}
+
+/** 独立连接线未吸附时的两个自由端点世界坐标（与 M2 50 H98 路径一致，随 rotation 旋转） */
+export function lineNodeFreeEndpoints(node) {
+  if (!node) return { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } }
+  const x = Number(node.x) || 0
+  const y = Number(node.y) || 0
+  const w = Number(node.w) || 0
+  const h = Number(node.h) || 0
+  const cx = x + w / 2
+  const cy = y + h / 2
+  const localStart = { x: x + w * 0.02, y: y + h / 2 }
+  const localEnd = { x: x + w * 0.98, y: y + h / 2 }
+  const rot = ((Number(node.rotation) || 0) * Math.PI) / 180
+  const rotPt = (p) => {
+    if (!rot) return p
+    const dx = p.x - cx
+    const dy = p.y - cy
+    return { x: cx + dx * Math.cos(rot) - dy * Math.sin(rot), y: cy + dx * Math.sin(rot) + dy * Math.cos(rot) }
+  }
+  return { start: rotPt(localStart), end: rotPt(localEnd) }
+}
+
+/** 世界坐标在图形上最近的合法吸附锚点（四边 + 比例 t，t 限制在 0.02-0.98） */
+export function nearestAnchorOnNode(node, worldPoint) {
+  if (!node || !worldPoint) return null
+  const wx = Number(worldPoint.x) || 0
+  const wy = Number(worldPoint.y) || 0
+  const cx = node.x + node.w / 2
+  const cy = node.y + node.h / 2
+  // 反旋转到节点局部坐标
+  const rot = -((Number(node.rotation) || 0) * Math.PI) / 180
+  let lx = wx
+  let ly = wy
+  if (rot) {
+    const dx = wx - cx
+    const dy = wy - cy
+    lx = cx + dx * Math.cos(rot) - dy * Math.sin(rot)
+    ly = cy + dx * Math.sin(rot) + dy * Math.cos(rot)
+  }
+  const dx = (lx - cx) / Math.max(1, node.w)
+  const dy = (ly - cy) / Math.max(1, node.h)
+  let side = 'right'
+  if (Math.abs(dx) >= Math.abs(dy)) side = dx >= 0 ? 'right' : 'left'
+  else side = dy >= 0 ? 'bottom' : 'top'
+  const px = lx - node.x
+  const py = ly - node.y
+  let t = 0.5
+  if (side === 'top' || side === 'bottom') t = node.w > 0 ? px / node.w : 0.5
+  else t = node.h > 0 ? py / node.h : 0.5
+  t = Math.min(0.98, Math.max(0.02, Math.round(t * 1000) / 1000))
+  return { side, t }
+}
+
+/**
+ * 独立连接线的几何：支持自由、单端吸附、双端吸附不同图形（折线/直线/曲线）与双端吸附同一图形（外环回线）。
+ * 返回 null 表示两端均未吸附；否则包含 d / start / end / mx / my / 吸附标记。
+ */
+export function lineNodeConnectionGeometry(node, nodes) {
+  if (!node || (!node.linkFrom && !node.linkTo)) return null
+  const getNode = (id) => {
+    if (nodes instanceof Map) return nodes.get(id) || null
+    if (Array.isArray(nodes)) return nodes.find((n) => String(n.id) === String(id)) || null
+    return null
+  }
+  const fromTarget = node.linkFrom ? getNode(node.linkFrom.id) : null
+  const toTarget = node.linkTo ? getNode(node.linkTo.id) : null
+  const fromPt = fromTarget ? edgeAnchorPoint(fromTarget, node.linkFrom.anchor) : null
+  const toPt = toTarget ? edgeAnchorPoint(toTarget, node.linkTo.anchor) : null
+  const free = lineNodeFreeEndpoints(node)
+  const start = fromPt || free.start
+  const end = toPt || free.end
+  const r2 = (v) => Math.round(v * 100) / 100
+  if (fromPt && toPt && fromTarget.id !== toTarget.id) {
+    const geo = edgeGeometry(fromTarget, toTarget, node.routing || 'elbow', {
+      fromAnchor: node.linkFrom.anchor,
+      toAnchor: node.linkTo.anchor,
+      offset: node.pathOffset,
+    })
+    return {
+      d: geo.d,
+      start: { x: geo.x1, y: geo.y1 },
+      end: { x: geo.x2, y: geo.y2 },
+      mx: geo.mx,
+      my: geo.my,
+      linkedFrom: true,
+      linkedTo: true,
+      sameTarget: false,
+    }
+  }
+  if (fromPt && toPt && fromTarget.id === toTarget.id) {
+    const shape = fromTarget
+    const tcx = shape.x + shape.w / 2
+    const tcy = shape.y + shape.h / 2
+    const bulge = Math.max(36, Math.min(120, Math.hypot(shape.w, shape.h) * 0.35))
+    const pushOut = (p) => {
+      const dx = p.x - tcx
+      const dy = p.y - tcy
+      const len = Math.hypot(dx, dy) || 1
+      return { x: p.x + (dx / len) * bulge, y: p.y + (dy / len) * bulge }
+    }
+    const c1 = pushOut(fromPt)
+    const c2 = pushOut(toPt)
+    const ctrlMidX = (c1.x + c2.x) / 2
+    const ctrlMidY = (c1.y + c2.y) / 2
+    const mx = 0.125 * fromPt.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * toPt.x
+    const my = 0.125 * fromPt.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * toPt.y
+    return {
+      d: `M${r2(fromPt.x)} ${r2(fromPt.y)} C${r2(c1.x)} ${r2(c1.y)}, ${r2(c2.x)} ${r2(c2.y)}, ${r2(toPt.x)} ${r2(toPt.y)}`,
+      start: { x: fromPt.x, y: fromPt.y },
+      end: { x: toPt.x, y: toPt.y },
+      mx,
+      my,
+      linkedFrom: true,
+      linkedTo: true,
+      sameTarget: true,
+    }
+  }
+  if (!fromPt && !toPt) return null
+  return {
+    d: `M${r2(start.x)} ${r2(start.y)} L${r2(end.x)} ${r2(end.y)}`,
+    start: { x: start.x, y: start.y },
+    end: { x: end.x, y: end.y },
+    mx: (start.x + end.x) / 2,
+    my: (start.y + end.y) / 2,
+    linkedFrom: !!fromPt,
+    linkedTo: !!toPt,
+    sameTarget: false,
+  }
+}
+
+/** 把双端已吸附不同图形的独立连接线转换为普通连线（保留文字/线型/UML/箭头/路由/偏移） */
+export function lineNodeToEdge(node) {
+  if (!node || !node.linkFrom || !node.linkTo) return null
+  if (String(node.linkFrom.id) === String(node.linkTo.id)) return null
+  const edge = {
+    from: String(node.linkFrom.id),
+    to: String(node.linkTo.id),
+    label: String(node.label || ''),
+    fromAnchor: { side: node.linkFrom.anchor.side, t: Number(node.linkFrom.anchor.t) || 0 },
+    toAnchor: { side: node.linkTo.anchor.side, t: Number(node.linkTo.anchor.t) || 0 },
+  }
+  const color = safeColor(node.stroke)
+  if (color) edge.color = color
+  if (BOARD_UML_STYLES.some((s) => s.id === node.uml)) edge.uml = node.uml
+  if (['straight', 'elbow', 'curve'].includes(node.routing)) edge.routing = node.routing
+  if (BOARD_LINE_STYLES.some((l) => l.id === node.lineStyle)) edge.lineStyle = node.lineStyle
+  if (node.arrowStart === true) edge.arrowStart = true
+  if (node.arrowEnd === false) edge.arrowEnd = false
+  if (node.pathOffset && typeof node.pathOffset === 'object') {
+    const px = Number(node.pathOffset.x)
+    const py = Number(node.pathOffset.y)
+    if (Number.isFinite(px) && Number.isFinite(py) && (px || py)) edge.pathOffset = { x: px, y: py }
+  }
+  return edge
+}
+
+/** 图形是否已存在任意连接线（普通连线任一端，或独立连接线任意端点吸附到该图形） */
+export function boardNodeHasConnection(nodes, edges, nodeId) {
+  const id = String(nodeId || '')
+  if (!id) return false
+  if ((edges || []).some((e) => String(e.from) === id || String(e.to) === id)) return true
+  return (nodes || []).some((n) => shapeKindOf(n) === 'line' && ((n.linkFrom && String(n.linkFrom.id) === id) || (n.linkTo && String(n.linkTo.id) === id)))
 }
 
 /* ---------- SVG 渲染（预览 / 导出 PNG / SVG） ---------- */
@@ -2385,6 +2608,7 @@ export function boardSvg(board, opts = {}) {
     : 'width="100%" preserveAspectRatio="xMidYMin meet"'
   const edgeColors = new Set(['#94a3b8'])
   for (const e of edges) if (safeColor(e.color)) edgeColors.add(safeColor(e.color))
+  for (const n of nodes) if (shapeKindOf(n) === 'line') edgeColors.add(safeColor(n.stroke) || '#64748b')
   const markerIdByColor = new Map()
   let markerIdx = 0
   const markerDefs = []
@@ -2396,7 +2620,8 @@ export function boardSvg(board, opts = {}) {
     )
   }
   const umlMarkerIdByKey = new Map()
-  if (edges.some((e) => edgeUmlStyle(e))) {
+  const hasUmlMarker = edges.some((e) => edgeUmlStyle(e)) || nodes.some((n) => shapeKindOf(n) === 'line' && edgeUmlStyle(n))
+  if (hasUmlMarker) {
     for (const color of edgeColors) {
       for (const type of ['triangle-hollow', 'arrow-open', 'diamond-hollow', 'diamond-filled']) {
         const id = `${markerBase}-u${markerIdx++}`
@@ -2497,7 +2722,7 @@ export function boardSvg(board, opts = {}) {
     const rot = Number.isFinite(Number(n.rotation)) ? Number(n.rotation) : 0
     const cx = n.x + n.w / 2
     const cy = n.y + n.h / 2
-    if (rot) out.push(`<g transform="rotate(${rot} ${cx} ${cy})">`)
+    if (rot && shape !== 'line') out.push(`<g transform="rotate(${rot} ${cx} ${cy})">`)
     if (selected) {
       out.push(`<rect x="${n.x - 5}" y="${n.y - 5}" width="${n.w + 10}" height="${n.h + 10}" rx="14" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6 4"></rect>`)
     }
@@ -2509,7 +2734,30 @@ export function boardSvg(board, opts = {}) {
       out.push('</g>')
       continue
     }
-    out.push(shapePrimitive(n, style))
+    let lineGeo = null
+    if (shape === 'line') {
+      lineGeo = lineNodeConnectionGeometry(n, byId)
+      const strokeColor = safeColor(n.stroke) || '#64748b'
+      const markerId = markerIdByColor.get(strokeColor) || markerBase
+      const uml = edgeUmlStyle(n)
+      const umlId = uml ? umlMarkerIdByKey.get(`${strokeColor}|${uml.marker}`) : ''
+      const markerForArrow = umlId || markerId
+      const dashVal = lineNodeDashArray(n)
+      const dashAttr = dashVal ? ` stroke-dasharray="${dashVal}"` : ''
+      const startAttr = n.arrowStart === true ? ` marker-start="url(#${markerForArrow})"` : ''
+      const endAttr = n.arrowEnd === false ? '' : ` marker-end="url(#${markerForArrow})"`
+      let d = ''
+      if (lineGeo) {
+        d = lineGeo.d
+      } else {
+        const ends = lineNodeFreeEndpoints(n)
+        const r2 = (v) => Math.round(v * 100) / 100
+        d = `M${r2(ends.start.x)} ${r2(ends.start.y)} L${r2(ends.end.x)} ${r2(ends.end.y)}`
+      }
+      out.push(`<path d="${d}" fill="none" stroke="${esc(strokeColor)}" stroke-width="1.5" stroke-linejoin="round"${dashAttr}${startAttr}${endAttr} class="board-line-node"></path>`)
+    } else {
+      out.push(shapePrimitive(n, style))
+    }
     const lines = n.lines || wrapLabel(n.label)
     const isTextShape = shape === 'text'
     const lineH = Math.max(12, style.fontSize * style.lineHeight + 2)
@@ -2517,9 +2765,18 @@ export function boardSvg(board, opts = {}) {
     let startX = n.x + n.w / 2
     if (style.textAlign === 'left') startX = isTextShape ? n.x + 8 : n.x + 10
     else if (style.textAlign === 'right') startX = n.x + n.w - 10
-    const startY = isTextShape
+    let startY = isTextShape
       ? n.y + 8 + style.fontSize * 0.85
       : n.y + n.h / 2 - ((lines.length - 1) * lineH) / 2 + style.fontSize * 0.34
+    if (shape === 'line') {
+      if (lineGeo) {
+        startX = lineGeo.mx
+        startY = lineGeo.my + style.fontSize * 0.34 - ((lines.length - 1) * lineH) / 2
+      } else {
+        startX = n.x + n.w / 2
+        startY = n.y + n.h / 2 + style.fontSize * 0.34 - ((lines.length - 1) * lineH) / 2
+      }
+    }
     if (style.textBg) {
       const maxLineW = Math.max(...lines.map((l) => textWidth(l)))
       const bgW = Math.min(n.w - 2, maxLineW + 10)
@@ -2547,7 +2804,7 @@ export function boardSvg(board, opts = {}) {
     })
     if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
     out.push(nodeDescSvg(n, style, rot, cx, cy))
-    if (rot) out.push('</g>')
+    if (rot && shape !== 'line') out.push('</g>')
     out.push('</g>')
   }
   out.push('</svg>')

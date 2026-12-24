@@ -147,17 +147,20 @@
               >{{ fullscreen ? '⤡' : '⛶' }}</button>
 
               <!-- 靠近自动连线 -->
-              <label class="board-tool-btn gap-1 !cursor-pointer" title="拖动图形靠近其它图形时自动连线">
-                <input
-                  type="checkbox"
-                  class="accent-primary-600"
-                  :checked="local.settings.autoConnect !== false"
-                  data-board-auto-connect-toggle
-                  @change="onAutoConnectToggle"
-                />
-                <span class="hidden md:inline">靠近自动连线</span>
-              </label>
-              <label class="board-tool-btn gap-1" title="自动连线触发距离 (px)">
+              <div class="flex flex-col items-start justify-center gap-0.5" data-board-auto-connect-group>
+                <label class="board-tool-btn gap-1 !cursor-pointer" title="拖动图形靠近其它图形时自动连线">
+                  <input
+                    type="checkbox"
+                    class="accent-primary-600"
+                    :checked="local.settings.autoConnect !== false"
+                    data-board-auto-connect-toggle
+                    @change="onAutoConnectToggle"
+                  />
+                  <span class="hidden md:inline">靠近自动连线</span>
+                </label>
+                <span class="text-[9px] leading-none text-gray-400 pl-1 whitespace-nowrap" data-board-auto-connect-hint>图形已有连接线时不触发自动连线</span>
+              </div>
+              <label class="board-tool-btn gap-1 self-start" title="自动连线触发距离 (px)">
                 <span class="hidden md:inline text-gray-500">距离</span>
                 <input
                   type="number"
@@ -483,6 +486,30 @@
                     stroke-dasharray="6 4"
                     marker-end="url(#board-editor-arrow)"
                   />
+                  <!-- 独立连接线端点拖拽预览：实时吸附到目标图形最近锚点 -->
+                  <line
+                    v-if="lineEndpointPreview"
+                    :x1="lineEndpointPreview.x1"
+                    :y1="lineEndpointPreview.y1"
+                    :x2="lineEndpointPreview.x2"
+                    :y2="lineEndpointPreview.y2"
+                    stroke="#2563eb"
+                    stroke-width="1.8"
+                    stroke-dasharray="5 4"
+                    marker-end="url(#board-editor-arrow)"
+                    data-board-line-endpoint-preview
+                  />
+                  <circle
+                    v-if="lineEndpointDrag.active && lineEndpointDrag.targetId && lineEndpointDrag.anchor"
+                    :cx="lineEndpointDrag.snapX"
+                    :cy="lineEndpointDrag.snapY"
+                    :r="Math.max(4, 6 / Math.max(0.25, view.zoom))"
+                    fill="#10b981"
+                    fill-opacity="0.25"
+                    stroke="#10b981"
+                    stroke-width="1.5"
+                    data-board-line-anchor-snap
+                  />
                   <!-- 拖拽图形靠近其它图形时的自动连线虚影 -->
                   <path
                     v-if="autoConnect.active && autoConnect.d"
@@ -564,6 +591,7 @@
                       :stroke-dasharray="ev.dasharray || undefined"
                       :stroke-linecap="ev.lineStyle.id === 'dotted' ? 'round' : undefined"
                       :filter="ev.lineStyle.hand ? 'url(#board-editor-hand)' : undefined"
+                      :marker-start="ev.arrowStart ? `url(#${ev.umlMarker || 'board-editor-arrow'})` : undefined"
                       :marker-end="ev.arrowEnd ? `url(#${ev.umlMarker || 'board-editor-arrow'})` : undefined"
                       :data-board-edge="ev.idx"
                     />
@@ -601,6 +629,52 @@
                   </g>
                 </svg>
 
+                <!-- 独立连接线：已吸附任一端点的连线（随所连图形移动/缩放实时更新） -->
+                <svg
+                  v-if="lineLinkViews.length"
+                  class="board-edges board-line-links"
+                  :width="1"
+                  :height="1"
+                  aria-hidden="true"
+                  style="z-index: 2"
+                >
+                  <g v-for="lv in lineLinkViews" :key="'line-link-' + lv.id">
+                    <path
+                      :d="lv.geo.d"
+                      fill="none"
+                      :stroke="lv.color"
+                      :stroke-width="lv.selected ? 2.6 : 1.8"
+                      :stroke-dasharray="lv.dasharray || undefined"
+                      :marker-start="lv.arrowStart ? `url(#${lv.marker})` : undefined"
+                      :marker-end="lv.arrowEnd ? `url(#${lv.marker})` : undefined"
+                      :data-board-line-link-path="lv.id"
+                    />
+                    <path
+                      :d="lv.geo.d"
+                      class="edge-hit"
+                      :data-board-line-link="lv.id"
+                      @pointerdown.stop="onLineLinkPointerDown(lv.id, $event)"
+                    />
+                    <g
+                      v-if="lv.label"
+                      class="board-edge-label-g"
+                      :transform="`translate(${Math.round(lv.labelX)} ${Math.round(lv.labelY)})`"
+                      @pointerdown.stop="onLineLinkPointerDown(lv.id, $event)"
+                    >
+                      <rect
+                        :x="-(edgeLabelBoxWidth(lv.label) / 2)"
+                        y="-11"
+                        :width="edgeLabelBoxWidth(lv.label)"
+                        height="22"
+                        rx="6"
+                        :fill="lv.selected ? '#eff6ff' : '#ffffff'"
+                        :stroke="lv.selected ? '#3b82f6' : '#cbd5e1'"
+                      />
+                      <text text-anchor="middle" y="4" font-size="11" fill="#475569">{{ lv.label }}</text>
+                    </g>
+                  </g>
+                </svg>
+
                 <!-- 图形节点 -->
                 <div
                   v-for="(n, nodeIndex) in local.nodes"
@@ -617,8 +691,10 @@
                       'is-locked': n.locked === true,
                       'is-dashed': shapeKindOf(n) === 'frame',
                       'is-connect-source': connectFrom === n.id,
-                      'is-connect-target': (connecting.active && connectTargetId === n.id) || (autoConnect.active && autoConnect.to === n.id),
+                      'is-connect-target': (connecting.active && connectTargetId === n.id) || (autoConnect.active && autoConnect.to === n.id) || (lineEndpointDrag.active && lineEndpointDrag.targetId === n.id),
                       'is-auto-connect-target': autoConnect.active && autoConnect.to === n.id,
+                      'is-line-node': isLineNode(n),
+                      'is-linked-line': isLinkedLineNode(n),
                     },
                   ]"
                   :style="nodeStyle(n, nodeIndex)"
@@ -634,8 +710,8 @@
                   @pointerenter="hoverNodeId = n.id"
                   @pointerleave="onNodePointerLeave(n)"
                 >
-                  <!-- 边缘悬停：仅显示红色小点，按住红点拖拽拉出连线到任意图形边缘 -->
-                  <template v-if="!n.locked && editingNodeId !== n.id && edgeHover.active && edgeHover.nodeId === n.id">
+                  <!-- 边缘悬停：仅显示红色小点，按住红点拖拽拉出连线到任意图形边缘（独立连接线不显示连接点小点） -->
+                  <template v-if="!n.locked && editingNodeId !== n.id && !isLineNode(n) && edgeHover.active && edgeHover.nodeId === n.id">
                     <span
                       class="edge-hover-dot"
                       :style="edgeHoverDotStyle"
@@ -763,7 +839,7 @@
                     <svg v-if="isLifelineKind(n)" class="node-shape-svg" :viewBox="`0 0 ${n.w} ${n.h}`" :width="n.w" :height="n.h" aria-hidden="true">
                       <g v-html="lifelineSvgInner(n, n.w, n.h)"></g>
                     </svg>
-                    <svg v-else-if="isSpecialShape(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <svg v-else-if="isSpecialShape(n) && !isLinkedLineNode(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                       <path
                         v-for="(p, pi) in shapePathsFor(n)"
                         :key="pi"
@@ -772,13 +848,14 @@
                         :opacity="p.opacity ?? 1"
                         :stroke="nodeResolvedStyle(n).stroke"
                         :stroke-dasharray="lineNodeDash(n)"
-                        :marker-start="shapeKindOf(n) === 'line' && n.arrowStart ? 'url(#board-editor-arrow)' : undefined"
+                        :marker-start="shapeKindOf(n) === 'line' && n.arrowStart ? `url(#${lineNodeMarker(n)})` : undefined"
                         :marker-end="shapeKindOf(n) === 'line' && n.arrowEnd !== false ? `url(#${lineNodeMarker(n)})` : undefined"
                         stroke-width="1.5"
                         vector-effect="non-scaling-stroke"
                         stroke-linejoin="round"
                       />
                     </svg>
+                    <svg v-else-if="isLinkedLineNode(n)" class="node-line-link-placeholder" viewBox="0 0 1 1" aria-hidden="true"></svg>
                     <div v-else class="node-box" :style="nodeBoxStyle(n)"></div>
 
                     <textarea
@@ -800,7 +877,7 @@
                       @keydown.shift.enter.prevent
                       @blur="commitLabelEdit(n)"
                     ></textarea>
-                    <div v-else-if="!isDescOnlyKind(n) && !isLifelineKind(n)" class="node-label" :style="nodeLabelStyle(n)">
+                    <div v-else-if="!isDescOnlyKind(n) && !isLifelineKind(n) && !isLinkedLineNode(n)" class="node-label" :style="nodeLabelStyle(n)">
                       <span class="node-label-text" :style="nodeLabelTextStyle(n)" data-board-node-label>{{ n.label }}</span>
                     </div>
                   </template>
@@ -886,8 +963,8 @@
 
                   <span v-if="n.locked" class="node-lock-badge" title="已锁定">🔒</span>
 
-                  <!-- 缩放手柄 -->
-                  <template v-if="selectedIds.size === 1 && isNodeSelected(n.id) && !n.locked && editingNodeId !== n.id">
+                  <!-- 缩放手柄（独立连接线仅提供两端端点控制点，不显示普通缩放手柄） -->
+                  <template v-if="selectedIds.size === 1 && isNodeSelected(n.id) && !n.locked && editingNodeId !== n.id && !isLineNode(n)">
                     <span
                       v-for="dir in RESIZE_DIRS"
                       :key="dir"
@@ -898,9 +975,9 @@
                     ></span>
                   </template>
 
-                  <!-- 旋转按钮 -->
+                  <!-- 旋转按钮（独立连接线不显示） -->
                   <button
-                    v-if="selectedIds.size === 1 && isNodeSelected(n.id) && !n.locked && editingNodeId !== n.id"
+                    v-if="selectedIds.size === 1 && isNodeSelected(n.id) && !n.locked && editingNodeId !== n.id && !isLineNode(n)"
                     type="button"
                     class="rotate-handle"
                     title="按住拖动旋转"
@@ -936,8 +1013,8 @@
                     >✕</button>
                   </template>
 
-                  <!-- 四边 + 号：新建图形并自动连接（思维导图/竖列思维导图/树形图不显示） -->
-                  <template v-if="!n.locked && !isMindKind(n) && editingNodeId !== n.id && (hoverNodeId === n.id || isNodeSelected(n.id))">
+                  <!-- 四边 + 号：新建图形并自动连接（思维导图/竖列思维导图/树形图/独立连接线不显示） -->
+                  <template v-if="!n.locked && !isMindKind(n) && !isLineNode(n) && editingNodeId !== n.id && (hoverNodeId === n.id || isNodeSelected(n.id))">
                     <button
                       v-for="side in ['top', 'right', 'bottom', 'left']"
                       :key="side"
@@ -953,6 +1030,36 @@
 
                 </div>
               </div>
+
+              <!-- 独立连接线端点控制点：选中独立连接线时显示于两端（大命中区 + 拖拽吸附） -->
+              <svg
+                v-if="lineNodeHandles.length"
+                class="board-edges board-line-handles"
+                :width="1"
+                :height="1"
+                aria-hidden="true"
+                style="z-index: 20"
+              >
+                <g v-for="h in lineNodeHandles" :key="'line-endpoint-' + h.end">
+                  <circle
+                    :cx="h.x"
+                    :cy="h.y"
+                    :r="h.hitR"
+                    class="line-endpoint-hit"
+                    :data-board-line-endpoint-hit="h.end"
+                    @pointerdown.stop="startLineEndpointDrag(selectedNode.id, h.end, $event)"
+                  />
+                  <circle
+                    :cx="h.x"
+                    :cy="h.y"
+                    :r="h.r"
+                    class="edge-endpoint line-endpoint"
+                    :data-board-line-endpoint="h.end"
+                    @pointerdown.stop="startLineEndpointDrag(selectedNode.id, h.end, $event)"
+                  />
+                  <circle :cx="h.x" :cy="h.y" :r="Math.max(1.5, h.r * 0.35)" class="line-endpoint-dot" />
+                </g>
+              </svg>
 
               <!-- 连线文字双击编辑框（显示在双击位置） -->
               <input
@@ -1347,7 +1454,131 @@
               </div>
 
               <div class="flex-1 min-h-0 overflow-y-auto">
-                <template v-if="selectedNode">
+                <template v-if="selectedLineNode">
+                  <div class="p-3 space-y-3" data-board-line-panel>
+                    <div v-if="selectedLineNode.locked" class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-700">
+                      <span>🔒 已锁定，不可编辑</span>
+                      <button type="button" class="board-mini-btn" data-board-unlock-button @click="toggleLockSelection(false)">解锁</button>
+                    </div>
+                    <label class="block">
+                      <span class="board-field-label">连线文字</span>
+                      <input
+                        :value="selectedLineNode.label || ''"
+                        type="text"
+                        maxlength="60"
+                        placeholder="可选标签"
+                        class="board-field-input"
+                        :disabled="selectedLineNode.locked"
+                        data-board-line-label-input
+                        data-board-edge-label-input
+                        @input="onLineNodeLabelInput"
+                        @change="pushHistory"
+                      />
+                    </label>
+                    <label class="block">
+                      <span class="board-field-label">连线样式</span>
+                      <select
+                        class="board-field-select"
+                        :value="lineNodeRoutingValue"
+                        :disabled="selectedLineNode.locked"
+                        data-board-line-routing
+                        data-board-edge-routing
+                        @change="applyLineNodeRouting($event.target.value)"
+                      >
+                        <option value="curve">曲线</option>
+                        <option value="straight">直线</option>
+                        <option value="elbow">折线</option>
+                      </select>
+                    </label>
+                    <div class="block">
+                      <span class="board-field-label">线条类型</span>
+                      <div class="relative" data-board-dropdown>
+                        <button
+                          type="button"
+                          class="board-field-select flex items-center justify-between w-full"
+                          :disabled="selectedLineNode.locked"
+                          data-board-line-linestyle-trigger
+                          data-board-edge-linestyle-trigger
+                          @pointerdown.stop
+                          @click.stop="toggleDropdown('lineNodeLineStyle')"
+                        >
+                          <svg class="w-7 h-3 shrink-0" viewBox="0 0 36 8" aria-hidden="true"><line x1="2" y1="4" x2="34" y2="4" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="lineStyleDash(lineNodeLineStyleId)" :stroke-linecap="lineNodeLineStyleId === 'dotted' ? 'round' : 'butt'" /></svg>
+                          <span class="flex-1 text-left ml-1">{{ lineStyleLabel(lineNodeLineStyleId) }}</span>
+                          <span class="text-gray-400">▾</span>
+                        </button>
+                        <div v-if="openDropdown === 'lineNodeLineStyle'" class="board-dropdown-menu left-0 right-0" data-board-line-linestyle-menu data-board-edge-linestyle-menu @click.stop>
+                          <button
+                            v-for="ls in BOARD_LINE_STYLES"
+                            :key="'lnls-' + ls.id"
+                            type="button"
+                            class="board-dropdown-item gap-2"
+                            :class="lineNodeLineStyleId === ls.id ? 'is-active' : ''"
+                            :data-board-node-linestyle="ls.id"
+                            :data-board-edge-linestyle-option="ls.id"
+                            @click="applyLineNodeLineStyle(ls.id)"
+                          >
+                            <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 8" aria-hidden="true"><line x1="2" y1="4" x2="38" y2="4" stroke="currentColor" stroke-width="1.5" :stroke-dasharray="ls.dash" :stroke-linecap="ls.id === 'dotted' ? 'round' : 'butt'" /></svg>
+                            <span>{{ ls.label }}</span>
+                          </button>
+                          <div class="board-dropdown-title mt-1 border-t border-surface-100 pt-1">UML 关系</div>
+                          <button
+                            v-for="us in BOARD_UML_STYLES"
+                            :key="'lnuml-' + us.id"
+                            type="button"
+                            class="board-dropdown-item gap-2"
+                            :class="lineNodeUmlId === us.id ? 'is-active' : ''"
+                            :title="us.hint"
+                            :data-board-line-uml-option="us.id"
+                            :data-board-edge-uml-option="us.id"
+                            @click="applyLineNodeUml(us.id)"
+                          >
+                            <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" /><polygon v-if="us.marker === 'triangle-hollow'" points="30,1 39,5 30,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-hollow'" points="28,5 33,1 39,5 33,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-filled'" points="28,5 33,1 39,5 33,9" fill="currentColor" /><polyline v-else points="30,2 39,5 30,8" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+                            <span class="flex-1 text-left">{{ us.label }}</span>
+                            <span class="text-[9px] text-gray-400 truncate max-w-[90px]">{{ us.hint.split('：')[1] || '' }}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <select
+                        class="board-field-select mt-1.5"
+                        :value="lineNodeUmlId"
+                        :disabled="selectedLineNode.locked"
+                        data-board-line-uml
+                        @change="applyLineNodeUml($event.target.value)"
+                      >
+                        <option value="">UML 样式（无）</option>
+                        <option v-for="us in BOARD_UML_STYLES" :key="'lnu-' + us.id" :value="us.id">{{ us.label }} — {{ us.hint }}</option>
+                      </select>
+                    </div>
+                    <label class="block">
+                      <span class="board-field-label">颜色</span>
+                      <input
+                        type="color"
+                        class="board-color-input"
+                        :disabled="selectedLineNode.locked"
+                        :value="colorInputValue(selectedLineNode.stroke || '#64748b', '#64748b')"
+                        data-board-line-color
+                        data-board-edge-color
+                        @input="onLineNodeColorInput"
+                        @change="pushHistory"
+                      />
+                    </label>
+                    <div class="flex flex-wrap items-center gap-3 text-[11px] text-gray-600">
+                      <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input type="checkbox" class="accent-primary-600" :checked="selectedLineNode.arrowStart === true" :disabled="selectedLineNode.locked" data-board-line-arrow-start data-board-edge-arrow-start @change="onLineNodeFlagChange('arrowStart', $event.target.checked)" />
+                        起点箭头
+                      </label>
+                      <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input type="checkbox" class="accent-primary-600" :checked="selectedLineNode.arrowEnd !== false" :disabled="selectedLineNode.locked" data-board-line-arrow-end data-board-edge-arrow-end @change="onLineNodeFlagChange('arrowEnd', $event.target.checked)" />
+                        终点箭头
+                      </label>
+                    </div>
+                    <p class="text-[10px] text-gray-400 leading-4">拖动两端端点可吸附连接图形；起点与终点分别连接图形后自动转为普通连线，可继续拖动路径、重连与切换路由。</p>
+                    <div class="pt-1">
+                      <button type="button" class="board-tool-btn board-tool-danger w-full justify-center !text-[11px]" :disabled="selectedLineNode.locked" data-board-line-delete data-board-edge-delete data-board-delete-panel @click="deleteSelection">🗑 删除连线</button>
+                    </div>
+                  </div>
+                </template>
+                <template v-else-if="selectedNode">
                   <div class="p-3 space-y-3">
                     <div v-if="selectedNode.locked" class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-700">
                       <span>🔒 已锁定，不可编辑</span>
@@ -1671,10 +1902,14 @@
                     </label>
                     <div class="flex flex-wrap items-center gap-3 text-[11px] text-gray-600">
                       <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input type="checkbox" class="accent-primary-600" :checked="selectedEdge.arrowStart === true" data-board-edge-arrow-start @change="onEdgeFlagChange('arrowStart', $event.target.checked)" />
+                        起点箭头
+                      </label>
+                      <label class="flex items-center gap-1.5 cursor-pointer select-none">
                         <input type="checkbox" class="accent-primary-600" :checked="selectedEdge.arrowEnd !== false" data-board-edge-arrow-end @change="onEdgeFlagChange('arrowEnd', $event.target.checked)" />
                         终点箭头
                       </label>
-                      <span class="text-[10px] text-gray-400">连接线箭头固定从外部指向图形内部</span>
+                      <span class="text-[10px] text-gray-400">连接图形时箭头由外部指向图形内部</span>
                     </div>
                     <p class="text-[10px] text-gray-400 leading-4">双击画布中的连线可在双击位置编辑文字；拖动连线上的文字标签可调整位置。</p>
                     <div class="pt-1">
@@ -1918,6 +2153,13 @@ import {
   edgeGeometry,
   edgeLineStyle,
   edgeUmlStyle,
+  boardNodeHasConnection,
+  lineNodeConnectionGeometry,
+  lineNodeDashArray,
+  lineNodeFreeEndpoints,
+  lineNodeHasLink,
+  lineNodeToEdge,
+  nearestAnchorOnNode,
   getBoardTemplate,
   getShapeMeta,
   isCompositeKind,
@@ -2053,6 +2295,21 @@ const resizing = reactive({ active: false, nodeId: '', dir: '', moved: false, st
 const rotating = reactive({ active: false, nodeId: '', startAngle: 0, orig: 0, moved: false })
 const connecting = reactive({ active: false, from: '', x1: 0, y1: 0, x2: 0, y2: 0 })
 const reconnect = reactive({ active: false, edgeIdx: -1, end: 'to', x: 0, y: 0 })
+// 独立连接线图形端点拖拽吸附（start/end 分别可连接不同或同一图形）
+const lineEndpointDrag = reactive({
+  active: false,
+  nodeId: '',
+  end: 'start',
+  x: 0,
+  y: 0,
+  startX: 0,
+  startY: 0,
+  moved: false,
+  targetId: '',
+  anchor: null,
+  snapX: 0,
+  snapY: 0,
+})
 // 图形边缘悬停：红色小点 + 大＋号（拖拽拉出连线）
 const edgeHover = reactive({ active: false, nodeId: '', side: '', t: 0.5 })
 // 拖动整条连线调整路径偏移
@@ -2142,6 +2399,10 @@ const selectedEdge = computed(() => (
     ? local.edges[selectedEdgeIdx.value]
     : null
 ))
+const selectedLineNode = computed(() => {
+  const n = selectedNode.value
+  return n && shapeKindOf(n) === 'line' ? n : null
+})
 const hasSelection = computed(() => selectedIds.value.size > 0 || selectedEdgeIdx.value >= 0)
 const writableSelection = computed(() => selectedNodes.value.some((n) => !n.locked))
 const canDeleteSelection = computed(() => {
@@ -2192,6 +2453,21 @@ const currentEdgeLineStyle = computed(() => {
 const currentEdgeUml = computed(() => {
   const edges = targetEdges()
   return edges.length ? (edges[0].uml || '') : ''
+})
+const lineNodeUmlId = computed(() => selectedLineNode.value?.uml || '')
+const lineNodeRoutingValue = computed(() => {
+  const r = selectedLineNode.value?.routing
+  return ['straight', 'elbow', 'curve'].includes(r) ? r : 'elbow'
+})
+const lineNodeLineStyleId = computed(() => {
+  const n = selectedLineNode.value
+  if (!n) return 'solid'
+  if (BOARD_LINE_STYLES.some((l) => l.id === n.lineStyle)) return n.lineStyle
+  if (n.uml) {
+    const uml = edgeUmlStyle(n)
+    if (uml) return uml.dash ? 'dashed' : 'solid'
+  }
+  return 'solid'
 })
 const depthMap = computed(() => {
   const parent = new Map()
@@ -2402,6 +2678,19 @@ function isSwimlaneNode(n) {
 }
 function isSpecialShape(n) {
   return !isCompositeKind(n.kind) && shapeEditorPaths(n).length > 0
+}
+function isLineNode(n) {
+  return !!n && shapeKindOf(n) === 'line'
+}
+function isLinkedLineNode(n) {
+  return isLineNode(n) && lineNodeHasLink(n)
+}
+function isLineLinkTarget(n, excludeId = '') {
+  if (!n || n.id === excludeId) return false
+  const shape = shapeKindOf(n)
+  if (shape === 'line' || shape === 'lane_divider_h' || shape === 'lane_divider_v') return false
+  if (isMindKind(n)) return false
+  return true
 }
 function isCompositeNode(n) {
   return isCompositeKind(n.kind)
@@ -2651,10 +2940,7 @@ function edgeLabelBoxWidth(text) {
 /** 独立连接线 / 分割线：线条样式与 UML 样式的虚线 */
 function lineNodeDash(n) {
   const kind = shapeKindOf(n)
-  if (kind === 'line' && n.uml) {
-    const u = BOARD_UML_STYLES.find((x) => x.id === n.uml)
-    if (u) return u.dash || undefined
-  }
+  if (kind === 'line') return lineNodeDashArray(n)
   if (NODE_LINE_STYLE_KINDS.includes(kind)) {
     const ls = BOARD_LINE_STYLES.find((l) => l.id === n.lineStyle)
     if (ls) return ls.dash || undefined
@@ -2728,9 +3014,9 @@ const edgeViews = computed(() => {
       lineStyle: ls,
       umlMarker: uml ? `board-editor-uml-${uml.marker}` : '',
       dasharray: umlDash !== undefined ? umlDash : ls.dash,
-      // 箭头强制从外部指向目标图形内部：仅在终点显示箭头，不显示起点箭头
+      // 普通连线：终点箭头默认开启；起点箭头按连接属性开关（连接图形时由外部指向内部）
       arrowEnd: edge.arrowEnd !== false,
-      arrowStart: false,
+      arrowStart: edge.arrowStart === true,
       labelX: geo.mx + offX,
       labelY: geo.my + offY,
     })
@@ -2752,6 +3038,58 @@ const edgeLayers = computed(() => {
   return Array.from(grouped.entries())
     .sort((a, b) => a[0] - b[0])
     .map(([z, edges]) => ({ z, edges }))
+})
+/** 独立连接线：已吸附任一端点的连线几何视图（世界坐标，覆盖在画布上并随图形移动实时更新） */
+const lineLinkViews = computed(() => {
+  const byId = new Map(local.nodes.map((n) => [n.id, n]))
+  const out = []
+  for (const n of local.nodes) {
+    if (!isLinkedLineNode(n)) continue
+    const geo = lineNodeConnectionGeometry(n, byId)
+    if (!geo) continue
+    const st = styleOf(n)
+    out.push({
+      id: n.id,
+      node: n,
+      geo,
+      selected: selectedIds.value.size === 1 && selectedIds.value.has(n.id) && !editingNodeId.value,
+      color: st.stroke || '#64748b',
+      dasharray: lineNodeDash(n) || undefined,
+      arrowStart: n.arrowStart === true,
+      arrowEnd: n.arrowEnd !== false,
+      marker: lineNodeMarker(n),
+      label: String(n.label || ''),
+      labelX: geo.mx,
+      labelY: geo.my,
+    })
+  }
+  return out
+})
+/** 独立连接线选中时的两个端点拖拽控制点（世界坐标；尺寸随画布缩放反向补偿保证命中） */
+const lineNodeHandles = computed(() => {
+  const n = selectedLineNode.value
+  if (!n || n.locked || editingNodeId.value) return []
+  const byId = new Map(local.nodes.map((x) => [x.id, x]))
+  const geo = lineNodeConnectionGeometry(n, byId) || lineNodeFreeEndpoints(n)
+  const z = Math.max(0.25, view.zoom || 1)
+  const r = Math.max(3.5, 6 / z)
+  const hitR = Math.max(9, 15 / z)
+  return [
+    { end: 'start', x: geo.start.x, y: geo.start.y, r, hitR },
+    { end: 'end', x: geo.end.x, y: geo.end.y, r, hitR },
+  ]
+})
+const lineEndpointPreview = computed(() => {
+  if (!lineEndpointDrag.active) return null
+  const n = local.nodes.find((x) => x.id === lineEndpointDrag.nodeId)
+  if (!n) return null
+  const byId = new Map(local.nodes.map((x) => [x.id, x]))
+  const geo = lineNodeConnectionGeometry(n, byId) || lineNodeFreeEndpoints(n)
+  const other = lineEndpointDrag.end === 'start' ? geo.end : geo.start
+  const targetPoint = lineEndpointDrag.targetId && lineEndpointDrag.anchor
+    ? { x: lineEndpointDrag.snapX, y: lineEndpointDrag.snapY }
+    : { x: lineEndpointDrag.x, y: lineEndpointDrag.y }
+  return { x1: other.x, y1: other.y, x2: targetPoint.x, y2: targetPoint.y }
 })
 const connectPreview = computed(() => {
   if (connecting.active) return { x1: connecting.x1, y1: connecting.y1, x2: connecting.x2, y2: connecting.y2 }
@@ -2863,7 +3201,7 @@ function mapNode(n) {
     w: Math.round(Number(raw.w) || 100),
     h: Math.round(Number(raw.h) || 60),
   }
-  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'labelW', 'desc', 'titleBg', 'titleFontSize', 'titleColor', 'titleBold', 'headerFontSize', 'headerColor', 'headerBold']) {
+  for (const k of ['fill', 'stroke', 'textColor', 'textBg', 'fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'textAlign', 'textDir', 'lineHeight', 'letterSpacing', 'lineStyle', 'rotation', 'locked', 'image', 'table', 'chart', 'gantt', 'pools', 'swimlaneTitle', 'titleHidden', 'titleLine', 'headerH', 'labelW', 'desc', 'titleBg', 'titleFontSize', 'titleColor', 'titleBold', 'headerFontSize', 'headerColor', 'headerBold', 'uml', 'arrowStart', 'arrowEnd', 'routing', 'pathOffset', 'linkFrom', 'linkTo']) {
     if (raw[k] !== undefined) node[k] = JSON.parse(JSON.stringify(raw[k]))
   }
   return node
@@ -2944,6 +3282,7 @@ function clearTransient() {
   edgeLabelDrag.edgeIdx = -1
   edgePathDrag.active = false
   edgePathDrag.edgeIdx = -1
+  resetLineEndpointDrag()
   edgePathDrag.moved = false
   edgePathDrag.had = false
   clearEdgeHover()
@@ -3311,7 +3650,7 @@ function clearEdgeHover() {
 }
 function onNodeEdgeHoverMove(n, event) {
   if (!props.open) return
-  if (n.locked || editingNodeId.value === n.id || isMindKind(n)) { clearEdgeHover(); return }
+  if (n.locked || editingNodeId.value === n.id || isMindKind(n) || isLineNode(n)) { clearEdgeHover(); return }
   // 从边缘＋号拖出连线期间保持锚点/＋号显示，避免鼠标移到＋号上或开始拖动时闪烁消失
   if (plusDrag.active && plusDrag.hoverMode) return
   if (dragging.active || resizing.active || rotating.active || panning.active || marquee.active || plusDrag.active || connecting.active || edgePathDrag.active || edgeLabelDrag.active || titleLineDrag.active || subLineDrag.active || laneResize.active || labelResize.active || tableResize.active || cellDrag.active) {
@@ -3530,9 +3869,8 @@ function updateAutoConnect(primaryId) {
   }
   const NO_AUTO_CONNECT = new Set(['lane_divider_h', 'lane_divider_v', 'line'])
   if (NO_AUTO_CONNECT.has(shapeKindOf(from)) || isMindKind(from)) { if (autoConnect.active) clearAutoConnect(); return }
-  // 仅当当前拖拽图形尚无任何连接线时才允许靠近自动连线；已有连接线不触发自动靠连
-  const hasAnyEdge = local.edges.some((e) => e.from === from.id || e.to === from.id)
-  if (hasAnyEdge) { if (autoConnect.active) clearAutoConnect(); return }
+  // 仅当当前拖拽图形尚无任何连接线（含独立连接线吸附）时才允许靠近自动连线；已有连接线不触发自动靠连
+  if (boardNodeHasConnection(local.nodes, local.edges, from.id)) { if (autoConnect.active) clearAutoConnect(); return }
   const maxDist = Math.min(240, Math.max(8, Number(local.settings.autoConnectDist) || AUTO_CONNECT_DIST))
   let best = null
   const vpRect = viewportEl.value?.getBoundingClientRect()
@@ -3541,6 +3879,8 @@ function updateAutoConnect(primaryId) {
     if (NO_AUTO_CONNECT.has(shapeKindOf(target)) || isMindKind(target)) continue
     if (target.locked) continue
     if (dragging.originIds.includes(target.id)) continue
+    // 目标图形同样要求不存在任何连接线，避免向已有连线图形触发自动连线虚影
+    if (boardNodeHasConnection(local.nodes, local.edges, target.id)) continue
     const linked = local.edges.some((e) => (e.from === from.id && e.to === target.id) || (e.from === target.id && e.to === from.id))
     if (linked) continue
     const gapX = Math.max(0, Math.max(from.x - (target.x + target.w), target.x - (from.x + from.w)))
@@ -4733,6 +5073,194 @@ function startReconnect(edgeIdx, end, event) {
   reconnect.x = w.x
   reconnect.y = w.y
 }
+
+/* ---------- 独立连接线图形：端点拖拽吸附 / 转普通连线 ---------- */
+
+function isLineLinkTargetAt(n, excludeId) {
+  return !!n && isLineLinkTarget(n, excludeId)
+}
+
+/** 指针下的合法图形目标（优先真实 DOM 命中，再按世界坐标几何兜底） */
+function lineLinkTargetAt(excludeId, clientX, clientY, w) {
+  const point = w || toWorld(clientX, clientY)
+  const el = document.elementFromPoint?.(clientX, clientY)
+  const hitEl = el?.closest?.('[data-board-node]')
+  if (hitEl) {
+    const id = hitEl.getAttribute('data-board-node') || ''
+    const node = local.nodes.find((n) => n.id === id)
+    if (isLineLinkTargetAt(node, excludeId)) return node
+  }
+  const tol = 12 / Math.max(0.25, view.zoom || 1)
+  for (let i = local.nodes.length - 1; i >= 0; i--) {
+    const n = local.nodes[i]
+    if (!isLineLinkTargetAt(n, excludeId)) continue
+    // 以旋转前的包围盒 + 容差判定，缩放画布时始终可命中
+    if (point.x >= n.x - tol && point.x <= n.x + n.w + tol && point.y >= n.y - tol && point.y <= n.y + n.h + tol) return n
+  }
+  return null
+}
+
+function resetLineEndpointDrag() {
+  lineEndpointDrag.active = false
+  lineEndpointDrag.nodeId = ''
+  lineEndpointDrag.end = 'start'
+  lineEndpointDrag.moved = false
+  lineEndpointDrag.targetId = ''
+  lineEndpointDrag.anchor = null
+}
+
+/** 平移/旋转独立连接线节点，使两个端点精确落在 startPt → endPt（路径端点按 2%~98% 内缩补偿） */
+function setLineNodeGeometry(node, startPt, endPt) {
+  if (!node || !startPt || !endPt) return
+  const dx = endPt.x - startPt.x
+  const dy = endPt.y - startPt.y
+  const dist = Math.hypot(dx, dy)
+  const span = Math.max(18, dist / 0.96)
+  const cx = (startPt.x + endPt.x) / 2
+  const cy = (startPt.y + endPt.y) / 2
+  const h = Math.max(12, Math.round(Number(node.h) || 24))
+  node.w = Math.round(span * 100) / 100
+  node.h = h
+  node.x = Math.round((cx - span / 2) * 100) / 100
+  node.y = Math.round((cy - h / 2) * 100) / 100
+  const angle = Math.round((Math.atan2(dy, dx) * 180 / Math.PI) * 10) / 10
+  if (angle) node.rotation = angle
+  else delete node.rotation
+}
+
+/** 独立连接线节点双端吸附不同图形后转普通连线，保留文字/样式/UML/箭头/路由/偏移并自动选中 */
+function convertLineNodeToEdge(node) {
+  const edgeData = lineNodeToEdge(node)
+  if (!edgeData) return false
+  const fromNode = local.nodes.find((n) => n.id === edgeData.from)
+  const toNode = local.nodes.find((n) => n.id === edgeData.to)
+  if (!fromNode || !toNode) return false
+  const nodeId = node.id
+  local.nodes = local.nodes.filter((n) => n.id !== nodeId)
+  local.edges = local.edges.filter((e) => e.from !== nodeId && e.to !== nodeId)
+  const edge = makeEdge(edgeData.from, edgeData.to, edgeData)
+  local.edges.push(edge)
+  selectedIds.value = new Set()
+  selectedEdgeIdx.value = local.edges.length - 1
+  editingNodeId.value = ''
+  connectFrom.value = ''
+  clearEdgeHover()
+  clearAutoConnect()
+  pushHistory()
+  return true
+}
+
+function startLineEndpointDrag(nodeId, end, event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  const node = local.nodes.find((n) => n.id === nodeId)
+  if (!node || node.locked || !isLineNode(node)) return
+  event.stopPropagation()
+  event.preventDefault()
+  closeMenus()
+  if (edgeLabelEdit.active) commitEdgeLabelEdit()
+  if (editingNodeId.value) commitLabelEditById(editingNodeId.value)
+  selectedIds.value = new Set([nodeId])
+  selectedEdgeIdx.value = -1
+  connectFrom.value = ''
+  clearEdgeHover()
+  clearAutoConnect()
+  const w = toWorld(event.clientX, event.clientY)
+  lineEndpointDrag.active = true
+  lineEndpointDrag.nodeId = nodeId
+  lineEndpointDrag.end = end === 'start' ? 'start' : 'end'
+  lineEndpointDrag.x = w.x
+  lineEndpointDrag.y = w.y
+  lineEndpointDrag.startX = event.clientX
+  lineEndpointDrag.startY = event.clientY
+  lineEndpointDrag.moved = false
+  lineEndpointDrag.targetId = ''
+  lineEndpointDrag.anchor = null
+}
+
+function updateLineEndpointDrag(event) {
+  if (!lineEndpointDrag.active) return
+  const w = toWorld(event.clientX, event.clientY)
+  lineEndpointDrag.x = w.x
+  lineEndpointDrag.y = w.y
+  if (!lineEndpointDrag.moved && Math.hypot(event.clientX - lineEndpointDrag.startX, event.clientY - lineEndpointDrag.startY) > 2) {
+    lineEndpointDrag.moved = true
+  }
+  const node = local.nodes.find((n) => n.id === lineEndpointDrag.nodeId)
+  if (!node) { resetLineEndpointDrag(); return }
+  const target = lineLinkTargetAt(node.id, event.clientX, event.clientY, w)
+  if (target) {
+    const anchor = hoverEdgeAnchorAt(target, event.clientX, event.clientY, 48) || nearestAnchorOnNode(target, w)
+    lineEndpointDrag.targetId = target.id
+    lineEndpointDrag.anchor = anchor
+    const pt = edgeAnchorPoint(target, anchor) || { x: w.x, y: w.y }
+    lineEndpointDrag.snapX = pt.x
+    lineEndpointDrag.snapY = pt.y
+  } else {
+    lineEndpointDrag.targetId = ''
+    lineEndpointDrag.anchor = null
+  }
+}
+
+function finishLineEndpointDrag(event, cancelled = false) {
+  if (!lineEndpointDrag.active) return
+  const drag = { ...lineEndpointDrag, anchor: lineEndpointDrag.anchor ? { ...lineEndpointDrag.anchor } : null }
+  resetLineEndpointDrag()
+  if (cancelled) return
+  const node = local.nodes.find((n) => n.id === drag.nodeId)
+  if (!node || !isLineNode(node)) return
+  const w = toWorld(event.clientX, event.clientY)
+  const byId = new Map(local.nodes.map((n) => [n.id, n]))
+  const oldGeo = lineNodeConnectionGeometry(node, byId) || lineNodeFreeEndpoints(node)
+  const oldOther = drag.end === 'start' ? oldGeo.end : oldGeo.start
+  const target = drag.targetId ? local.nodes.find((n) => n.id === drag.targetId) : null
+  if (target && isLineLinkTarget(target, node.id)) {
+    const anchor = drag.anchor || nearestAnchorOnNode(target, w)
+    if (!anchor) return
+    const anchorPt = edgeAnchorPoint(target, anchor) || w
+    if (drag.end === 'start') node.linkFrom = { id: target.id, anchor }
+    else node.linkTo = { id: target.id, anchor }
+    if (node.linkFrom && node.linkTo) {
+      if (String(node.linkFrom.id) !== String(node.linkTo.id)) {
+        convertLineNodeToEdge(node)
+        return
+      }
+      // 双端吸附同一图形：保留为独立连接线（外环回线），同步节点包围盒便于选中框/缩放
+      const pA = edgeAnchorPoint(target, node.linkFrom.anchor)
+      const pB = edgeAnchorPoint(target, node.linkTo.anchor)
+      if (pA && pB) setLineNodeGeometry(node, pA, pB)
+      pushHistory()
+      return
+    }
+    // 仅一端吸附：另一端保持自由端点；节点几何按吸附锚点与自由端点重新对齐
+    if (drag.end === 'start') setLineNodeGeometry(node, anchorPt, oldOther)
+    else setLineNodeGeometry(node, oldOther, anchorPt)
+    pushHistory()
+    return
+  }
+  // 拖到空白/画布外松开：断开该端吸附并保持自由端点状态（位置落在松开点）
+  if (drag.end === 'start') delete node.linkFrom
+  else delete node.linkTo
+  const dropPt = { x: w.x, y: w.y }
+  if (drag.end === 'start') setLineNodeGeometry(node, dropPt, oldOther)
+  else setLineNodeGeometry(node, oldOther, dropPt)
+  pushHistory()
+}
+
+/** 点击已吸附的独立连接线路径：选中该连接线以显示端点控制点与连接属性 */
+function onLineLinkPointerDown(nodeId, event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  const node = local.nodes.find((n) => n.id === nodeId)
+  if (!node) return
+  event.stopPropagation()
+  event.preventDefault()
+  closeMenus()
+  if (edgeLabelEdit.active) commitEdgeLabelEdit()
+  if (editingNodeId.value) commitLabelEditById(editingNodeId.value)
+  selectedIds.value = new Set([nodeId])
+  selectedEdgeIdx.value = -1
+  connectFrom.value = ''
+  clearEdgeHover()
+}
 function beginDuplicateDrag() {
   const oldIds = dragging.originIds.filter((id) => local.nodes.some((n) => n.id === id))
   dragging.duplicateSourceIds = [...oldIds]
@@ -5026,6 +5554,10 @@ function onWindowPointerMove(event) {
     connecting.x2 = w.x
     connecting.y2 = w.y
     connectTargetId.value = nodeIdAt(event.clientX, event.clientY, connecting.from)
+    return
+  }
+  if (lineEndpointDrag.active) {
+    updateLineEndpointDrag(event)
     return
   }
   if (reconnect.active) {
@@ -5361,6 +5893,11 @@ function onWindowPointerUp(event) {
       }
       createEdge(from, target, extra)
     }
+    return
+  }
+  if (lineEndpointDrag.active) {
+    finishLineEndpointDrag(event, cancelled)
+    guides.value = []
     return
   }
   if (reconnect.active) {
@@ -6098,25 +6635,63 @@ function applyEdgeUml(id) {
   for (const e of edges) {
     if (!id || e.uml === id) delete e.uml
     else e.uml = id
-    if (spec) {
+    if (spec && e.uml) {
       e.lineStyle = spec.dash ? 'dashed' : 'solid'
       if (spec.dash) e.dashed = true
       else delete e.dashed
-      delete e.arrowStart
-      e.arrowEnd = true
     }
   }
   pushHistory()
 }
-/** 独立连接线图形的 UML 样式设置 */
+/** 独立连接线图形的 UML 样式设置（与普通连线一致：再次点击/清空取消，保留起止箭头开关） */
 function applyLineNodeUml(umlId) {
-  const n = selectedNode.value
+  const n = selectedLineNode.value
+  openDropdown.value = ''
   if (!n || n.locked) return
   const spec = BOARD_UML_STYLES.find((x) => x.id === umlId)
-  if (umlId) n.uml = umlId
-  else delete n.uml
-  if (spec) n.lineStyle = spec.dash ? 'dashed' : 'solid'
+  if (!umlId || n.uml === umlId) delete n.uml
+  else n.uml = umlId
+  if (spec && n.uml) n.lineStyle = spec.dash ? 'dashed' : 'solid'
   pushHistory()
+}
+function applyLineNodeLineStyle(id) {
+  const n = selectedLineNode.value
+  openDropdown.value = ''
+  if (!n || n.locked) return
+  if (!BOARD_LINE_STYLES.some((l) => l.id === id)) return
+  n.lineStyle = id
+  pushHistory()
+}
+function applyLineNodeRouting(id) {
+  const n = selectedLineNode.value
+  if (!n || n.locked) return
+  n.routing = ['straight', 'elbow', 'curve'].includes(id) ? id : 'elbow'
+  pushHistory()
+}
+function onLineNodeFlagChange(field, value) {
+  const n = selectedLineNode.value
+  if (!n || n.locked) return
+  if (field === 'arrowEnd') {
+    if (value) delete n.arrowEnd
+    else n.arrowEnd = false
+  } else if (field === 'arrowStart') {
+    if (value) n.arrowStart = true
+    else delete n.arrowStart
+  } else {
+    if (value) n[field] = true
+    else delete n[field]
+  }
+  pushHistory()
+}
+function onLineNodeColorInput(event) {
+  const n = selectedLineNode.value
+  if (!n || n.locked) return
+  n.stroke = event.target.value
+}
+function onLineNodeLabelInput(event) {
+  const n = selectedLineNode.value
+  if (!n || n.locked) return
+  n.label = String(event.target.value || '').slice(0, 120)
 }
 function applyEdgeLineStyle(id) {
   const edges = targetEdges()
@@ -6155,8 +6730,8 @@ function onEdgeFlagChange(field, value) {
     if (value) delete selectedEdge.value.arrowEnd
     else selectedEdge.value.arrowEnd = false
   } else if (field === 'arrowStart') {
-    // 连接线箭头固定从外部指向目标图形内部，不允许启用起点箭头
-    delete selectedEdge.value.arrowStart
+    if (value) selectedEdge.value.arrowStart = true
+    else delete selectedEdge.value.arrowStart
   } else {
     if (value) selectedEdge.value[field] = true
     else delete selectedEdge.value[field]
@@ -6821,7 +7396,8 @@ function isEditableTarget(target) {
 }
 function onWindowKeydown(event) {
   if (!props.open) return
-  const editable = isEditableTarget(event.target)
+  // 仅画板内部的输入框/文本编辑器独占键盘；弹窗打开后背景文档的 contenteditable 不应阻塞画板快捷键
+  const editable = isEditableTarget(event.target) && !!shellEl.value?.contains?.(event.target)
   if (event.key === 'Escape') {
     if (editable) return
     if (openDropdown.value) { openDropdown.value = ''; event.preventDefault(); return }
@@ -6833,6 +7409,13 @@ function onWindowKeydown(event) {
     if (cellEdit.active) { cancelCellEdit(); event.preventDefault(); return }
     if (compositeEdit.active) { compositeEdit.active = false; event.preventDefault(); return }
     if (edgeLabelEdit.active) { cancelEdgeLabelEdit(); event.preventDefault(); return }
+    if (lineEndpointDrag.active) {
+      resetLineEndpointDrag()
+      guides.value = []
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (connecting.active || reconnect.active) {
       connecting.active = false
       reconnect.active = false
@@ -6906,14 +7489,33 @@ function onWindowKeydown(event) {
     deleteSelection()
     return
   }
+  if (event.key.startsWith('Arrow') && selectedEdge.value && !editingNodeId.value) {
+    // 选中普通连线：方向键微调路径偏移（1px / Shift 10px），端点锚定不变、正交折线仍保持正交
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.shiftKey ? 10 : 1
+    const cur = selectedEdge.value.pathOffset || { x: 0, y: 0 }
+    let nx = Number(cur.x) || 0
+    let ny = Number(cur.y) || 0
+    if (event.key === 'ArrowLeft') nx -= step
+    else if (event.key === 'ArrowRight') nx += step
+    else if (event.key === 'ArrowUp') ny -= step
+    else if (event.key === 'ArrowDown') ny += step
+    if (nx || ny) selectedEdge.value.pathOffset = { x: nx, y: ny }
+    else delete selectedEdge.value.pathOffset
+    pushHistory()
+    return
+  }
   if (event.key.startsWith('Arrow') && writableTargets().length) {
     event.preventDefault()
+    event.stopPropagation()
     const step = event.shiftKey ? 10 : 1
     for (const n of writableTargets()) {
       if (event.key === 'ArrowLeft') n.x -= step
       else if (event.key === 'ArrowRight') n.x += step
       else if (event.key === 'ArrowUp') n.y -= step
       else if (event.key === 'ArrowDown') n.y += step
+      // 独立连接线整体平移时保持两端相对位置（x/y 同步位移，rotation/w/h 不变）
     }
     pushHistory()
   }
@@ -6989,7 +7591,16 @@ function detachWheel() {
 }
 watch(
   () => props.open,
-  (isOpen) => { if (isOpen) attachWheel(); else detachWheel() },
+  (isOpen) => {
+    if (isOpen) {
+      attachWheel()
+      // 打开画板时释放背景文档焦点，避免方向键/删除等快捷键被背景编辑区拦截
+      nextTick(() => {
+        const active = document.activeElement
+        if (active && active !== document.body && !shellEl.value?.contains?.(active)) active.blur?.()
+      })
+    } else detachWheel()
+  },
 )
 
 function disconnectCompositeResizeObserver() {
@@ -7210,6 +7821,38 @@ onUnmounted(() => {
   fill: #eff6ff;
   stroke: #93c5fd;
   stroke-width: 1.5;
+}
+.board-line-handles {
+  overflow: visible;
+  pointer-events: none;
+}
+.board-line-handles .line-endpoint-hit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+}
+.board-line-handles .line-endpoint-hit:active {
+  cursor: grabbing;
+}
+.board-line-handles .line-endpoint {
+  cursor: grab;
+  touch-action: none;
+}
+.board-line-handles .line-endpoint-dot {
+  fill: #2563eb;
+  pointer-events: none;
+}
+.board-line-links .edge-hit {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.board-node-el.is-linked-line {
+  pointer-events: none;
+  outline: none !important;
+}
+.node-line-link-placeholder {
+  display: none;
 }
 .edge-hover-dot {
   position: absolute;

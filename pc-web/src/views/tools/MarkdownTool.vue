@@ -929,13 +929,32 @@
       </div>
     </div>
 
-    <!-- 行首拖拽指示线：长按行首图标拖拽块时显示落位位置 -->
+    <!-- 行首拖拽指示线：长按行首图标拖拽块时显示顶层块落位位置 -->
     <div
-      v-if="leadDrag.active"
+      v-if="leadDrag.active && leadDrag.insideEditor"
       class="md-row-drag-indicator"
+      :class="{ 'is-noop': leadDrag.noop }"
       :style="{ top: leadDrag.lineTop + 'px', left: leadDrag.lineLeft + 'px', width: leadDrag.lineWidth + 'px' }"
       data-md-row-drag-indicator
+      :data-md-row-drag-noop="leadDrag.noop ? '1' : '0'"
+      :data-md-row-drag-slot="leadDrag.slotIndex"
     ></div>
+
+    <!-- 行首拖拽预览浮层：半透明跟随指针，显示被拖动块数量/类型与内容摘要 -->
+    <div
+      v-if="leadDrag.active"
+      class="md-row-drag-ghost"
+      :class="{ 'is-cancel': !leadDrag.insideEditor, 'is-noop': leadDrag.insideEditor && leadDrag.noop }"
+      :style="{ left: leadDrag.ghostX + 'px', top: leadDrag.ghostY + 'px' }"
+      data-md-row-drag-ghost
+      :data-md-row-drag-state="!leadDrag.insideEditor ? 'cancel' : (leadDrag.noop ? 'noop' : 'move')"
+    >
+      <span class="md-row-drag-ghost-icon" data-md-row-drag-ghost-icon>{{ leadDrag.icon }}</span>
+      <span class="md-row-drag-ghost-text">
+        <span class="md-row-drag-ghost-label" data-md-row-drag-ghost-label>{{ !leadDrag.insideEditor ? '松开取消' : leadDrag.label }}</span>
+        <span class="md-row-drag-ghost-sub">{{ !leadDrag.insideEditor ? '已拖出编辑器范围' : (leadDrag.noop ? '原位置 · 松开不移动' : leadDrag.sub) }}</span>
+      </span>
+    </div>
 
     <!-- 行右键操作菜单（鼠标右键单行时出现） -->
     <div
@@ -1283,6 +1302,7 @@ import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
 import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeBoardsInMarkdown, rasterizeSvg, safeName } from '../../utils/exportDirectory'
 import { parseBoard, serializeBoard, boardSvg, normalizeTable, defaultTable, tableInsertRow, tableInsertCol, tableEqualizeCols, docTableToMarkdown, BOARD_FONT_FAMILIES } from '../../utils/board'
 import { renderMermaidSvg } from '../../utils/mermaidLite'
+import { buildRemainingLayout, computeDropSlot, finalOrderForDrop, moveBlocksInEditor, resolveDragBlocks } from '../../utils/mdBlockDrag'
 import BoardEditor from '../../components/common/BoardEditor.vue'
 import FloatingMenu from '../../components/common/FloatingMenu.vue'
 
@@ -1465,8 +1485,31 @@ function onRowFontChange(field, value) {
   handleEditorInput()
   flashNotice(field === 'family' ? '字体已更新' : field === 'size' ? '字号已更新' : '字体颜色已更新')
 }
-/** 行首长按拖拽：active 拖拽中，block 被拖块，lineTop/lineLeft/lineWidth 落位指示线 */
-const leadDrag = reactive({ active: false, block: null, lineTop: 0, lineLeft: 0, lineWidth: 0, dropTarget: null, dropAfter: false })
+/** 行首长按拖拽：active 拖拽中，blocks 被拖顶层块，lineTop/lineLeft/lineWidth 落位指示线；ghostX/Y 半透明预览浮层 */
+const leadDrag = reactive({
+  active: false,
+  block: null,
+  blocks: [],
+  lineTop: 0,
+  lineLeft: 0,
+  lineWidth: 0,
+  dropTarget: null,
+  dropAfter: false,
+  slotIndex: 0,
+  insideEditor: true,
+  noop: false,
+  ghostX: 0,
+  ghostY: 0,
+  label: '',
+  sub: '',
+  icon: '¶',
+  scrollDir: 0,
+  lastClientX: 0,
+  lastClientY: 0,
+})
+let leadDragScrollRaf = 0
+let leadDragScrollHost = null
+let leadDragBodyPrevStyle = null
 let leadDragTimer = null
 let leadPointerDown = null
 const LEAD_FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28, 32]
@@ -5215,55 +5258,194 @@ function onLeadIconPointerUp() {
   onLeadIconClick()
 }
 
+const LEAD_DRAG_SCROLL_EDGE = 56
+const LEAD_DRAG_SCROLL_MAX = 18
+const LEAD_DRAG_OUTSIDE_PAD = 24
+
+function leadDragScrollHostOf(ed) {
+  try { return ed?.closest?.('[data-md-scroll]') || null } catch (_) { return null }
+}
+
+function setLeadDragBodyLock(on) {
+  try {
+    if (on) {
+      leadDragBodyPrevStyle = {
+        userSelect: document.body.style.userSelect,
+        cursor: document.body.style.cursor,
+      }
+      document.body.style.userSelect = 'none'
+      document.body.style.cursor = 'grabbing'
+    } else if (leadDragBodyPrevStyle) {
+      document.body.style.userSelect = leadDragBodyPrevStyle.userSelect || ''
+      document.body.style.cursor = leadDragBodyPrevStyle.cursor || ''
+      leadDragBodyPrevStyle = null
+    }
+  } catch (_) { /* 忽略样式锁定异常 */ }
+}
+
+function preventLeadDragContextMenu(event) {
+  if (!leadDrag.active) return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+function leadDragSummary(blocks) {
+  const n = blocks.length
+  const title = (leadIcon.title || '内容块').replace(/操作$/, '') || '内容块'
+  const text = (blocks[0]?.textContent || '').replace(/\s+/g, ' ').trim()
+  if (n > 1) {
+    return { label: `移动 ${n} 个内容块`, sub: text.slice(0, 24) || `${n} 个块`, icon: String(n) }
+  }
+  return { label: `移动${title}`, sub: text.slice(0, 24) || title, icon: leadIcon.text || '¶' }
+}
+
 function startLeadDrag(block, event) {
   const ed = editorRef.value
-  if (!ed || !block) return
+  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
+  if (leadDrag.active) return
+  const range = getEditorSelectionRange(ed)
+  const blocks = resolveDragBlocks(ed, block, range)
+  if (!blocks.length) return
+  const summary = leadDragSummary(blocks)
   leadDrag.active = true
-  leadDrag.block = block
+  leadDrag.block = topLevelBlockOf(ed, block) || block
+  leadDrag.blocks = blocks
+  leadDrag.label = summary.label
+  leadDrag.sub = summary.sub
+  leadDrag.icon = summary.icon
+  leadDrag.insideEditor = true
+  leadDrag.slotIndex = 0
+  leadDrag.noop = false
+  leadDrag.dropTarget = null
+  leadDrag.dropAfter = false
+  leadDrag.scrollDir = 0
+  leadDrag.lastClientX = Number.isFinite(event?.clientX) ? event.clientX : 0
+  leadDrag.lastClientY = Number.isFinite(event?.clientY) ? event.clientY : 0
   rowPlus.visible = false
   hideLeadMenu()
   hideRowBar()
+  blocks.forEach((el) => el.classList?.add('is-lead-selected'))
+  setLeadDragBodyLock(true)
   updateLeadDragIndicator(event)
   window.addEventListener('pointermove', onLeadDragMove)
-  window.addEventListener('pointerup', onLeadDragUp, { once: true })
-  window.addEventListener('pointercancel', onLeadDragUp, { once: true })
+  window.addEventListener('pointerup', onLeadDragUp)
+  window.addEventListener('pointercancel', onLeadDragUp)
+  window.addEventListener('contextmenu', preventLeadDragContextMenu, true)
+  if (typeof requestAnimationFrame === 'function') leadDragScrollRaf = requestAnimationFrame(leadDragScrollTick)
 }
 
-/** 计算落位指示线位置：当前悬停块上方（若指针位于其下半部则在其下方） */
+/** 计算落位指示线位置：仅在顶层块边界之间落槽（段前/段后/两块之间），实时跟随指针与自动滚动 */
 function updateLeadDragIndicator(event) {
   const ed = editorRef.value
-  const block = leadDrag.block
-  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
-  const pointerBlock = resolveHoveredRowBlock(ed, event)
-  let target = pointerBlock && pointerBlock !== block ? topLevelBlockOf(ed, pointerBlock) : null
-  if (!target || target === block) {
-    const rect = block.getBoundingClientRect()
-    leadDrag.lineTop = rect.top - 3
-    leadDrag.lineLeft = rect.left
-    leadDrag.lineWidth = Math.max(40, rect.width)
+  if (!leadDrag.active || !ed) return
+  const blocks = (leadDrag.blocks || []).filter((el) => el && el.isConnected && ed.contains(el))
+  if (!blocks.length) return
+  const host = leadDragScrollHostOf(ed)
+  const hostRect = (host || ed).getBoundingClientRect()
+  const cx = Number.isFinite(event?.clientX) ? event.clientX : leadDrag.lastClientX
+  const cy = Number.isFinite(event?.clientY) ? event.clientY : leadDrag.lastClientY
+  leadDrag.lastClientX = cx
+  leadDrag.lastClientY = cy
+  const ghostX = Math.max(8, Math.min(cx + 14, window.innerWidth - 196))
+  const ghostY = Math.max(8, Math.min(cy + 12, window.innerHeight - 44))
+  leadDrag.ghostX = ghostX
+  leadDrag.ghostY = ghostY
+  const inside = cx >= hostRect.left - LEAD_DRAG_OUTSIDE_PAD &&
+    cx <= hostRect.right + LEAD_DRAG_OUTSIDE_PAD &&
+    cy >= hostRect.top - LEAD_DRAG_OUTSIDE_PAD &&
+    cy <= hostRect.bottom + LEAD_DRAG_OUTSIDE_PAD
+  leadDrag.insideEditor = inside
+  if (!inside) {
+    leadDrag.noop = true
+    leadDrag.dropTarget = null
     return
   }
-  const rect = target.getBoundingClientRect()
-  const after = event.clientY > rect.top + rect.height / 2
-  leadDrag.lineTop = after ? rect.bottom - 2 : rect.top - 2
-  leadDrag.lineLeft = rect.left
-  leadDrag.lineWidth = Math.max(40, rect.width)
-  leadDrag.dropTarget = target
-  leadDrag.dropAfter = after
+  const layout = buildRemainingLayout(ed, blocks)
+  const slot = computeDropSlot(layout, cy)
+  leadDrag.slotIndex = slot.index
+  leadDrag.lineTop = slot.indicatorTop == null ? 0 : slot.indicatorTop
+  leadDrag.lineLeft = slot.indicatorLeft
+  leadDrag.lineWidth = slot.indicatorWidth
+  leadDrag.noop = !finalOrderForDrop(ed, blocks, slot.index).changed
+}
+
+/** 接近编辑器（滚动容器）上下边缘时按距离比例自动滚动，并实时刷新落位指示线 */
+function leadDragScrollTick() {
+  leadDragScrollRaf = 0
+  if (!leadDrag.active) return
+  const ed = editorRef.value
+  const host = leadDragScrollHostOf(ed)
+  let dir = 0
+  if (host) {
+    const r = host.getBoundingClientRect()
+    const cx = leadDrag.lastClientX
+    const cy = leadDrag.lastClientY
+    const insideX = cx >= r.left - LEAD_DRAG_OUTSIDE_PAD && cx <= r.right + LEAD_DRAG_OUTSIDE_PAD
+    if (insideX && leadDrag.insideEditor) {
+      const maxScroll = Math.max(0, host.scrollHeight - host.clientHeight)
+      if (cy >= r.bottom - LEAD_DRAG_SCROLL_EDGE && cy <= r.bottom + LEAD_DRAG_OUTSIDE_PAD && host.scrollTop < maxScroll - 0.5) {
+        const ratio = Math.min(1, Math.max(0.15, (cy - (r.bottom - LEAD_DRAG_SCROLL_EDGE)) / LEAD_DRAG_SCROLL_EDGE))
+        const step = Math.max(1, Math.ceil(LEAD_DRAG_SCROLL_MAX * ratio))
+        host.scrollTop = Math.min(maxScroll, host.scrollTop + step)
+        dir = 1
+      } else if (cy <= r.top + LEAD_DRAG_SCROLL_EDGE && cy >= r.top - LEAD_DRAG_OUTSIDE_PAD && host.scrollTop > 0.5) {
+        const ratio = Math.min(1, Math.max(0.15, ((r.top + LEAD_DRAG_SCROLL_EDGE) - cy) / LEAD_DRAG_SCROLL_EDGE))
+        const step = Math.max(1, Math.ceil(LEAD_DRAG_SCROLL_MAX * ratio))
+        host.scrollTop = Math.max(0, host.scrollTop - step)
+        dir = -1
+      }
+    }
+  }
+  leadDrag.scrollDir = dir
+  if (dir !== 0) updateLeadDragIndicator({ clientX: leadDrag.lastClientX, clientY: leadDrag.lastClientY })
+  if (leadDrag.active && typeof requestAnimationFrame === 'function') {
+    leadDragScrollRaf = requestAnimationFrame(leadDragScrollTick)
+  }
 }
 
 function onLeadDragMove(event) {
+  if (!leadDrag.active) return
+  if (event.cancelable) {
+    try { event.preventDefault() } catch (_) { /* 忽略 */ }
+  }
   updateLeadDragIndicator(event)
 }
 
-/** 取消行首拖拽：移除监听与指示线，不做任何位移 */
+/** 取消行首拖拽：移除监听、指示线与预览，不做任何 DOM 位移 */
 function endLeadDragCleanup() {
+  const ed = editorRef.value
+  const blocks = leadDrag.blocks || []
+  if (leadDragScrollRaf && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(leadDragScrollRaf)
+  }
+  leadDragScrollRaf = 0
+  leadDragScrollHost = null
+  blocks.forEach((el) => el?.classList?.remove('is-lead-selected'))
+  if (ed) {
+    ed.querySelectorAll?.('.is-lead-selected').forEach((el) => {
+      if (!leadMenu.visible || el !== leadMenu.block) el.classList.remove('is-lead-selected')
+    })
+  }
   leadDrag.active = false
   leadDrag.block = null
+  leadDrag.blocks = []
   leadDrag.dropTarget = null
   leadDrag.dropAfter = false
+  leadDrag.lineTop = 0
+  leadDrag.lineLeft = 0
   leadDrag.lineWidth = 0
+  leadDrag.slotIndex = 0
+  leadDrag.insideEditor = true
+  leadDrag.noop = false
+  leadDrag.scrollDir = 0
+  leadDrag.label = ''
+  leadDrag.sub = ''
+  leadDrag.icon = '¶'
+  setLeadDragBodyLock(false)
   window.removeEventListener('pointermove', onLeadDragMove)
+  window.removeEventListener('pointerup', onLeadDragUp)
+  window.removeEventListener('pointercancel', onLeadDragUp)
+  window.removeEventListener('contextmenu', preventLeadDragContextMenu, true)
   if (leadPointerDown) {
     clearTimeout(leadPointerDown.timer)
     leadPointerDown = null
@@ -5273,37 +5455,32 @@ function endLeadDragCleanup() {
 
 function onLeadDragUp(event) {
   if (!leadDrag.active) return
-  const block = leadDrag.block
   const ed = editorRef.value
-  const target = leadDrag.dropTarget
-  const after = leadDrag.dropAfter
-  leadDrag.active = false
-  leadDrag.block = null
-  leadDrag.dropTarget = null
-  leadDrag.dropAfter = false
-  leadDrag.lineWidth = 0
-  window.removeEventListener('pointermove', onLeadDragMove)
-  if (!ed || !block || !block.isConnected || !ed.contains(block)) return
-  if (target && target !== block && ed.contains(target)) {
-    moveLeadBlock(block, target, after)
-  } else {
-    syncAfterRowChange(null)
-  }
+  const blocks = (leadDrag.blocks || []).filter((el) => el && el.isConnected && ed?.contains?.(el))
+  const inside = leadDrag.insideEditor
+  const slotIndex = leadDrag.slotIndex
+  const cancelled = event?.type === 'pointercancel'
+  endLeadDragCleanup()
+  // 按 Esc / 拖出编辑器范围松手 / 指针被取消：直接取消，不改动文档
+  if (cancelled || !inside || !ed || !blocks.length) return
+  const result = moveBlocksInEditor(ed, blocks, slotIndex)
+  if (!result.changed || !result.moved.length) return
+  syncAfterRowChange(result.moved[0] || null)
+  flashNotice(result.moved.length > 1 ? `已移动 ${result.moved.length} 个内容块` : '块已移动')
 }
 
-/** 把整个块移动到目标块之前 / 之后，落位后同步草稿并自动保存 */
+/** 兼容旧入口：把整块移动到目标块之前 / 之后，落位后同步草稿并自动保存 */
 function moveLeadBlock(block, target, after) {
   const ed = editorRef.value
   if (!ed || !block || !target) return
   const moving = topLevelBlockOf(ed, block)
   const dest = topLevelBlockOf(ed, target)
   if (!moving || !dest || moving === dest || !ed.contains(moving) || !ed.contains(dest)) return
-  try {
-    if (after) dest.insertAdjacentElement('afterend', moving)
-    else dest.parentNode.insertBefore(moving, dest)
-  } catch (_) {
-    return
-  }
+  const remaining = Array.from(ed.children || []).filter((el) => el !== moving)
+  let slotIndex = after ? remaining.indexOf(dest) + 1 : remaining.indexOf(dest)
+  if (slotIndex < 0) slotIndex = remaining.length
+  const result = moveBlocksInEditor(ed, [moving], slotIndex)
+  if (!result.changed) return
   syncAfterRowChange(moving)
   flashNotice('块已移动')
 }
@@ -8062,6 +8239,11 @@ function onGlobalKeydown(event) {
     }
   }
   if (event.key === 'Escape') {
+    if (leadDrag.active) {
+      event.preventDefault()
+      endLeadDragCleanup()
+      return
+    }
     hideRowBar()
     hideRowPlusMenu()
     hideImageMenu()
@@ -8135,7 +8317,8 @@ function onEditorScroll() {
     rowPlus.visible = false
     rowPlus.block = null
   }
-  endLeadDragCleanup()
+  // 自动滚动期间保持拖拽状态（滚动后由拖拽 rAF 实时重算指示线）
+  if (!leadDrag.active) endLeadDragCleanup()
   if (!tableMenu.visible || !tableMenu.wrap?.isConnected) return
   const r = tableMenu.wrap.getBoundingClientRect()
   if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
@@ -8157,6 +8340,7 @@ onMounted(() => {
 onUnmounted(() => {
   stopResize()
   stopCropDrag()
+  endLeadDragCleanup()
   cancelRowPlusHide()
   clearTimeout(saveTimer)
   clearTimeout(noticeTimer)
@@ -8526,6 +8710,79 @@ onUnmounted(() => {
   background: #2563eb;
   box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
   pointer-events: none;
+}
+.md-row-drag-indicator.is-noop {
+  background: #94a3b8;
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.28);
+  opacity: 0.75;
+}
+/* 行首拖拽预览浮层 */
+.md-row-drag-ghost {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 188px;
+  padding: 5px 9px 5px 6px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.06);
+  pointer-events: none;
+  opacity: 0.94;
+}
+.md-row-drag-ghost.is-noop {
+  border-color: #cbd5e1;
+}
+.md-row-drag-ghost.is-cancel {
+  border-color: #fca5a5;
+  background: rgba(254, 242, 242, 0.92);
+}
+.md-row-drag-ghost-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.md-row-drag-ghost.is-cancel .md-row-drag-ghost-icon {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.md-row-drag-ghost-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.md-row-drag-ghost-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-row-drag-ghost.is-cancel .md-row-drag-ghost-label {
+  color: #b91c1c;
+}
+.md-row-drag-ghost-sub {
+  font-size: 10px;
+  color: #64748b;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .md-row-insert-menu {
   position: fixed;
