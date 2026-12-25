@@ -1,5 +1,7 @@
 <template>
-  <div class="flex h-screen w-full overflow-hidden">
+  <DarkroomShell :device-status-text="shellDeviceStatus" @plain-tool="onPlainTool">
+  <div class="flex h-screen w-full overflow-hidden dr-app">
+    <div v-show="isPlain" class="dr-plain-host">
     <!--
       移动端顶部栏：仅 < 768px 显示（md:hidden）。
       PC 端不渲染，因此 PC 布局与改造前完全一致。
@@ -232,16 +234,18 @@
       </aside>
     </Transition>
 
+    </div>
+
     <!--
       主内容区：
       - 移动端：pt-14 给顶部栏让位；min-w-0 + overflow-x-hidden 防止子内容撑出横向滚动条
       - PC 端：保持原有 flex-1 自适应
     -->
     <main
-      class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-50"
-      :class="ui.isMobile ? 'w-full pt-14' : ''"
+      class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-50 dr-app-main"
+      :class="ui.isMobile && isPlain ? 'w-full pt-14' : ''"
     >
-      <slot />
+      <div class="dr-page"><slot /></div>
     </main>
 
     <!-- PC 端折叠状态下的展开浮层按钮（侧边栏收起时出现，支持拖动位置，点击恢复） -->
@@ -268,21 +272,34 @@
       </button>
     </Transition>
   </div>
+  </DarkroomShell>
 </template>
 
 <script setup>
 import { computed, inject, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useDeviceStore } from '../stores/device'
 import { useUiStore } from '../stores/ui'
 import { useMessageStore } from '../stores/message'
 import { useMonitorStore } from '../stores/monitor'
 import { useAuthStore } from '../stores/auth'
+import DarkroomShell from '../components/common/DarkroomShell.vue'
+import { NAV_ITEMS, filterNavItems, isNavActive, isNavGroupActive } from '../config/nav'
+import { useDarkroom } from '../composables/useDarkroom'
 
 const route = useRoute()
+const router = useRouter()
+const deviceStore = useDeviceStore()
 const ui = useUiStore()
 const messageStore = useMessageStore()
 const monitorStore = useMonitorStore()
 const auth = useAuthStore()
+const { isPlain, darkroom } = useDarkroom()
+const shellDeviceStatus = computed(() => deviceConnected.value ? `${deviceStore.pairedDevices.length || 1} 在线` : '等待设备连接')
+function onPlainTool(kind) {
+  if (kind === 'new') router.push('/markdown-tool')
+  else if (kind === 'import' || kind === 'export') router.push('/markdown-tool?tool=' + kind)
+}
 
 function onLogout() {
   auth.logout(route.fullPath)
@@ -291,35 +308,8 @@ function onLogout() {
 /** 设备连接状态由 App.vue 通过 provide 注入，保持原有逻辑不变 */
 const deviceConnected = inject('deviceConnected', ref(false))
 
-/** 导航菜单项（与改造前一致 + 新增独立「服务监控」模块入口；「工具」为可展开二级菜单） */
-const navItems = [
-  { path: '/', label: '首页', icon: '🏠' },
-  { path: '/chat', label: 'AI 对话', icon: '🤖' },
-  { path: '/cast', label: '投屏接收', icon: '📺' },
-  {
-    path: '/message',
-    label: '消息',
-    icon: '💬',
-    children: [
-      { path: '/message', label: 'app 消息', icon: '💬', hasBadge: true },
-      { path: '/message-archive', label: '消息留存', icon: '🗃️' },
-    ],
-  },
-  { path: '/markdown-tool', label: 'Markdown On', icon: '📝' },
-  { path: '/http-tool', label: 'HTTP 调试', icon: '🧪' },
-  {
-    path: '/tools',
-    label: '工具',
-    icon: '🧰',
-    children: [
-      { path: '/tools/json', label: 'JSON 工具', icon: '🧩' },
-      { path: '/tools/timestamp', label: '时间戳转换', icon: '🕒' },
-      { path: '/tools/text', label: '文本处理', icon: '📝' },
-      { path: '/tools/magnet', label: '磁力下载', icon: '🧲' },
-    ],
-  },
-  { path: '/monitor', label: '服务监控', icon: '🖥️', monitor: true, adminOnly: true },
-]
+/** 导航菜单项来自统一配置（与旧侧栏完全一致；DarkroomShell 星链复用同一数据源） */
+const navItems = NAV_ITEMS
 
 /** 二级菜单展开状态：页面初始化默认全部收起，只展示一级菜单，点击一级菜单再展开 */
 const expandedGroups = ref({})
@@ -334,11 +324,7 @@ function isGroupOpen(path) {
 }
 
 /** 按权限过滤导航菜单：管理员专属菜单（服务监控）仅管理员可见 */
-const visibleNavItems = computed(() => navItems
-  .filter((item) => !item.adminOnly || auth.isAdmin)
-  .map((item) => item.children
-    ? { ...item, children: item.children.filter((child) => !child.adminOnly || auth.isAdmin) }
-    : item))
+const visibleNavItems = computed(() => filterNavItems(navItems, auth.isAdmin))
 
 
 function toggleGroup(path) {
@@ -347,7 +333,7 @@ function toggleGroup(path) {
 
 /** 一级菜单是否处于激活态（其下任一子菜单被选中） */
 function isGroupActive(item) {
-  return (item.children || []).some((child) => isActive(child.path))
+  return isNavGroupActive(item, route.path)
 }
 
 const deviceStatusClass = computed(() =>
@@ -358,12 +344,9 @@ const deviceStatusText = computed(() =>
   deviceConnected.value ? '设备已连接' : '等待设备连接'
 )
 
-/** 判断当前路由是否激活（沿用原有逻辑） */
+/** 判断当前路由是否激活（统一走 nav 配置的匹配语义） */
 function isActive(path) {
-  if (path === '/') return route.path === '/'
-  // 消息的两个子路由互不干扰：/message 不再匹配 /message-archive
-  if (path === '/message') return route.path === '/message'
-  return route.path.startsWith(path)
+  return isNavActive(path, route.path)
 }
 
 /** 移动端点击导航后自动收起侧边栏 */
@@ -450,6 +433,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 朴素主题下旧布局容器保持透明，不参与布局盒模型 */
+.dr-plain-host { display: contents; }
 /* 遮罩淡入淡出 */
 .fade-enter-active,
 .fade-leave-active {

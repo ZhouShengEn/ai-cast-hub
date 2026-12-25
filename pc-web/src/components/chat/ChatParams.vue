@@ -301,17 +301,17 @@ function formatCtx(v) {
   width: 20px;
   height: 26px;
   margin-left: -1px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--line-strong);
   border-left: none;
   border-radius: 0 4px 4px 0;
-  background: #f8fafc;
+  background: var(--bg);
   font-size: 10px;
-  color: #6b7280;
+  color: var(--muted);
   cursor: pointer;
 }
 .ctx-drop-toggle:hover {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
 }
 .ctx-drop-menu {
   position: absolute;
@@ -321,8 +321,8 @@ function formatCtx(v) {
   min-width: 196px;
   padding: 4px;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border: 1px solid var(--line);
+  background: var(--panel);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
 }
 .ctx-drop-item {
@@ -332,17 +332,17 @@ function formatCtx(v) {
   padding: 6px 8px;
   border-radius: 6px;
   font-size: 11px;
-  color: #374151;
+  color: var(--text);
   white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .ctx-drop-item:hover:not(:disabled) {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
 }
 .ctx-drop-item.is-active {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
   font-weight: 600;
 }
 .ctx-drop-item.is-disabled,

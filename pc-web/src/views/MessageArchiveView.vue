@@ -74,7 +74,7 @@
             v-for="conv in conversations"
             :key="conv.id"
             class="group flex items-center gap-1 px-2 py-2 rounded-lg cursor-pointer transition-colors"
-            :class="String(conv.id) === String(activeId) ? 'bg-primary-50 ring-1 ring-primary-500' : 'hover:bg-surface-50'"
+            :class="[String(conv.id) === String(activeId) ? 'bg-primary-50 ring-1 ring-primary-500' : 'hover:bg-surface-50', { 'is-query-hit': String(convHighlightId) === String(conv.id) }]"
             :data-conversation-id="conv.id"
             @click="editingConvId === conv.id ? null : openConversation(conv.id)"
           >
@@ -259,7 +259,7 @@
           </div>
         </div>
 
-        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" :style="chatBgStyle" :data-chat-dark="CHAT_BACKGROUNDS.find(t=>t.id===bgId)?.dark ? 'true' : undefined" :data-bubble-style="bubbleStyle" data-archive-message-list>
+        <div ref="listEl" class="archive-chat flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4" :style="chatBgStyle" :data-chat-bg="bgId" :data-chat-dark="CHAT_BACKGROUNDS.find(t=>t.id===bgId)?.dark ? 'true' : undefined" :data-bubble-style="bubbleStyle" data-archive-message-list>
           <div v-if="!messages.length && !outgoing.length" class="archive-empty">
             <span class="archive-empty-icon">
               <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -660,7 +660,7 @@
             v-for="file in visibleFiles"
             :key="file.id"
             class="flex items-center gap-2 px-2 py-2 rounded-lg min-w-0 transition-colors"
-            :class="isFileSelected(file.id) ? 'bg-primary-50' : 'hover:bg-surface-50'"
+            :class="[isFileSelected(file.id) ? 'bg-primary-50' : 'hover:bg-surface-50', { 'is-query-hit': String(fileHighlightId) === String(file.id) }]"
             :data-file-id="file.id"
           >
             <input
@@ -726,6 +726,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import archiveApi from '../api/messageArchive'
 import { CHAT_BACKGROUNDS, ARCHIVE_BUBBLE_STYLES, getChatBackgroundId, setChatBackgroundId, getArchiveBubbleStyle, setArchiveBubbleStyle, chatBackgroundStyle } from '../utils/chatBackground'
 import FileTypeIcon from '../components/common/FileTypeIcon.vue'
@@ -737,6 +738,14 @@ import { linkifyText } from '../utils/linkify'
 import { useUiStore } from '../stores/ui'
 
 const ui = useUiStore()
+const route = useRoute()
+const router = useRouter()
+/** 由全局搜索带 query 跳转时的目标高亮（会话 / 文件） */
+const convHighlightId = ref(null)
+const fileHighlightId = ref(null)
+let convHighlightTimer = 0
+let fileHighlightTimer = 0
+const queryApplied = { mounted: false }
 /** 手机等窄屏：会话 / 消息 / 文件三块只显示一块，由顶部切换 */
 const isMobile = computed(() => (ui.viewportWidth > 0 ? ui.isMobile : window.innerWidth < 768))
 const mobilePane = ref('convs')
@@ -1851,14 +1860,73 @@ function formatSize(bytes) {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
+function cssEscape(v) {
+  try { return window.CSS && CSS.escape ? CSS.escape(String(v)) : String(v).replace(/["\\]/g, '\\$&') } catch (_) { return String(v) }
+}
+function markConvHighlight(id) {
+  clearTimeout(convHighlightTimer)
+  convHighlightId.value = String(id)
+  convHighlightTimer = setTimeout(() => { convHighlightTimer = 0; convHighlightId.value = null }, 2600)
+}
+function markFileHighlight(id) {
+  clearTimeout(fileHighlightTimer)
+  fileHighlightId.value = String(id)
+  fileHighlightTimer = setTimeout(() => { fileHighlightTimer = 0; fileHighlightId.value = null }, 2800)
+}
+/** 消费全局搜索带来的 ?conv=&file=&hl=：打开对应会话 / 定位文件并高亮，然后清理地址栏 query */
+async function applyRouteQuery() {
+  const q = route.query || {}
+  const convId = q.conv != null ? String(q.conv) : ''
+  const fileId = q.file != null ? String(q.file) : ''
+  const hl = q.hl != null ? String(q.hl) : ''
+  if (!convId && !fileId && !hl) return
+  try {
+    if (!conversations.value.length) await loadConversations()
+    if (convId && conversations.value.some((c) => String(c.id) === convId)) {
+      if (String(activeId.value) !== convId) await openConversation(convId)
+      else if (!files.value.length) await loadFiles()
+      markConvHighlight(convId)
+      if (isMobile.value && !fileId) mobilePane.value = 'chat'
+      await nextTick()
+      const row = document.querySelector(`[data-archive-conv-list] [data-conversation-id="${cssEscape(convId)}"]`)
+      row?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    }
+    if (fileId) {
+      fileQuery.value = ''
+      if (!files.value.some((f) => String(f.id) === fileId)) {
+        fileScope.value = 'all'
+        await loadFiles()
+      }
+      if (isMobile.value) mobilePane.value = 'files'
+      await nextTick()
+      const row = document.querySelector(`[data-files-panel] [data-file-id="${cssEscape(fileId)}"]`)
+      if (row) {
+        row.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+        markFileHighlight(fileId)
+      }
+    }
+  } finally {
+    if (route.query && Object.keys(route.query).length) {
+      router.replace({ path: route.path, query: {} }).catch(() => {})
+    }
+  }
+}
+watch(() => [route.query.conv, route.query.file, route.query.hl], () => {
+  if (queryApplied.mounted) applyRouteQuery()
+})
+
 onMounted(() => {
-  loadConversations()
+  queryApplied.mounted = true
+  loadConversations().then(() => applyRouteQuery()).catch(() => {})
   window.addEventListener('mousedown', onGlobalDown)
   document.addEventListener('click', onBgDocClick)
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('paste', onWindowPaste)
 })
 onUnmounted(() => {
+  queryApplied.mounted = false
+  clearTimeout(convHighlightTimer)
+  clearTimeout(fileHighlightTimer)
   stopResize()
   window.removeEventListener('mousedown', onGlobalDown)
   document.removeEventListener('click', onBgDocClick)
@@ -1889,7 +1957,7 @@ onUnmounted(() => {
 <style scoped>
 /* ================= 聊天区 ================= */
 .archive-chat {
-  background-color: #f5f7fc;
+  background-color: var(--bg);
 }
 /* 深色背景主题下保持可读性（气泡仍为白底） */
 .archive-chat[data-chat-dark="true"] .archive-empty .text-gray-500,
@@ -1910,8 +1978,8 @@ onUnmounted(() => {
   height: 58px;
   margin-bottom: 8px;
   border-radius: 20px;
-  background: #fff;
-  color: #c3cbdd;
+  background: var(--panel);
+  color: var(--faint);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1930,10 +1998,10 @@ onUnmounted(() => {
 .archive-day span {
   font-size: 11px;
   letter-spacing: 0.02em;
-  color: #8a93a8;
+  color: var(--faint);
   padding: 3px 11px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--panel);
   box-shadow: 0 1px 2px rgba(30, 41, 80, 0.06);
 }
 
@@ -2004,7 +2072,7 @@ onUnmounted(() => {
   padding-right: 3px;
   font-size: 10.5px;
   line-height: 16px;
-  color: #9aa3b7;
+  color: var(--faint);
   opacity: 0;
   transform: translateY(2px);
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -2018,7 +2086,7 @@ onUnmounted(() => {
   transform: none;
   pointer-events: auto;
 }
-.archive-edited { color: #b0b8c9; }
+.archive-edited { color: var(--faint); }
 .archive-more {
   width: 16px;
   height: 16px;
@@ -2028,11 +2096,11 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   background: transparent;
-  color: #8a93a8;
+  color: var(--faint);
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.archive-more:hover { background: #e6eaf5; color: #3b6cf6; }
+.archive-more:hover { background: var(--elev2); color: var(--dr-accent-text); }
 .archive-more svg { width: 13px; height: 13px; }
 
 /* 引用：与浅灰气泡协调的轻量引用块（紧凑留白） */
@@ -2130,7 +2198,7 @@ onUnmounted(() => {
   justify-content: center;
   aspect-ratio: 4 / 3;
   font-size: 12px;
-  color: #64748b;
+  color: var(--muted);
 }
 .archive-video { max-width: 100%; }
 
@@ -2144,8 +2212,8 @@ onUnmounted(() => {
   padding: 7px 9px;
   border: 0;
   border-radius: 13px;
-  background: #fff;
-  color: #1f2937;
+  background: var(--panel);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(20, 30, 70, 0.08);
@@ -2164,27 +2232,27 @@ onUnmounted(() => {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
-  color: #1f2937;
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.archive-file-meta { font-size: 11px; line-height: 1.5; color: #8a93a8; }
+.archive-file-meta { font-size: 11px; line-height: 1.5; color: var(--faint); }
 .archive-chip {
   flex-shrink: 0;
   padding: 2px 9px;
   border: 0;
   border-radius: 8px;
-  background: #eef2ff;
-  color: #3b6cf6;
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s ease;
 }
-.archive-chip:hover { background: #e0e7ff; }
-.archive-chip.is-ghost { background: transparent; color: #8a93a8; }
+.archive-chip:hover { background: var(--dr-accent-soft); }
+.archive-chip.is-ghost { background: transparent; color: var(--faint); }
 .archive-play {
   flex-shrink: 0;
   width: 40px;
@@ -2193,7 +2261,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #4c8cf8, #5b5bef);
+  background: linear-gradient(135deg, var(--dr-accent-solid), var(--dr-accent-solid));
   color: #fff;
 }
 .archive-play svg { width: 20px; height: 20px; margin-left: 2px; }
@@ -2204,14 +2272,14 @@ onUnmounted(() => {
   border: 0;
   border-radius: 8px;
   background: rgba(100, 116, 139, 0.14);
-  color: #374151;
+  color: var(--text);
   font-size: 12px;
   cursor: pointer;
   transition: background 0.15s ease;
 }
 .archive-edit-btn:hover { background: rgba(100, 116, 139, 0.22); }
-.archive-edit-btn.is-primary { background: #fff; color: #3b6cf6; font-weight: 600; }
-.archive-edit-btn.is-primary:hover { background: #eef2ff; }
+.archive-edit-btn.is-primary { background: var(--panel); color: var(--dr-accent-text); font-weight: 600; }
+.archive-edit-btn.is-primary:hover { background: var(--dr-accent-soft); }
 
 /* 发送中 / 失败 */
 .archive-state {
@@ -2221,7 +2289,7 @@ onUnmounted(() => {
   margin-top: 7px;
   font-size: 11px;
   line-height: 18px;
-  color: #64748b;
+  color: var(--muted);
 }
 .archive-state-text { min-width: 0; }
 .archive-spinner {
@@ -2239,7 +2307,7 @@ onUnmounted(() => {
   height: 15px;
   border-radius: 50%;
   background: #fee2e2;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 10px;
   font-weight: 700;
   display: flex;
@@ -2251,20 +2319,20 @@ onUnmounted(() => {
     0 0 0 2px rgba(239, 68, 68, 0.65),
     0 8px 18px -12px rgba(15, 23, 42, 0.35);
 }
-.archive-row.is-failed .archive-state-text { color: #dc2626; }
+.archive-row.is-failed .archive-state-text { color: var(--danger); }
 .archive-state-btn {
   flex-shrink: 0;
   padding: 2px 10px;
   border: 0;
   border-radius: 8px;
-  background: #fff;
-  color: #3b6cf6;
+  background: var(--panel);
+  color: var(--dr-accent-text);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.15s ease, background 0.15s ease;
 }
-.archive-state-btn:hover { transform: translateY(-1px); background: #eef2ff; }
+.archive-state-btn:hover { transform: translateY(-1px); background: var(--dr-accent-soft); }
 .archive-state-btn.is-ghost { background: rgba(255, 255, 255, 0.18); color: #fff; }
 .archive-state-btn.is-ghost:hover { background: rgba(255, 255, 255, 0.28); }
 
@@ -2282,13 +2350,13 @@ onUnmounted(() => {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4c8cf8, #8b5cf6);
+  background: linear-gradient(90deg, var(--dr-accent-solid), #8b5cf6);
 }
 .archive-progress i::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  background: linear-gradient(90deg, transparent, var(--panel), transparent);
   transform: translateX(-100%);
   animation: archive-sweep 1.2s linear infinite;
 }
@@ -2298,10 +2366,10 @@ onUnmounted(() => {
   text-align: right;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: #3b6cf6;
+  color: var(--dr-accent-text);
 }
 .archive-percent.is-done { color: #16a34a; }
-.archive-file.is-error .archive-percent { color: #dc2626; }
+.archive-file.is-error .archive-percent { color: var(--danger); }
 .archive-overlay {
   position: absolute;
   inset: 0;
@@ -2335,7 +2403,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 6px 6px 6px 12px;
   border-radius: 18px;
-  background: #fff;
+  background: var(--panel);
   box-shadow: 0 0 0 1px #e2e8f0, 0 2px 6px -2px rgba(30, 41, 80, 0.08);
   transition: box-shadow 0.2s ease;
 }
@@ -2348,7 +2416,7 @@ onUnmounted(() => {
   background: transparent;
   font-size: 14px;
   line-height: 1.5;
-  color: #1f2937;
+  color: var(--text);
   outline: none;
   resize: none;
   max-height: 160px;
@@ -2360,7 +2428,7 @@ onUnmounted(() => {
   padding: 0 16px;
   border: 0;
   border-radius: 13px;
-  background: linear-gradient(135deg, #4c8cf8, #5b5bef);
+  background: linear-gradient(135deg, var(--dr-accent-solid), var(--dr-accent-solid));
   color: #fff;
   font-size: 13px;
   font-weight: 600;

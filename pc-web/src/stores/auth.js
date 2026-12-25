@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import authApi from '../api/auth'
+import { markLoginHintPending, clearLoginHint } from '../composables/useDarkroom'
 
 /** 登录 token 与用户信息的本地存储键：写入 localStorage，浏览器关闭后仍保留（永不过期） */
 export const TOKEN_KEY = 'aicast:token'
@@ -63,6 +64,7 @@ export const useAuthStore = defineStore('auth', {
       this.user = null
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem(USER_KEY)
+      clearLoginHint()
     },
 
     async login(username, password) {
@@ -71,6 +73,8 @@ export const useAuthStore = defineStore('auth', {
       try {
         const data = await authApi.login(username.trim(), password)
         this.setSession(data.token, data.user)
+        // 每次登录成功：标记待展示一次主题按钮引导（会话级，刷新不重复）
+        markLoginHintPending()
         return data.user
       } catch (err) {
         this.error = err.message || '登录失败'
@@ -86,6 +90,7 @@ export const useAuthStore = defineStore('auth', {
       try {
         const data = await authApi.register(username.trim(), password)
         this.setSession(data.token, data.user)
+        markLoginHintPending()
         return data.user
       } catch (err) {
         this.error = err.message || '注册失败'

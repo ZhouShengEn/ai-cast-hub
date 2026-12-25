@@ -531,21 +531,21 @@ function doCleanAll() {
   flex-direction: column;
   gap: 5px;
   padding: 7px 9px 8px;
-  border: 1px solid #eef2f7;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fafbfc;
+  background: var(--bg);
 }
 .text-group-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #475569;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
 }
 .text-group-index {
-  color: #94a3b8;
+  color: var(--faint);
   font-size: 10px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -554,15 +554,15 @@ function doCleanAll() {
   align-items: center;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--elev);
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.6;
   white-space: nowrap;
 }
 .text-toolbar-chain.is-chained {
-  background: #eef2ff;
-  color: #4f46e5;
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
 }
 /* 输入与按钮统一控件尺寸，保留原文案与 aria-label */
 .text-toolbar .text-toolbar-input {

@@ -209,7 +209,7 @@ function boardToHtml(input, index) {
     ? input
     : parseBoardFenceInput(input)
   if (!board) return ''
-  return `<div class="md-board" contenteditable="false" data-board="${escapeHtml(serializeBoard(board))}">${boardSvg(board, { markerId: `md${index}` })}</div>`
+  return `<div class="md-board" contenteditable="false" data-board="${escapeHtml(serializeBoard(board))}">${boardSvg(board, { markerId: `md${index}`, themed: true })}</div>`
 }
 
 /**

@@ -121,8 +121,8 @@ onBeforeUnmount(unbind)
   overflow-y: auto;
   padding: 4px;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border: 1px solid var(--line);
+  background: var(--panel);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
   opacity: 0;
   transform: translateY(-4px) scale(0.98);

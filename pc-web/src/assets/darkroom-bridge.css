@@ -1,0 +1,1380 @@
+/* ============================================================
+   DARKROOM 全站主题桥接层（仅非朴素主题生效）
+   - Tailwind 调色板变量（--dr-*）在此重映射到 DARKROOM 语义 token
+   - 正文与外壳共享同一套 token：换主题时整页 1s 平滑换肤
+   - 朴素主题（plain）：本文件所有规则均不命中，源码样式 100% 保持原样
+   ============================================================ */
+
+/* ---------- 每套主题的派生语义色 ---------- */
+html[data-theme="darkroom"] {
+  --success: #34d399;
+  --dr-strong: var(--elev2);
+  --dr-accent-solid: #0e7490;
+  --dr-accent-hover: #0d7591;
+  --dr-accent-text: #22d3ee;
+  --dr-accent-soft: color-mix(in srgb, #00f0d4 12%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #00f0d4 42%, transparent);
+  color-scheme: dark;
+}
+html[data-theme="aurora"] {
+  --success: #4ade80;
+  --dr-strong: var(--elev2);
+  --dr-accent-solid: #7c3aed;
+  --dr-accent-hover: #6d28d9;
+  --dr-accent-text: #d8b4fe;
+  --dr-accent-soft: color-mix(in srgb, #c084fc 14%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #c084fc 44%, transparent);
+  color-scheme: dark;
+}
+html[data-theme="dusk"] {
+  --success: #4ade80;
+  --dr-strong: var(--elev2);
+  --dr-accent-solid: #c2410c;
+  --dr-accent-hover: #9a3412;
+  --dr-accent-text: #fdba74;
+  --dr-accent-soft: color-mix(in srgb, #fb923c 14%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #fb923c 44%, transparent);
+  color-scheme: dark;
+}
+html[data-theme="cyber"] {
+  --success: #00e5a0;
+  --dr-strong: var(--elev2);
+  --dr-accent-solid: #be185d;
+  --dr-accent-hover: #9d174d;
+  --dr-accent-text: #ff7ab8;
+  --dr-accent-soft: color-mix(in srgb, #ff2e97 14%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #ff2e97 44%, transparent);
+  color-scheme: dark;
+}
+html[data-theme="prism"] {
+  --success: #047857;
+  --dr-strong: #1e293b;
+  --dr-accent-solid: #0369a1;
+  --dr-accent-hover: #075985;
+  --dr-accent-text: #0369a1;
+  --dr-accent-soft: color-mix(in srgb, #0369a1 10%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #0369a1 38%, transparent);
+  color-scheme: light;
+}
+html[data-theme="amber"] {
+  --success: #166534;
+  --dr-strong: #1e293b;
+  --dr-accent-solid: #b45309;
+  --dr-accent-hover: #92400e;
+  --dr-accent-text: #92400e;
+  --dr-accent-soft: color-mix(in srgb, #b45309 11%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #b45309 40%, transparent);
+  color-scheme: light;
+}
+html[data-theme="ocean"] {
+  --success: #036b50;
+  --dr-strong: #0c4a6e;
+  --dr-accent-solid: #0369a1;
+  --dr-accent-hover: #075985;
+  --dr-accent-text: #0369a1;
+  --dr-accent-soft: color-mix(in srgb, #0369a1 16%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #0369a1 46%, transparent);
+  color-scheme: light;
+}
+html[data-theme="forest"] {
+  --success: #166534;
+  --dr-strong: #14532d;
+  --dr-accent-solid: #15803d;
+  --dr-accent-hover: #166534;
+  --dr-accent-text: #166534;
+  --dr-accent-soft: color-mix(in srgb, #15803d 15%, var(--panel));
+  --dr-accent-line: color-mix(in srgb, #15803d 44%, transparent);
+  color-scheme: light;
+}
+
+/* 浅色主题（prism / amber / ocean / forest）：画板默认填充使用更亮的面板色，与带色相的画布底清晰区分 */
+html[data-theme]:not([data-theme="plain"])[data-theme="prism"],
+html[data-theme]:not([data-theme="plain"])[data-theme="amber"],
+html[data-theme]:not([data-theme="plain"])[data-theme="ocean"],
+html[data-theme]:not([data-theme="plain"])[data-theme="forest"] {
+  --dr-b-panel: var(--panel);
+  --dr-b-soft: color-mix(in srgb, var(--elev) 45%, var(--panel));
+  --dr-b-head: var(--elev2);
+}
+
+/* ---------- 根背景 / 文本 / 原生控件 ---------- */
+html[data-theme]:not([data-theme="plain"]),
+html[data-theme]:not([data-theme="plain"]) body {
+  background: var(--bg);
+  color: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) body,
+html[data-theme]:not([data-theme="plain"]) #app {
+  transition: background .4s cubic-bezier(.25, .1, .25, 1), color .4s cubic-bezier(.25, .1, .25, 1);
+}
+html[data-theme]:not([data-theme="plain"]) #app {
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+html[data-theme]:not([data-theme="plain"]) ::selection {
+  background: var(--signal-dim);
+  color: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) select option,
+html[data-theme]:not([data-theme="plain"]) optgroup {
+  background: var(--panel);
+  color: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) input,
+html[data-theme]:not([data-theme="plain"]) textarea,
+html[data-theme]:not([data-theme="plain"]) select,
+html[data-theme]:not([data-theme="plain"]) button {
+  color: inherit;
+}
+html[data-theme]:not([data-theme="plain"]) input::placeholder,
+html[data-theme]:not([data-theme="plain"]) textarea::placeholder {
+  color: var(--faint);
+}
+html[data-theme]:not([data-theme="plain"]) ::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+}
+html[data-theme]:not([data-theme="plain"]) ::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+html[data-theme]:not([data-theme="plain"]) ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------- Tailwind 调色板 → 主题语义 token ---------- */
+html[data-theme]:not([data-theme="plain"]) {
+  /* white → 面板色（bg-white / bg-white/95 等自动跟随主题）；text-white 用下方规则恢复为纯白 */
+  --dr-white: var(--panel);
+  --dr-board-bg: var(--code-bg);
+  --dr-board-grid: var(--line-strong);
+  /* 画板默认中性色 → 主题语义 token（画板 SVG 以 var(--dr-b-*, 原色) 引用；plain 不定义变量，自动回退原色） */
+  --dr-b-board-bg: var(--dr-board-bg);
+  --dr-b-panel: var(--elev);
+  --dr-b-soft: color-mix(in srgb, var(--elev) 55%, var(--panel));
+  --dr-b-head: var(--elev2);
+  --dr-b-line: color-mix(in srgb, var(--muted) 38%, transparent);
+  --dr-b-stroke: color-mix(in srgb, var(--muted) 72%, var(--panel));
+  --dr-b-stroke-soft: color-mix(in srgb, var(--muted) 55%, var(--panel));
+  --dr-b-text: var(--text);
+  --dr-b-muted: var(--muted);
+  --dr-b-note-fill: color-mix(in srgb, var(--amber) 16%, var(--panel));
+  --dr-b-note-stroke: var(--amber);
+  --dr-b-select: var(--signal);
+  --dr-b-chart-line: var(--signal);
+  /* 中性色：background / elevated / line / text */
+  --dr-gray-50: var(--bg);
+  --dr-gray-100: var(--elev);
+  --dr-gray-200: var(--elev2);
+  --dr-gray-300: var(--muted);
+  --dr-gray-400: var(--muted);
+  --dr-gray-500: var(--muted);
+  --dr-gray-600: var(--muted);
+  --dr-gray-700: var(--text);
+  --dr-gray-800: var(--text);
+  --dr-gray-900: var(--text);
+  --dr-gray-950: var(--text);
+  --dr-slate-50: var(--bg);
+  --dr-slate-100: var(--elev);
+  --dr-slate-200: var(--elev2);
+  --dr-slate-300: var(--muted);
+  --dr-slate-400: var(--muted);
+  --dr-slate-500: var(--muted);
+  --dr-slate-600: var(--muted);
+  --dr-slate-700: var(--text);
+  --dr-slate-800: var(--text);
+  --dr-slate-900: var(--text);
+  --dr-slate-950: var(--text);
+  --dr-zinc-50: var(--bg);
+  --dr-zinc-100: var(--elev);
+  --dr-zinc-200: var(--elev2);
+  --dr-zinc-300: var(--muted);
+  --dr-zinc-400: var(--muted);
+  --dr-zinc-500: var(--muted);
+  --dr-zinc-600: var(--muted);
+  --dr-zinc-700: var(--text);
+  --dr-zinc-800: var(--text);
+  --dr-zinc-900: var(--text);
+  --dr-zinc-950: var(--text);
+  --dr-neutral-50: var(--bg);
+  --dr-neutral-100: var(--elev);
+  --dr-neutral-200: var(--elev2);
+  --dr-neutral-300: var(--muted);
+  --dr-neutral-400: var(--muted);
+  --dr-neutral-500: var(--muted);
+  --dr-neutral-600: var(--muted);
+  --dr-neutral-700: var(--text);
+  --dr-neutral-800: var(--text);
+  --dr-neutral-900: var(--text);
+  --dr-neutral-950: var(--text);
+  --dr-stone-50: var(--bg);
+  --dr-stone-100: var(--elev);
+  --dr-stone-200: var(--elev2);
+  --dr-stone-300: var(--muted);
+  --dr-stone-400: var(--muted);
+  --dr-stone-500: var(--muted);
+  --dr-stone-600: var(--muted);
+  --dr-stone-700: var(--text);
+  --dr-stone-800: var(--text);
+  --dr-stone-900: var(--text);
+  --dr-stone-950: var(--text);
+  --dr-surface-50: var(--bg);
+  --dr-surface-100: var(--elev);
+  --dr-surface-200: var(--elev2);
+  --dr-surface-300: var(--line-strong);
+  --dr-surface-400: var(--muted);
+  --dr-surface-500: var(--muted);
+  --dr-surface-600: var(--muted);
+  --dr-surface-700: var(--text);
+  --dr-surface-800: var(--text);
+  --dr-surface-900: var(--text);
+
+  /* 主题主色 */
+  --dr-primary-50: var(--dr-accent-soft);
+  --dr-primary-100: var(--dr-accent-soft);
+  --dr-primary-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-primary-300: var(--dr-accent-line);
+  --dr-primary-400: var(--dr-accent-line);
+  --dr-primary-500: var(--dr-accent-solid);
+  --dr-primary-600: var(--dr-accent-solid);
+  --dr-primary-700: var(--dr-accent-hover);
+  --dr-primary-800: var(--dr-accent-hover);
+  --dr-primary-900: var(--dr-accent-hover);
+
+  /* 危险 / 错误 */
+  --dr-red-50: color-mix(in srgb, var(--danger) 12%, var(--panel));
+  --dr-red-100: color-mix(in srgb, var(--danger) 19%, var(--panel));
+  --dr-red-200: color-mix(in srgb, var(--danger) 34%, var(--panel));
+  --dr-red-300: color-mix(in srgb, var(--danger) 48%, var(--panel));
+  --dr-red-400: var(--danger);
+  --dr-red-500: var(--danger);
+  --dr-red-600: var(--danger);
+  --dr-red-700: var(--danger);
+  --dr-red-800: var(--danger);
+  --dr-red-900: var(--danger);
+  --dr-red-950: var(--danger);
+  --dr-rose-50: color-mix(in srgb, var(--danger) 12%, var(--panel));
+  --dr-rose-100: color-mix(in srgb, var(--danger) 19%, var(--panel));
+  --dr-rose-200: color-mix(in srgb, var(--danger) 34%, var(--panel));
+  --dr-rose-300: color-mix(in srgb, var(--danger) 48%, var(--panel));
+  --dr-rose-400: var(--danger);
+  --dr-rose-500: var(--danger);
+  --dr-rose-600: var(--danger);
+  --dr-rose-700: var(--danger);
+  --dr-rose-800: var(--danger);
+  --dr-rose-900: var(--danger);
+  --dr-rose-950: var(--danger);
+
+  /* 警告 / 琥珀 */
+  --dr-amber-50: color-mix(in srgb, var(--amber) 12%, var(--panel));
+  --dr-amber-100: color-mix(in srgb, var(--amber) 20%, var(--panel));
+  --dr-amber-200: color-mix(in srgb, var(--amber) 34%, var(--panel));
+  --dr-amber-300: color-mix(in srgb, var(--amber) 48%, var(--panel));
+  --dr-amber-400: var(--amber);
+  --dr-amber-500: var(--amber);
+  --dr-amber-600: var(--amber);
+  --dr-amber-700: var(--amber);
+  --dr-amber-800: var(--amber);
+  --dr-amber-900: var(--amber);
+  --dr-amber-950: var(--amber);
+  --dr-yellow-50: color-mix(in srgb, var(--amber) 12%, var(--panel));
+  --dr-yellow-100: color-mix(in srgb, var(--amber) 20%, var(--panel));
+  --dr-yellow-200: color-mix(in srgb, var(--amber) 34%, var(--panel));
+  --dr-yellow-300: color-mix(in srgb, var(--amber) 48%, var(--panel));
+  --dr-yellow-400: var(--amber);
+  --dr-yellow-500: var(--amber);
+  --dr-yellow-600: var(--amber);
+  --dr-yellow-700: var(--amber);
+  --dr-yellow-800: var(--amber);
+  --dr-yellow-900: var(--amber);
+  --dr-yellow-950: var(--amber);
+  --dr-orange-50: color-mix(in srgb, var(--amber) 12%, var(--panel));
+  --dr-orange-100: color-mix(in srgb, var(--amber) 20%, var(--panel));
+  --dr-orange-200: color-mix(in srgb, var(--amber) 34%, var(--panel));
+  --dr-orange-300: color-mix(in srgb, var(--amber) 48%, var(--panel));
+  --dr-orange-400: var(--amber);
+  --dr-orange-500: var(--amber);
+  --dr-orange-600: var(--amber);
+  --dr-orange-700: var(--amber);
+  --dr-orange-800: var(--amber);
+  --dr-orange-900: var(--amber);
+  --dr-orange-950: var(--amber);
+
+  /* 成功 / 绿色 */
+  --dr-green-50: color-mix(in srgb, var(--success) 12%, var(--panel));
+  --dr-green-100: color-mix(in srgb, var(--success) 20%, var(--panel));
+  --dr-green-200: color-mix(in srgb, var(--success) 34%, var(--panel));
+  --dr-green-300: color-mix(in srgb, var(--success) 48%, var(--panel));
+  --dr-green-400: var(--success);
+  --dr-green-500: var(--success);
+  --dr-green-600: var(--success);
+  --dr-green-700: var(--success);
+  --dr-green-800: var(--success);
+  --dr-green-900: var(--success);
+  --dr-green-950: var(--success);
+  --dr-emerald-50: color-mix(in srgb, var(--success) 12%, var(--panel));
+  --dr-emerald-100: color-mix(in srgb, var(--success) 20%, var(--panel));
+  --dr-emerald-200: color-mix(in srgb, var(--success) 34%, var(--panel));
+  --dr-emerald-300: color-mix(in srgb, var(--success) 48%, var(--panel));
+  --dr-emerald-400: var(--success);
+  --dr-emerald-500: var(--success);
+  --dr-emerald-600: var(--success);
+  --dr-emerald-700: var(--success);
+  --dr-emerald-800: var(--success);
+  --dr-emerald-900: var(--success);
+  --dr-emerald-950: var(--success);
+  --dr-lime-50: color-mix(in srgb, var(--success) 12%, var(--panel));
+  --dr-lime-100: color-mix(in srgb, var(--success) 20%, var(--panel));
+  --dr-lime-200: color-mix(in srgb, var(--success) 34%, var(--panel));
+  --dr-lime-300: color-mix(in srgb, var(--success) 48%, var(--panel));
+  --dr-lime-400: var(--success);
+  --dr-lime-500: var(--success);
+  --dr-lime-600: var(--success);
+  --dr-lime-700: var(--success);
+  --dr-lime-800: var(--success);
+  --dr-lime-900: var(--success);
+  --dr-lime-950: var(--success);
+
+  /* 链接 / 信息 / 辅助强调色 → 主题主色 */
+  --dr-sky-50: var(--dr-accent-soft);
+  --dr-sky-100: var(--dr-accent-soft);
+  --dr-sky-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-sky-300: var(--dr-accent-text);
+  --dr-sky-400: var(--dr-accent-text);
+  --dr-sky-500: var(--dr-accent-text);
+  --dr-sky-600: var(--dr-accent-text);
+  --dr-sky-700: var(--dr-accent-text);
+  --dr-sky-800: var(--dr-accent-text);
+  --dr-sky-900: var(--dr-accent-text);
+  --dr-sky-950: var(--dr-accent-text);
+  --dr-cyan-50: var(--dr-accent-soft);
+  --dr-cyan-100: var(--dr-accent-soft);
+  --dr-cyan-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-cyan-300: var(--dr-accent-text);
+  --dr-cyan-400: var(--dr-accent-text);
+  --dr-cyan-500: var(--dr-accent-solid);
+  --dr-cyan-600: var(--dr-accent-solid);
+  --dr-cyan-700: var(--dr-accent-text);
+  --dr-cyan-800: var(--dr-accent-text);
+  --dr-cyan-900: var(--dr-accent-text);
+  --dr-cyan-950: var(--dr-accent-text);
+  --dr-teal-50: var(--dr-accent-soft);
+  --dr-teal-100: var(--dr-accent-soft);
+  --dr-teal-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-teal-300: var(--dr-accent-text);
+  --dr-teal-400: var(--dr-accent-text);
+  --dr-teal-500: var(--dr-accent-solid);
+  --dr-teal-600: var(--dr-accent-solid);
+  --dr-teal-700: var(--dr-accent-text);
+  --dr-teal-800: var(--dr-accent-text);
+  --dr-teal-900: var(--dr-accent-text);
+  --dr-teal-950: var(--dr-accent-text);
+  --dr-blue-50: var(--dr-accent-soft);
+  --dr-blue-100: var(--dr-accent-soft);
+  --dr-blue-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-blue-300: var(--dr-accent-text);
+  --dr-blue-400: var(--dr-accent-text);
+  --dr-blue-500: var(--dr-accent-text);
+  --dr-blue-600: var(--dr-accent-solid);
+  --dr-blue-700: var(--dr-accent-hover);
+  --dr-blue-800: var(--dr-accent-hover);
+  --dr-blue-900: var(--dr-accent-hover);
+  --dr-blue-950: var(--dr-accent-hover);
+  --dr-indigo-50: var(--dr-accent-soft);
+  --dr-indigo-100: var(--dr-accent-soft);
+  --dr-indigo-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-indigo-300: var(--dr-accent-text);
+  --dr-indigo-400: var(--dr-accent-text);
+  --dr-indigo-500: var(--dr-accent-text);
+  --dr-indigo-600: var(--dr-accent-solid);
+  --dr-indigo-700: var(--dr-accent-hover);
+  --dr-indigo-800: var(--dr-accent-hover);
+  --dr-indigo-900: var(--dr-accent-hover);
+  --dr-indigo-950: var(--dr-accent-hover);
+  --dr-violet-50: var(--dr-accent-soft);
+  --dr-violet-100: var(--dr-accent-soft);
+  --dr-violet-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-violet-300: var(--dr-accent-text);
+  --dr-violet-400: var(--dr-accent-text);
+  --dr-violet-500: var(--dr-accent-solid);
+  --dr-violet-600: var(--dr-accent-solid);
+  --dr-violet-700: var(--dr-accent-hover);
+  --dr-violet-800: var(--dr-accent-hover);
+  --dr-violet-900: var(--dr-accent-hover);
+  --dr-violet-950: var(--dr-accent-hover);
+  --dr-purple-50: var(--dr-accent-soft);
+  --dr-purple-100: var(--dr-accent-soft);
+  --dr-purple-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-purple-300: var(--dr-accent-text);
+  --dr-purple-400: var(--dr-accent-text);
+  --dr-purple-500: var(--dr-accent-text);
+  --dr-purple-600: var(--dr-accent-solid);
+  --dr-purple-700: var(--dr-accent-hover);
+  --dr-purple-800: var(--dr-accent-hover);
+  --dr-purple-900: var(--dr-accent-hover);
+  --dr-purple-950: var(--dr-accent-hover);
+  --dr-fuchsia-50: var(--dr-accent-soft);
+  --dr-fuchsia-100: var(--dr-accent-soft);
+  --dr-fuchsia-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-fuchsia-300: var(--dr-accent-text);
+  --dr-fuchsia-400: var(--dr-accent-text);
+  --dr-fuchsia-500: var(--dr-accent-solid);
+  --dr-fuchsia-600: var(--dr-accent-solid);
+  --dr-fuchsia-700: var(--dr-accent-hover);
+  --dr-fuchsia-800: var(--dr-accent-hover);
+  --dr-fuchsia-900: var(--dr-accent-hover);
+  --dr-fuchsia-950: var(--dr-accent-hover);
+  --dr-pink-50: var(--dr-accent-soft);
+  --dr-pink-100: var(--dr-accent-soft);
+  --dr-pink-200: color-mix(in srgb, var(--dr-accent-solid) 26%, var(--panel));
+  --dr-pink-300: var(--dr-accent-text);
+  --dr-pink-400: var(--dr-accent-text);
+  --dr-pink-500: var(--dr-accent-solid);
+  --dr-pink-600: var(--dr-accent-solid);
+  --dr-pink-700: var(--dr-accent-hover);
+  --dr-pink-800: var(--dr-accent-hover);
+  --dr-pink-900: var(--dr-accent-hover);
+  --dr-pink-950: var(--dr-accent-hover);
+}
+
+/* ---------- 主色文字可读性修正（背景用实色，文字用高对比主题色） ---------- */
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-200,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-300,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-400,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-500,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-600,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-700,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-primary-800,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .hover\:text-primary-600:hover,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .hover\:text-primary-700:hover,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .hover\:text-primary-500:hover {
+  color: var(--dr-accent-text);
+}
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-blue-500,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-blue-600,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-sky-300,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-sky-700,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-violet-500,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-purple-600,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-pink-600,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .text-black,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .hover\:text-blue-600:hover {
+  color: var(--dr-accent-text);
+}
+
+/* ---------- text-white 恢复纯白（用于实色按钮/深底上的文字） ---------- */
+html[data-theme]:not([data-theme="plain"]) .text-white { color: #fff; }
+html[data-theme]:not([data-theme="plain"]) .hover\:text-white:hover { color: #fff; }
+html[data-theme]:not([data-theme="plain"]) .text-white\/50 { color: rgba(255, 255, 255, .5); }
+html[data-theme]:not([data-theme="plain"]) .text-white\/40 { color: rgba(255, 255, 255, .4); }
+
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .hover\:bg-gray-50:hover,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .hover\:bg-surface-50:hover {
+  background-color: var(--elev);
+}
+
+/* ---------- 中性背景类（与文字用途分开映射） ---------- */
+html[data-theme]:not([data-theme="plain"]) .bg-gray-50,
+html[data-theme]:not([data-theme="plain"]) .bg-surface-50 {
+  background-color: var(--bg);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-gray-100,
+html[data-theme]:not([data-theme="plain"]) .bg-surface-100 {
+  background-color: var(--elev);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-gray-200,
+html[data-theme]:not([data-theme="plain"]) .bg-surface-200 {
+  background-color: var(--elev2);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-gray-300 {
+  background-color: var(--line-strong);
+}
+html[data-theme]:not([data-theme="plain"]) .hover\:bg-gray-50:hover,
+html[data-theme]:not([data-theme="plain"]) .hover\:bg-surface-50:hover {
+  background-color: var(--elev);
+}
+html[data-theme]:not([data-theme="plain"]) .hover\:bg-gray-100:hover,
+html[data-theme]:not([data-theme="plain"]) .hover\:bg-surface-100:hover {
+  background-color: var(--elev2);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-surface-700,
+html[data-theme]:not([data-theme="plain"]) .bg-surface-800,
+html[data-theme]:not([data-theme="plain"]) .bg-surface-900,
+html[data-theme]:not([data-theme="plain"]) .hover\:bg-surface-700:hover,
+html[data-theme]:not([data-theme="plain"]) .hover\:bg-surface-600:hover {
+  background-color: var(--dr-strong);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-surface-900\/95 {
+  background-color: color-mix(in srgb, var(--dr-strong) 95%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-surface-800\/95 {
+  background-color: color-mix(in srgb, var(--dr-strong) 95%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .bg-gray-700,
+html[data-theme]:not([data-theme="plain"]) .bg-gray-800,
+html[data-theme]:not([data-theme="plain"]) .bg-gray-900 {
+  background-color: var(--code-bg);
+}
+
+/* ---------- 基础组件类（非 @apply 的硬编码） ---------- */
+html[data-theme]:not([data-theme="plain"]) .qr-wrapper {
+  border-color: var(--line-strong);
+}
+
+/* ---------- 过渡：让使用 token 的常用容器跟随 1s 丝滑换肤 ---------- */
+html[data-theme]:not([data-theme="plain"]) body,
+html[data-theme]:not([data-theme="plain"]) #app,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root .dr-page {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+
+/* ============================================================
+   画板 DARKROOM 皮肤（demo 同款视觉：深色画布 / 主题连线 / 流动信号粒子 /
+   选中光晕 / 激光对齐线 / 吸附环），仅非朴素主题生效，且不影响原有交互逻辑
+   ============================================================ */
+html[data-theme]:not([data-theme="plain"]) .board-viewport {
+  background-color: var(--dr-board-bg) !important;
+  box-shadow: inset 0 0 90px var(--scan);
+}
+html[data-theme]:not([data-theme="plain"]) .board-flow-dot {
+  pointer-events: none;
+  opacity: .9;
+  filter: drop-shadow(0 0 5px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) .board-flow-dot.is-sel {
+  opacity: 1;
+  filter: drop-shadow(0 0 10px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-edge],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-line-link-path] {
+  transition: stroke .18s ease, filter .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-layer g:has(> circle.edge-endpoint) > path[data-board-edge] {
+  stroke: var(--signal);
+  stroke-width: 2.2;
+  filter: drop-shadow(0 0 6px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-line-links [data-board-line-link-path].is-sel {
+  stroke: var(--signal);
+  stroke-width: 2.2;
+  filter: drop-shadow(0 0 6px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edges .edge-endpoint {
+  fill: var(--panel);
+  stroke: var(--signal);
+  filter: drop-shadow(0 0 6px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edges .edge-endpoint:hover {
+  fill: var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edges .edge-endpoint.is-locked {
+  fill: var(--elev);
+  stroke: var(--line-strong);
+}
+/* 选中图形不再叠加外发光 / outline 高亮；仅由选中节点内的细虚线轮廓标识 */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el.is-selected {
+  outline: none;
+  box-shadow: none;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-guide-line] {
+  stroke: var(--signal) !important;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: .78;
+  filter: drop-shadow(0 0 4px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-line-endpoint-preview],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-connect-preview],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-auto-connect-line] {
+  stroke: var(--signal) !important;
+  filter: drop-shadow(0 0 5px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-auto-connect-line] {
+  stroke: var(--amber) !important;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-line-anchor-snap] {
+  fill: var(--signal-dim) !important;
+  fill-opacity: 1 !important;
+  stroke: var(--signal) !important;
+  filter: drop-shadow(0 0 8px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-label-g rect {
+  fill: var(--panel);
+  stroke: var(--line-strong);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-label-g text {
+  fill: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] svg.board-edges marker path[fill="#ffffff"] {
+  fill: var(--panel);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edges .board-mind-edge {
+  stroke: var(--line-strong);
+  opacity: .8;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-desc-fields {
+  background: var(--panel);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-cell.is-header {
+  background: var(--elev);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .bt-insert::before {
+  background: var(--elev2);
+  color: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-tool-btn,
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-fmt-btn {
+  color: var(--text);
+}
+
+
+/* ============================================================
+   聊天 / 消息留存：容器与气泡跟随主题（覆盖用户可选的浅色聊天背景，
+   保证非朴素主题下不出现整块白底；朴素主题仍保留原有聊天背景功能）
+   ============================================================ */
+/* 仅「默认云白」背景在非朴素主题下跟随暗房底色，避免整块白底；
+   用户显式选择的其他聊天背景主题（青竹绿等）与「浅底黑字」气泡样式仍按原逻辑生效（内容色兼容） */
+html[data-theme]:not([data-theme="plain"]) .chat-bg-layer[data-chat-bg="default"],
+html[data-theme]:not([data-theme="plain"]) .archive-chat[data-chat-bg="default"] {
+  background: var(--bg) !important;
+  color: var(--text);
+  transition: background .4s cubic-bezier(.25, .1, .25, 1), color .4s cubic-bezier(.25, .1, .25, 1);
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bg-layer[data-chat-bg="default"]:not([data-bubble-style="light"]),
+html[data-theme]:not([data-theme="plain"]) .archive-chat[data-chat-bg="default"] {
+  --chat-ai-bg: var(--panel) !important;
+  --chat-ai-text: var(--text) !important;
+  --chat-ai-link: var(--dr-accent-text) !important;
+  --chat-user-bg: linear-gradient(140deg, var(--dr-accent-solid) 0%, var(--dr-accent-hover) 100%) !important;
+  --chat-user-tail: var(--dr-accent-solid) !important;
+  --chat-user-text: #ffffff !important;
+  --chat-user-att-bg: rgba(255, 255, 255, 0.16) !important;
+  --chat-user-att-bg-hover: rgba(255, 255, 255, 0.26) !important;
+  --chat-user-att-text: rgba(255, 255, 255, 0.86) !important;
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-ai {
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-ai::before {
+  border-right-color: var(--chat-ai-bg);
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-user {
+  background: var(--chat-user-bg) !important;
+  color: var(--chat-user-text) !important;
+  box-shadow: 0 6px 20px var(--signal-dim);
+}
+
+
+/* 弹层类组件（Teleport 到 body）置于暗房外壳之上，避免被胶囊/星链遮挡 */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] {
+  z-index: 900 !important;
+}
+
+
+/* ============================================================
+   第三轮内容区视觉迁移（对照 .workbuddy/qa/darkroom-preview.html）
+   画板 / AI 流式光刻 / 消息留存 / 文档工具
+   仅非朴素主题生效；实时数据驱动，性能档位 eco 与 reduced-motion 降级
+   ============================================================ */
+
+/* ---------- 画板：点阵画布 / 发光节点 / 端口 / 流光连线 / 坐标 ---------- */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-viewport::after {
+  content: "";
+  position: absolute; inset: 0; z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(120% 85% at 50% 0%, color-mix(in srgb, var(--signal) 8%, transparent), transparent 62%);
+  opacity: .85;
+  transition: opacity .28s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el {
+  --dr-node-accent: var(--signal);
+  --dr-node-glow: color-mix(in srgb, var(--dr-node-accent) 30%, transparent);
+  transition: filter .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="decision"],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="branch"],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="note"],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="question"] {
+  --dr-node-accent: var(--amber);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="table"],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="data"],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="document"],
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el[data-node-kind="database"] {
+  --dr-node-accent: var(--accent2);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el .node-box {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, .22),
+    0 10px 26px rgba(0, 0, 0, .16),
+    0 0 0 1px color-mix(in srgb, var(--dr-node-accent) 18%, transparent);
+}
+
+/* 节点虚线轮廓：仅选中的图形展示（细虚线 dash 描边、无发光）；未选中 / 悬停不展示 */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .node-shell {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  z-index: 3;
+  overflow: visible;
+  pointer-events: none;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .node-shell rect {
+  x: 1px; y: 1px;
+  width: calc(100% - 2px); height: calc(100% - 2px);
+  rx: 9px; ry: 9px;
+  fill: none;
+  pointer-events: none;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .node-shell .node-border {
+  stroke: var(--dr-node-accent);
+  stroke-width: 1;
+  stroke-dasharray: 8 4;
+  stroke-linecap: round;
+  opacity: .92;
+  filter: none;
+  animation: drNodeBorderRun 1.4s linear infinite;
+}
+@keyframes drNodeBorderRun {
+  to { stroke-dashoffset: -24; }
+}
+/* 选中 / 拖动图形去除高亮特效（无外发光、无 outline、无拖影） */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el.is-selected,
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el.is-dragging {
+  outline: none;
+  box-shadow: none;
+  filter: none;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el.is-resizing {
+  outline: 1px solid color-mix(in srgb, var(--dr-node-accent) 80%, transparent);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* 连线：选中实线高亮（.bg-edge.sel）+ 叠加电流流线（.bg-edge.current）/ 箭头 / 标签 */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .bg-edge.current {
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 10 140;
+  opacity: .92;
+  pointer-events: none;
+  animation: drBoardEdgeFlow 1.8s linear infinite;
+  filter: drop-shadow(0 0 8px var(--signal-glow));
+}
+@keyframes drBoardEdgeFlow {
+  to { stroke-dashoffset: -150; }
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-flow-dot {
+  filter: drop-shadow(0 0 6px var(--signal-glow));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-label-g rect {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--signal) 16%, transparent));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-marquee {
+  border: 1px solid var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  box-shadow: 0 0 18px var(--signal-dim), inset 0 0 18px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .rotate-handle,
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .add-side-btn {
+  border-color: color-mix(in srgb, var(--signal) 55%, var(--line));
+  background: var(--panel);
+  color: var(--signal);
+  box-shadow: 0 0 10px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .rotate-handle:hover,
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .add-side-btn:hover {
+  background: var(--signal-dim);
+  color: var(--signal);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .resize-handle {
+  border-color: color-mix(in srgb, var(--signal) 65%, var(--line));
+  background: var(--panel);
+  box-shadow: 0 0 8px var(--signal-dim);
+}
+
+/* 画板表格 / 文档内嵌表格：表头层级 + 斑马纹 + 单元格高亮 */
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-shell {
+  border-color: var(--line-strong);
+  background-image: linear-gradient(color-mix(in srgb, var(--signal) 4%, transparent), transparent 42%);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-cell {
+  border-color: var(--line);
+  color: var(--text);
+  transition: box-shadow .15s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-cell.is-row-odd:not(.is-header) {
+  background-image: linear-gradient(color-mix(in srgb, var(--elev) 42%, transparent), color-mix(in srgb, var(--elev) 42%, transparent));
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-cell.is-header {
+  color: var(--text);
+  font-weight: 600;
+  background-image: linear-gradient(color-mix(in srgb, var(--elev2) 76%, transparent), color-mix(in srgb, var(--elev2) 76%, transparent));
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--signal) 36%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-cell:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal) 42%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-table-cell.is-cell-selected {
+  box-shadow: inset 0 0 0 2px var(--signal), inset 0 0 14px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-table .board-table-cell.is-row-odd:not(.is-header) {
+  background-image: linear-gradient(color-mix(in srgb, var(--elev) 46%, transparent), color-mix(in srgb, var(--elev) 46%, transparent));
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-table .board-table-cell:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal) 44%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-table .board-table-cell.is-header {
+  background-color: var(--elev);
+  background-image: linear-gradient(color-mix(in srgb, var(--elev2) 78%, transparent), color-mix(in srgb, var(--elev2) 78%, transparent));
+  color: var(--text);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--signal) 38%, transparent);
+}
+
+
+/* ---------- AI 对话：流式光刻（扫描带 / 点亮 / 光标 / 容器响应） ---------- */
+html[data-theme]:not([data-theme="plain"]) [data-msg-bubble] {
+  position: relative;
+}
+html[data-theme]:not([data-theme="plain"]) [data-msg-role="assistant"] [data-msg-bubble] {
+  border: 1px solid color-mix(in srgb, var(--signal) 22%, var(--line-strong));
+  background-color: var(--chat-ai-bg, var(--panel));
+  background-image: linear-gradient(158deg, color-mix(in srgb, var(--signal) 7%, transparent), transparent 46%);
+  color: var(--chat-ai-text, var(--text));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .18), 0 0 0 1px color-mix(in srgb, var(--signal) 8%, transparent);
+  transition: border-color .22s ease, box-shadow .22s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-msg-bubble][data-streaming="true"] {
+  border-color: color-mix(in srgb, var(--signal) 58%, transparent);
+  box-shadow: 0 0 0 1px var(--signal-dim), 0 0 26px var(--signal-dim), 0 10px 26px rgba(0, 0, 0, .2);
+  animation: drChatBubblePulse 1.6s ease-in-out infinite;
+}
+html[data-theme]:not([data-theme="plain"]) [data-msg-bubble][data-streaming="true"]::after {
+  content: "";
+  position: absolute; left: 0; right: 0; top: -30%;
+  height: 46%;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--signal) 24%, transparent), transparent);
+  animation: drChatEtchScan 1.8s linear infinite;
+  mix-blend-mode: screen;
+}
+html[data-theme]:not([data-theme="plain"]) [data-msg-bubble][data-streaming="true"] {
+  text-shadow: 0 0 14px color-mix(in srgb, var(--signal) 24%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) [data-msg-bubble].is-etch-done {
+  animation: drChatEtchDone .72s cubic-bezier(.2, .8, .2, 1) 1;
+}
+@keyframes drChatBubblePulse {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  50% { filter: drop-shadow(0 0 10px var(--signal-dim)); }
+}
+@keyframes drChatEtchScan {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: .9; }
+  78% { opacity: .65; }
+  100% { transform: translateY(320%); opacity: 0; }
+}
+@keyframes drChatEtchDone {
+  0% { box-shadow: 0 0 0 1px var(--signal), 0 0 34px var(--signal-dim); border-color: var(--signal); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+html[data-theme]:not([data-theme="plain"]) .stream-cursor {
+  width: 3px !important;
+  height: 1.05em !important;
+  margin-left: 3px !important;
+  border-radius: 2px;
+  background: var(--signal) !important;
+  box-shadow: 0 0 10px var(--signal-glow), 0 0 22px var(--signal-glow);
+  animation: drChatCaret .85s steps(1) infinite !important;
+}
+@keyframes drChatCaret {
+  0%, 55% { opacity: 1; transform: scaleY(1); }
+  56%, 100% { opacity: .18; transform: scaleY(.82); }
+}
+/* 气泡内 Markdown 代码与链接在 8 套主题下清晰可读 */
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-ai pre {
+  background: var(--code-bg) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--line);
+  box-shadow: inset 0 0 26px color-mix(in srgb, var(--signal) 5%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-user pre {
+  background: color-mix(in srgb, #000 30%, transparent) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, .22);
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-ai pre code {
+  background: transparent !important;
+  color: inherit !important;
+  padding: 0;
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-ai code:not(pre code) {
+  background: var(--elev) !important;
+  color: var(--dr-accent-text) !important;
+  border: 1px solid var(--line);
+}
+html[data-theme]:not([data-theme="plain"]) .chat-bubble-ai a.chat-link {
+  color: var(--dr-accent-text);
+}
+
+
+/* ---------- 消息留存：霓虹气泡 / 流光轨迹 / 列表与文件高亮 ---------- */
+html[data-theme]:not([data-theme="plain"]) .archive-chat[data-chat-bg="default"] .archive-bubble {
+  color: var(--text);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--signal) 8%, var(--panel)), var(--panel) 54%);
+  border: 1px solid color-mix(in srgb, var(--signal) 26%, var(--line-strong));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .2), 0 0 0 1px color-mix(in srgb, var(--signal) 7%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-chat[data-chat-bg="default"] .archive-bubble::before {
+  border-right-color: var(--panel);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-bubble {
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+html[data-theme]:not([data-theme="plain"]) .archive-bubble:hover {
+  border-color: color-mix(in srgb, var(--signal) 46%, var(--line-strong));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .22), 0 0 22px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-bubble::after {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--signal) 24%, transparent) 48%, transparent 66%);
+  background-size: 240% 100%;
+  opacity: 0;
+}
+html[data-theme]:not([data-theme="plain"]) .archive-row.is-highlight .archive-bubble::after {
+  opacity: 1;
+  animation: drArchiveSweep 1.15s cubic-bezier(.2, .8, .2, 1) both;
+}
+html[data-theme]:not([data-theme="plain"]) .archive-row:hover .archive-bubble::after {
+  opacity: .55;
+  animation: drArchiveSweep 1.5s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes drArchiveSweep {
+  0% { background-position: 130% 0; opacity: 0; }
+  25% { opacity: 1; }
+  100% { background-position: -130% 0; opacity: .35; }
+}
+/* 会话列表 / 文件列表：悬停与定位的侧边流光轨迹 */
+html[data-theme]:not([data-theme="plain"]) [data-archive-conv-list] [data-conversation-id],
+html[data-theme]:not([data-theme="plain"]) [data-file-id] {
+  position: relative;
+  transition: background-color .18s ease, box-shadow .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-archive-conv-list] [data-conversation-id]::before,
+html[data-theme]:not([data-theme="plain"]) [data-file-id]::before {
+  content: "";
+  position: absolute; left: 0; top: 18%; bottom: 18%;
+  width: 2px; border-radius: 2px;
+  background: linear-gradient(180deg, transparent, var(--signal), transparent);
+  box-shadow: 0 0 10px var(--signal-glow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) [data-archive-conv-list] [data-conversation-id]:hover,
+html[data-theme]:not([data-theme="plain"]) [data-file-id]:hover {
+  background-color: color-mix(in srgb, var(--signal) 7%, var(--panel)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal) 22%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) [data-archive-conv-list] [data-conversation-id]:hover::before,
+html[data-theme]:not([data-theme="plain"]) [data-file-id]:hover::before,
+html[data-theme]:not([data-theme="plain"]) [data-archive-conv-list] [data-conversation-id].is-query-hit::before,
+html[data-theme]:not([data-theme="plain"]) [data-file-id].is-query-hit::before {
+  opacity: 1;
+}
+html[data-theme]:not([data-theme="plain"]) .archive-file,
+html[data-theme]:not([data-theme="plain"]) .archive-video {
+  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--panel) 92%, var(--elev));
+  color: var(--text);
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) .archive-file:hover {
+  border-color: color-mix(in srgb, var(--signal) 52%, var(--line-strong));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .2), 0 0 16px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-file-name {
+  color: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-file-meta {
+  color: var(--muted);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-file.is-query-hit,
+html[data-theme]:not([data-theme="plain"]) .archive-row.is-highlight .archive-bubble {
+  outline: 1px solid color-mix(in srgb, var(--signal) 70%, transparent);
+  outline-offset: 2px;
+}
+
+
+/* ---------- 文档工具：工具鳍 / 激光落位线 / 标题 / 代码块 / 表格质感 ---------- */
+html[data-theme]:not([data-theme="plain"]) .md-row-lead {
+  position: fixed;
+  border: 1px solid color-mix(in srgb, var(--signal) 46%, var(--line));
+  border-radius: 7px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--signal) 10%, var(--panel)), var(--panel) 62%);
+  color: var(--signal);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .26), 0 0 0 1px color-mix(in srgb, var(--signal) 10%, transparent);
+  transition: color .18s ease, border-color .18s ease, box-shadow .22s ease, transform .22s cubic-bezier(.16, 1, .3, 1), opacity .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-lead::before {
+  content: "";
+  position: absolute; inset: -3px;
+  border: 1px solid color-mix(in srgb, var(--signal) 42%, transparent);
+  border-radius: 9px;
+  opacity: 0;
+  transform: scale(.88);
+  pointer-events: none;
+  transition: opacity .22s ease, transform .26s cubic-bezier(.16, 1, .3, 1);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-lead:hover,
+html[data-theme]:not([data-theme="plain"]) .md-row-lead.is-active {
+  color: var(--signal);
+  border-color: var(--signal);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--signal) 18%, var(--panel)), var(--panel) 68%);
+  box-shadow: 0 0 18px var(--signal-dim), 0 6px 16px rgba(0, 0, 0, .26);
+  transform: translateY(-1px);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-lead:hover::before,
+html[data-theme]:not([data-theme="plain"]) .md-row-lead.is-active::before {
+  opacity: .75;
+  transform: scale(1);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-lead.is-dragging {
+  opacity: .72;
+  transform: scale(.94);
+  box-shadow: 0 0 22px var(--signal-glow);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-lead.is-board {
+  border-color: var(--signal);
+  background: linear-gradient(155deg, var(--signal), color-mix(in srgb, var(--signal) 74%, var(--panel)));
+  color: var(--panel);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-plus {
+  border-color: color-mix(in srgb, var(--signal) 42%, var(--line));
+  background: var(--panel);
+  color: var(--signal);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .22), 0 0 12px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-plus:hover {
+  border-color: var(--signal);
+  background: var(--signal-dim);
+  color: var(--signal);
+  box-shadow: 0 0 18px var(--signal-dim);
+}
+
+/* 激光落位线：细亮线 + 左端光点 + 扫过光束 */
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-indicator {
+  height: 2px;
+  background: linear-gradient(90deg, var(--signal), color-mix(in srgb, var(--signal) 55%, transparent) 78%, transparent);
+  box-shadow: 0 0 12px var(--signal-glow), 0 0 22px var(--signal-dim);
+  overflow: visible;
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-indicator::before {
+  content: "";
+  position: absolute; left: -3px; top: -2px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 10px var(--signal-glow);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-indicator::after {
+  content: "";
+  position: absolute; left: 0; top: 0;
+  width: 28%; height: 100%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--signal) 70%, #fff), transparent);
+  animation: drLaserRun 1.15s linear infinite;
+  opacity: .85;
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-indicator.is-noop {
+  background: linear-gradient(90deg, var(--muted), transparent);
+  box-shadow: 0 0 10px var(--signal-dim);
+  opacity: .8;
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-indicator.is-noop::after {
+  display: none;
+}
+@keyframes drLaserRun {
+  0% { transform: translateX(-100%); opacity: 0; }
+  25% { opacity: .95; }
+  100% { transform: translateX(420%); opacity: 0; }
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-ghost {
+  border-color: color-mix(in srgb, var(--signal) 52%, var(--line-strong));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .3), 0 0 18px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .md-row-drag-ghost-icon {
+  background: var(--signal-dim);
+  color: var(--signal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal) 42%, transparent);
+}
+
+/* 标题 / 正文 / 代码块 / 引用 / 链接 */
+html[data-theme]:not([data-theme="plain"]) .md-doc-title {
+  letter-spacing: .005em;
+  text-shadow: 0 0 30px color-mix(in srgb, var(--signal) 16%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-title.is-empty::before,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor:empty::before,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor.is-empty::before {
+  color: var(--faint);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > p,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h1,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h2,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h3,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h4,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h5,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h6,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > blockquote,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > ul,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > ol {
+  border-radius: 8px;
+  transition: background-color .18s ease, box-shadow .18s ease;
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > p:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h1:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h2:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h3:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h4:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h5:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h6:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > blockquote:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > ul:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor > ol:hover {
+  background-color: color-mix(in srgb, var(--signal) 4%, transparent);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--signal) 55%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor h1,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor h2,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor h3 {
+  color: var(--text);
+  text-shadow: 0 0 22px color-mix(in srgb, var(--signal) 12%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor h2 {
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--signal) 65%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor pre {
+  position: relative;
+  border: 1px solid var(--line);
+  background-color: var(--code-bg);
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--signal) 6%, transparent), transparent 46%);
+  color: var(--text);
+  box-shadow: inset 0 0 34px color-mix(in srgb, var(--signal) 5%, transparent), 0 8px 22px rgba(0, 0, 0, .16);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor pre code {
+  color: inherit;
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor blockquote {
+  border-left: 3px solid var(--signal);
+  background: color-mix(in srgb, var(--signal) 7%, var(--panel));
+  color: var(--muted);
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--signal) 5%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor code {
+  border: 1px solid var(--line);
+  background: var(--elev);
+  color: var(--dr-accent-text);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor a {
+  color: var(--dr-accent-text);
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--dr-accent-text) 55%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor hr {
+  border-top: 1px solid var(--line-strong);
+  box-shadow: 0 0 12px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-board,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-mermaid {
+  border-color: var(--line-strong);
+  background-color: var(--panel);
+  background-image: linear-gradient(158deg, color-mix(in srgb, var(--signal) 5%, transparent), transparent 42%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-board:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-mermaid:hover {
+  border-color: color-mix(in srgb, var(--signal) 58%, var(--line-strong));
+  box-shadow: 0 0 20px var(--signal-dim), 0 8px 24px rgba(0, 0, 0, .18);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .md-doc-table-shell {
+  border-color: var(--line-strong);
+  background-color: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16), 0 0 0 1px color-mix(in srgb, var(--signal) 8%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .board-table-cell {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .board-table-cell.is-cell-selected {
+  box-shadow: inset 0 0 0 2px var(--signal), inset 0 0 14px var(--signal-dim);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .bt-col-hot:hover,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .bt-row-hot:hover {
+  background: color-mix(in srgb, var(--signal) 34%, transparent);
+}
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .bt-col-hot.is-active,
+html[data-theme]:not([data-theme="plain"]) .md-doc-editor .md-doc-table .bt-row-hot.is-active {
+  background: color-mix(in srgb, var(--signal) 56%, transparent);
+}
+/* 气泡内附件卡片在暗色主题下可读 */
+html[data-theme]:not([data-theme="plain"]) .archive-bubble .archive-chip {
+  color: var(--dr-accent-text);
+}
+html[data-theme]:not([data-theme="plain"]) .archive-quote {
+  background: color-mix(in srgb, var(--signal) 8%, transparent);
+  border-left-color: color-mix(in srgb, var(--signal) 65%, var(--line-strong));
+  color: var(--muted);
+}
+
+/* ============================================================
+   海洋 / 森林：主题化内容（更深色板 + 画布底纹 + 面板/浮窗色调 + 画板色 + 页面氛围层）
+   ============================================================ */
+html[data-theme="ocean"]:not([data-theme="plain"]) {
+  --dr-b-board-bg: #d7ebfa;
+  --dr-b-panel: #f2faff;
+  --dr-b-soft: #e2f1fc;
+  --dr-b-head: #cde5f6;
+  --dr-b-line: rgba(2, 132, 199, .32);
+  --dr-b-stroke: #2f6f92;
+  --dr-b-stroke-soft: #5b8fa9;
+  --dr-b-note-fill: #e8f4fd;
+  --dr-b-select: #0369a1;
+  --dr-b-chart-line: #0e7490;
+}
+html[data-theme="forest"]:not([data-theme="plain"]) {
+  --dr-b-board-bg: #d8eedd;
+  --dr-b-panel: #f2fcf5;
+  --dr-b-soft: #e3f3e7;
+  --dr-b-head: #d3ebd9;
+  --dr-b-line: rgba(21, 128, 61, .3);
+  --dr-b-stroke: #2f6a45;
+  --dr-b-stroke-soft: #5a8a6c;
+  --dr-b-note-fill: #ecf7ef;
+  --dr-b-select: #0b7032;
+  --dr-b-chart-line: #0d9488;
+}
+html[data-theme="ocean"]:not([data-theme="plain"]) body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1200px 560px at 6% -8%, rgba(125, 211, 252, .5), transparent 62%),
+    radial-gradient(900px 480px at 104% 2%, rgba(56, 189, 248, .32), transparent 58%),
+    radial-gradient(820px 540px at 50% 112%, rgba(14, 116, 144, .2), transparent 64%),
+    repeating-linear-gradient(180deg, rgba(2, 132, 199, .045) 0 1px, transparent 1px 46px),
+    linear-gradient(180deg, #e2f1fd 0%, #edf7fe 46%, #e0effb 100%);
+  background-attachment: fixed;
+}
+html[data-theme="forest"]:not([data-theme="plain"]) body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1100px 540px at 4% -10%, rgba(134, 239, 172, .42), transparent 62%),
+    radial-gradient(900px 480px at 102% 4%, rgba(45, 212, 191, .26), transparent 58%),
+    radial-gradient(820px 540px at 48% 114%, rgba(21, 128, 61, .2), transparent 64%),
+    repeating-linear-gradient(150deg, rgba(21, 128, 61, .04) 0 1px, transparent 1px 42px),
+    linear-gradient(180deg, #e1f2e5 0%, #edf8f0 46%, #dff0e3 100%);
+  background-attachment: fixed;
+}
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root .dr-page,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root .dr-page {
+  background-color: transparent;
+  background-image:
+    radial-gradient(680px 300px at 88% 0%, color-mix(in srgb, var(--signal) 10%, transparent), transparent 66%),
+    radial-gradient(520px 260px at 4% 100%, color-mix(in srgb, var(--accent2) 9%, transparent), transparent 68%);
+}
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .cmdbar,
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .sat-dock,
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .telemetry {
+  border-color: rgba(2, 132, 199, .42);
+  box-shadow: 0 14px 44px rgba(2, 88, 150, .26), 0 0 0 1px rgba(2, 132, 199, .14), 0 0 30px rgba(56, 189, 248, .28);
+}
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .cmdbar,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .sat-dock,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .telemetry {
+  border-color: rgba(21, 128, 61, .4);
+  box-shadow: 0 14px 44px rgba(10, 80, 40, .24), 0 0 0 1px rgba(21, 128, 61, .14), 0 0 30px rgba(45, 212, 191, .24);
+}
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .cmd-drop,
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .theme-menu,
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .settings-menu,
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .user-menu {
+  background:
+    radial-gradient(420px 220px at 12% -6%, rgba(56, 189, 248, .22), transparent 62%),
+    linear-gradient(160deg, #f7fcff 0%, #e3f1fc 100%);
+  border-color: rgba(2, 132, 199, .4);
+  box-shadow: 0 20px 56px rgba(2, 88, 150, .22), 0 0 0 1px rgba(2, 132, 199, .12), 0 0 36px rgba(56, 189, 248, .24);
+}
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .cmd-drop,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .theme-menu,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .settings-menu,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .user-menu {
+  background:
+    radial-gradient(420px 220px at 12% -6%, rgba(45, 212, 191, .18), transparent 62%),
+    linear-gradient(160deg, #f6fdf8 0%, #e2f2e6 100%);
+  border-color: rgba(21, 128, 61, .38);
+  box-shadow: 0 20px 56px rgba(10, 80, 40, .2), 0 0 0 1px rgba(21, 128, 61, .12), 0 0 36px rgba(45, 212, 191, .2);
+}
+html[data-theme="ocean"]:not([data-theme="plain"]) .darkroom-root > .theme-menu .tm-card.sel,
+html[data-theme="forest"]:not([data-theme="plain"]) .darkroom-root > .theme-menu .tm-card.sel {
+  box-shadow: 0 0 0 1.5px var(--signal), 0 0 18px var(--signal-dim);
+}
+/* 海洋 / 森林：内容卡片 / 表格 / 引用 / 气泡的额外主题色层 */
+html[data-theme="ocean"]:not([data-theme="plain"]) .md-doc-editor blockquote,
+html[data-theme="ocean"]:not([data-theme="plain"]) .chat-bubble-ai,
+html[data-theme="ocean"]:not([data-theme="plain"]) .archive-bubble {
+  background-image: linear-gradient(140deg, rgba(186, 230, 253, .35), rgba(14, 165, 233, .08) 62%, transparent);
+}
+html[data-theme="forest"]:not([data-theme="plain"]) .md-doc-editor blockquote,
+html[data-theme="forest"]:not([data-theme="plain"]) .chat-bubble-ai,
+html[data-theme="forest"]:not([data-theme="plain"]) .archive-bubble {
+  background-image: linear-gradient(140deg, rgba(187, 247, 208, .32), rgba(20, 184, 166, .08) 62%, transparent);
+}
+html[data-theme="ocean"]:not([data-theme="plain"]) .board-viewport,
+html[data-theme="forest"]:not([data-theme="plain"]) .board-viewport {
+  background-image:
+    radial-gradient(720px 380px at 14% 0%, color-mix(in srgb, var(--signal) 10%, transparent), transparent 62%),
+    radial-gradient(620px 340px at 92% 100%, color-mix(in srgb, var(--accent2) 10%, transparent), transparent 60%),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--signal) 6%, transparent) 0 1px, transparent 1px 44px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--signal) 6%, transparent) 0 1px, transparent 1px 44px);
+}
+
+/* 性能档位 eco / reduced-motion：关闭连续流光类动画（保留一次性状态与静态样式） */
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .board-edge-layer g:has(> circle.edge-endpoint) > path[data-board-edge],
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .node-shell .node-border,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .bg-edge.current,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-msg-bubble][data-streaming="true"],
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] .md-row-drag-indicator::after {
+  animation: none !important;
+}
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-msg-bubble][data-streaming="true"]::after,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .board-flow-dot {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-layer g:has(> circle.edge-endpoint) > path[data-board-edge],
+  html[data-theme]:not([data-theme="plain"]) [data-board-editor] .node-shell .node-border,
+  html[data-theme]:not([data-theme="plain"]) [data-board-editor] .bg-edge.current,
+  html[data-theme]:not([data-theme="plain"]) [data-msg-bubble],
+  html[data-theme]:not([data-theme="plain"]) .stream-cursor,
+  html[data-theme]:not([data-theme="plain"]) .md-row-drag-indicator::after,
+  html[data-theme]:not([data-theme="plain"]) .archive-bubble::after {
+    animation: none !important;
+  }
+  html[data-theme]:not([data-theme="plain"]) [data-msg-bubble][data-streaming="true"]::after,
+  html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-flow-dot {
+    display: none !important;
+  }
+  html[data-theme]:not([data-theme="plain"]) .md-row-lead,
+  html[data-theme]:not([data-theme="plain"]) .archive-bubble {
+    transition: none !important;
+  }
+}
+

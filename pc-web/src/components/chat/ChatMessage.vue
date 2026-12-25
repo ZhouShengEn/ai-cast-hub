@@ -3,6 +3,8 @@
     class="flex mb-4"
     :class="role === 'user' ? 'justify-end' : 'justify-start'"
     :data-message-error="error ? 'true' : undefined"
+    data-msg-row
+    :data-msg-role="role"
   >
     <!-- AI 头像 -->
     <div v-if="role === 'assistant'" class="w-8 h-8 mr-2 shrink-0">
@@ -15,7 +17,9 @@
     <div class="max-w-[75%]">
       <div
         class="px-3 py-1.5 rounded-2xl text-sm leading-relaxed"
-        :class="bubbleClass"
+        :class="[bubbleClass, { 'is-etching': streaming && role === 'assistant', 'is-etch-done': etchDone }]"
+        data-msg-bubble
+        :data-streaming="streaming ? 'true' : 'false'"
       >
         <span v-if="error" class="mr-1 font-semibold">⚠</span>
         <!-- 用户消息附件（图片预览 / 文件卡片） -->
@@ -225,12 +229,35 @@ async function downloadAttachment(att) {
 
 onUnmounted(() => {
   closeImagePreview()
+  if (etchDoneTimer) {
+    clearTimeout(etchDoneTimer)
+    etchDoneTimer = null
+  }
+  etchDone.value = false
   for (const url of ownedPreviewUrls) {
     try { URL.revokeObjectURL(url) } catch (_) {}
   }
   ownedPreviewUrls.clear()
   for (const key of Object.keys(previewMap)) delete previewMap[key]
 })
+
+/** 流式“光刻”完成闪光：由真实 streaming 结束触发，短暂展示后清理定时器 */
+const etchDone = ref(false)
+let etchDoneTimer = null
+watch(
+  () => props.streaming,
+  (now, prev) => {
+    if (props.role !== 'assistant') return
+    if (prev === true && now === false) {
+      etchDone.value = true
+      if (etchDoneTimer) clearTimeout(etchDoneTimer)
+      etchDoneTimer = setTimeout(() => {
+        etchDone.value = false
+        etchDoneTimer = null
+      }, 760)
+    }
+  },
+)
 
 /** 气泡样式：跟随主题配色（容器上注入的 CSS 变量），留白更紧凑 */
 const bubbleClass = computed(() => {

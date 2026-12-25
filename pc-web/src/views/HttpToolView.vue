@@ -106,13 +106,15 @@
                 v-for="api in sortedRootApis"
                 :key="api.id"
                 class="group px-2 py-2 rounded-lg cursor-pointer transition-colors"
-                :class="[
-                  api.id === form.id ? 'bg-primary-50 ring-1 ring-primary-200' : 'hover:bg-surface-50',
-                  dragOverApiId === api.id ? 'ring-2 ring-primary-400 bg-primary-50' : '',
-                  draggingType === 'api' && draggingId === api.id ? 'opacity-40' : '',
-                ]"
+                  :class="[
+                    api.id === form.id ? 'bg-primary-50 ring-1 ring-primary-200' : 'hover:bg-surface-50',
+                    dragOverApiId === api.id ? 'ring-2 ring-primary-400 bg-primary-50' : '',
+                    draggingType === 'api' && draggingId === api.id ? 'opacity-40' : '',
+                    String(apiHighlightId) === String(api.id) ? 'is-query-hit' : '',
+                  ]"
                 draggable="true"
                 data-drag-api
+                :data-api-id="api.id"
                 @dragstart="onDragStart($event, 'api', api.id)"
                 @dragend="onDragEnd"
                 @dragover.prevent="onDragOverApi($event, api.id, null)"
@@ -260,9 +262,11 @@
                     row.api.id === form.id ? 'bg-primary-50 ring-1 ring-primary-200' : 'hover:bg-surface-50',
                     dragOverApiId === row.api.id ? 'ring-2 ring-primary-400 bg-primary-50' : '',
                     draggingType === 'api' && draggingId === row.api.id ? 'opacity-40' : '',
+                    String(apiHighlightId) === String(row.api.id) ? 'is-query-hit' : '',
                   ]"
                   draggable="true"
                   data-drag-api
+                  :data-api-id="row.api.id"
                   @dragstart="onDragStart($event, 'api', row.api.id)"
                   @dragend="onDragEnd"
                   @dragover.prevent="onDragOverApi($event, row.api.id, row.api.folderId)"
@@ -1283,12 +1287,55 @@
 
 <script setup>
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import httpToolApi from '../api/httpTool'
 import { parseCurl, buildCurlCommand, formatHeaderLines } from '../utils/curlTool'
 import { exportOpenApi, importOpenApi, OPENAPI_VERSIONS } from '../utils/openapiTool'
 
 const showToast = inject('showToast', () => {})
+const route = useRoute()
+const router = useRouter()
+/** 全局搜索跳转 ?api=&hl=api 的目标高亮 */
+const apiHighlightId = ref(null)
+let apiHighlightTimer = 0
+let httpQueryMounted = false
+function markApiHighlight(id) {
+  clearTimeout(apiHighlightTimer)
+  apiHighlightId.value = String(id)
+  apiHighlightTimer = setTimeout(() => { apiHighlightTimer = 0; apiHighlightId.value = null }, 2800)
+}
+/** 消费 ?api=：展开所在目录、回填接口、滚动并高亮条目，随后清掉 query */
+async function applyHttpRouteQuery() {
+  const q = route.query || {}
+  const apiId = q.api != null ? String(q.api) : ''
+  if (!apiId) return
+  try {
+    if (!apis.value.length) await loadApis()
+    if (!folders.value.length) await loadFolders()
+    const api = apis.value.find((a) => String(a.id) === apiId)
+    if (!api) { showToast('未找到对应接口', 'info'); return }
+    let fid = api.folderId
+    let guard = 0
+    while (fid && guard++ < 32) {
+      collapsedFolders.delete(fid)
+      const f = folders.value.find((x) => String(x.id) === String(fid))
+      fid = f?.parentId || null
+    }
+    selectApi(api)
+    await nextTick()
+    const el = document.querySelector(`[data-api-id="${apiId.replace(/["\\]/g, '\\$&')}"]`)
+    if (el) {
+      el.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      markApiHighlight(apiId)
+    }
+  } finally {
+    if (route.query && Object.keys(route.query).length) {
+      router.replace({ path: route.path, query: {} }).catch(() => {})
+    }
+  }
+}
+watch(() => [route.query.api, route.query.hl], () => { if (httpQueryMounted) applyHttpRouteQuery() })
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']
 
@@ -1416,6 +1463,7 @@ function stopResize() {
   window.removeEventListener('mouseup', stopResize)
 }
 onUnmounted(() => {
+  clearTimeout(apiHighlightTimer)
   stopResize()
   window.removeEventListener('mousedown', onGlobalPointerDown)
   window.removeEventListener('keydown', onGlobalKeydown)
@@ -2674,7 +2722,8 @@ function onGlobalKeydown(event) {
 }
 
 onMounted(() => {
-  loadAll()
+  httpQueryMounted = true
+  Promise.resolve(loadAll()).then(() => applyHttpRouteQuery()).catch(() => {})
   loadRecords()
   window.addEventListener('mousedown', onGlobalPointerDown)
   window.addEventListener('keydown', onGlobalKeydown)

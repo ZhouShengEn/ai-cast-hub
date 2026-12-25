@@ -297,8 +297,8 @@
                   <button v-for="us in BOARD_UML_STYLES" :key="'uml-' + us.id" type="button" class="board-dropdown-item gap-2" :class="currentEdgeUml === us.id ? 'is-active' : ''" :title="us.hint" :data-tb-uml-option="us.id" @click="applyEdgeUml(us.id)">
                     <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true">
                       <line x1="2" y1="5" x2="34" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" />
-                      <polygon v-if="us.marker === 'triangle-hollow'" points="34,1 39,5 34,9" fill="#ffffff" stroke="currentColor" stroke-width="1.2" />
-                      <polygon v-else-if="us.marker === 'diamond-hollow'" points="32,5 36,1 40,5 36,9" fill="#ffffff" stroke="currentColor" stroke-width="1.2" />
+                      <polygon v-if="us.marker === 'triangle-hollow'" points="34,1 39,5 34,9" fill="var(--panel)" stroke="currentColor" stroke-width="1.2" />
+                      <polygon v-else-if="us.marker === 'diamond-hollow'" points="32,5 36,1 40,5 36,9" fill="var(--panel)" stroke="currentColor" stroke-width="1.2" />
                       <polygon v-else-if="us.marker === 'diamond-filled'" points="32,5 36,1 40,5 36,9" fill="currentColor" />
                       <polyline v-else points="34,2 39,5 34,8" fill="none" stroke="currentColor" stroke-width="1.4" />
                     </svg>
@@ -387,8 +387,8 @@
                             v-for="(p, pi) in shapeIconPaths(item.id)"
                             :key="pi"
                             :d="p.d"
-                            :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? '#cbd5e1' : '#ffffff')"
-                            stroke="#334155"
+                            :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? 'var(--line-strong)' : (isPlain ? 'var(--panel)' : 'var(--dr-b-panel, var(--panel))'))"
+                            :stroke="isPlain ? '#334155' : 'var(--dr-b-text, #334155)'"
                             :stroke-width="isTableKind(item.id) || isSwimlaneKind(item.id) ? 6 : 4.5"
                             stroke-linejoin="round"
                             :opacity="p.opacity ?? 1"
@@ -419,8 +419,15 @@
             <!-- 画布 -->
             <div
               ref="viewportEl"
-              class="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[#f8fafc] select-none"
-              :class="panning.active ? 'cursor-grabbing' : 'cursor-default'"
+              class="relative flex-1 min-w-0 min-h-0 overflow-hidden board-viewport select-none"
+              :class="[
+                panning.active ? 'cursor-grabbing' : 'cursor-default',
+                {
+                  'is-board-panning': panning.active && panning.moved,
+                  'is-board-resizing': resizing.active && resizing.moved,
+                  'is-board-marquee': marquee.active && marquee.moved,
+                },
+              ]"
               :style="viewportStyle"
               data-board-viewport
               @pointerdown="onViewportPointerDown"
@@ -445,13 +452,13 @@
                       <path d="M1 1.2 9 5 1 8.8" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-triangle-hollow" viewBox="0 0 14 12" refX="12.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
-                      <path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="#ffffff" stroke="context-stroke" stroke-width="1.4" stroke-linejoin="round" />
+                      <path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="var(--panel)" stroke="context-stroke" stroke-width="1.4" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-arrow-open" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
                       <path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-diamond-hollow" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
-                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#ffffff" stroke="context-stroke" stroke-width="1.4" stroke-linejoin="round" />
+                      <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="var(--panel)" stroke="context-stroke" stroke-width="1.4" stroke-linejoin="round" />
                     </marker>
                     <marker id="board-editor-uml-diamond-filled" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse">
                       <path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="context-stroke" stroke="context-stroke" stroke-width="1.2" stroke-linejoin="round" />
@@ -595,6 +602,17 @@
                       :marker-end="ev.arrowEnd ? `url(#${ev.umlMarker || 'board-editor-arrow'})` : undefined"
                       :data-board-edge="ev.idx"
                     />
+                    <!-- 选中连线电流流线（叠加在实线之上；不替代实线本身，参考 preview .bg-edge.current / flow） -->
+                    <path
+                      v-if="ev.selected && ev.geo?.d && !ev.lineStyle?.hand"
+                      class="bg-edge current"
+                      :d="ev.geo.d"
+                      fill="none"
+                      stroke="var(--signal)"
+                      stroke-width="2.2"
+                      pointer-events="none"
+                      :data-board-edge-current="ev.idx"
+                    />
                     <path
                       :d="ev.geo.d"
                       class="edge-hit"
@@ -602,6 +620,16 @@
                       @pointerdown.stop="onEdgeHitPointerDown(ev.idx, $event)"
                       @dblclick.stop="startEdgeLabelEditAt(ev.idx, $event)"
                     />
+                    <!-- DARKROOM 画板：沿连线流动的信号粒子（仅非朴素主题渲染） -->
+                    <circle
+                      v-if="!isPlain && ev.geo?.d && !ev.lineStyle?.hand"
+                      class="board-flow-dot"
+                      :class="{ 'is-sel': ev.selected }"
+                      :r="ev.selected ? 3 : 1.9"
+                      fill="var(--signal)"
+                    >
+                      <animateMotion :dur="ev.selected ? '1.35s' : '2.8s'" repeatCount="indefinite" :path="ev.geo.d" />
+                    </circle>
                     <g
                       v-if="ev.edge.label && !(edgeLabelEdit.active && edgeLabelEdit.edgeIdx === ev.idx)"
                       class="board-edge-label-g"
@@ -616,10 +644,10 @@
                         :width="edgeLabelBoxWidth(ev.edge.label)"
                         height="22"
                         rx="6"
-                        :fill="ev.selected ? '#eff6ff' : '#ffffff'"
-                        :stroke="ev.selected ? '#3b82f6' : '#cbd5e1'"
+                        :fill="ev.selected ? 'var(--signal-dim)' : 'var(--panel)'"
+                        :stroke="isPlain ? (ev.selected ? '#3b82f6' : '#cbd5e1') : (ev.selected ? 'var(--dr-b-select, #3b82f6)' : 'var(--dr-b-stroke, #cbd5e1)')"
                       />
-                      <text text-anchor="middle" y="4" font-size="11" fill="#475569">{{ ev.edge.label }}</text>
+                      <text text-anchor="middle" y="4" font-size="11" fill="var(--text)">{{ ev.edge.label }}</text>
                     </g>
                     <template v-if="ev.selected && !editingNodeId">
                       <circle :cx="ev.geo.x1" :cy="ev.geo.y1" r="5.5" class="edge-endpoint" data-board-edge-endpoint="from" @pointerdown.stop="startReconnect(ev.idx, 'from', $event)"></circle>
@@ -647,7 +675,19 @@
                       :stroke-dasharray="lv.dasharray || undefined"
                       :marker-start="lv.arrowStart ? `url(#${lv.marker})` : undefined"
                       :marker-end="lv.arrowEnd ? `url(#${lv.marker})` : undefined"
+                      :class="{ 'is-sel': lv.selected }"
                       :data-board-line-link-path="lv.id"
+                    />
+                    <!-- 独立连接线选中：电流流线叠加（实线保持可见） -->
+                    <path
+                      v-if="lv.selected && lv.geo?.d"
+                      class="bg-edge current"
+                      :d="lv.geo.d"
+                      fill="none"
+                      stroke="var(--signal)"
+                      stroke-width="2.2"
+                      pointer-events="none"
+                      :data-board-line-link-current="lv.id"
                     />
                     <path
                       :d="lv.geo.d"
@@ -667,10 +707,10 @@
                         :width="edgeLabelBoxWidth(lv.label)"
                         height="22"
                         rx="6"
-                        :fill="lv.selected ? '#eff6ff' : '#ffffff'"
-                        :stroke="lv.selected ? '#3b82f6' : '#cbd5e1'"
+                        :fill="lv.selected ? 'var(--signal-dim)' : 'var(--panel)'"
+                        :stroke="isPlain ? (lv.selected ? '#3b82f6' : '#cbd5e1') : (lv.selected ? 'var(--dr-b-select, #3b82f6)' : 'var(--dr-b-stroke, #cbd5e1)')"
                       />
-                      <text text-anchor="middle" y="4" font-size="11" fill="#475569">{{ lv.label }}</text>
+                      <text text-anchor="middle" y="4" font-size="11" fill="var(--text)">{{ lv.label }}</text>
                     </g>
                   </g>
                 </svg>
@@ -695,6 +735,8 @@
                       'is-auto-connect-target': autoConnect.active && autoConnect.to === n.id,
                       'is-line-node': isLineNode(n),
                       'is-linked-line': isLinkedLineNode(n),
+                      'is-dragging': dragging.active && dragging.moved && (dragging.primaryId === n.id || dragging.originIds.includes(n.id)),
+                      'is-resizing': resizing.active && resizing.moved && resizing.nodeId === n.id,
                     },
                   ]"
                   :style="nodeStyle(n, nodeIndex)"
@@ -710,6 +752,11 @@
                   @pointerenter="hoverNodeId = n.id"
                   @pointerleave="onNodePointerLeave(n)"
                 >
+                  <!-- DARKROOM 节点皮肤装饰：仅选中的图形展示节点细虚线轮廓（未选中不展示；无发光/端口/电流流动） -->
+                  <svg v-if="!isPlain && !isLineNode(n) && isNodeSelected(n.id)" class="node-shell" aria-hidden="true" preserveAspectRatio="none">
+                    <rect class="node-border" x="1" y="1" rx="9" ry="9" />
+                  </svg>
+
                   <!-- 边缘悬停：仅显示红色小点，按住红点拖拽拉出连线到任意图形边缘（独立连接线不显示连接点小点） -->
                   <template v-if="!n.locked && editingNodeId !== n.id && !isLineNode(n) && edgeHover.active && edgeHover.nodeId === n.id">
                     <span
@@ -724,7 +771,7 @@
                   <template v-if="isCompositeNode(n)">
                     <!-- 表格：画布内直接展示网格，支持单元格直接编辑与拖动列宽/行高 -->
                     <template v-if="n.kind === 'table'">
-                      <div class="board-table-shell" :style="{ borderColor: nodeResolvedStyle(n).stroke, background: nodeResolvedStyle(n).fill === 'transparent' ? '#ffffff' : nodeResolvedStyle(n).fill }">
+                      <div class="board-table-shell" :style="{ borderColor: themedStroke(nodeResolvedStyle(n)), background: nodeResolvedStyle(n).fill === 'transparent' ? themedFill(n, { fill: '#ffffff' }) : themedFill(n, nodeResolvedStyle(n)) }">
                         <!-- 列选中热区（表格顶部细条，悬浮变向下箭头） -->
                         <div class="bt-col-hotzones" :style="{ gridTemplateColumns: tableGridStyle(n).gridTemplateColumns }" data-table-col-hotzones>
                           <span
@@ -755,6 +802,7 @@
                                 'is-header': cell.header,
                                 'is-editing': cellEdit.active && cellEdit.nodeId === n.id && cellEdit.r === cell.r && cellEdit.c === cell.c,
                                 'is-cell-selected': isTableCellSelected(n, cell),
+                                'is-row-odd': cell.r % 2 === 1,
                               }"
                               :style="tableCellStyle(n, cell)"
                               :data-table-cell="cell.r + '-' + cell.c"
@@ -837,7 +885,7 @@
                   </template>
                   <template v-else>
                     <svg v-if="isLifelineKind(n)" class="node-shape-svg" :viewBox="`0 0 ${n.w} ${n.h}`" :width="n.w" :height="n.h" aria-hidden="true">
-                      <g v-html="lifelineSvgInner(n, n.w, n.h)"></g>
+                      <g v-html="lifelineSvgInner(n, n.w, n.h, { themed: !isPlain })"></g>
                     </svg>
                     <svg v-else-if="isSpecialShape(n) && !isLineNode(n)" class="node-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                       <path
@@ -846,7 +894,7 @@
                         :d="p.d"
                         :fill="pathFill(n, p)"
                         :opacity="p.opacity ?? 1"
-                        :stroke="nodeResolvedStyle(n).stroke"
+                        :stroke="themedStroke(nodeResolvedStyle(n))"
                         :stroke-dasharray="lineNodeDash(n)"
                         stroke-width="1.5"
                         vector-effect="non-scaling-stroke"
@@ -1840,7 +1888,7 @@
                           </button>
                           <div class="board-dropdown-title mt-1 border-t border-surface-100 pt-1">UML 关系</div>
                           <button v-for="us in BOARD_UML_STYLES" :key="'puml-' + us.id" type="button" class="board-dropdown-item gap-2" :class="selectedEdge?.uml === us.id ? 'is-active' : ''" :title="us.hint" :data-board-edge-uml-option="us.id" @click="applyEdgeUml(us.id)">
-                            <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" /><polygon v-if="us.marker === 'triangle-hollow'" points="30,1 39,5 30,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-hollow'" points="28,5 33,1 39,5 33,9" fill="#fff" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-filled'" points="28,5 33,1 39,5 33,9" fill="currentColor" /><polyline v-else points="30,2 39,5 30,8" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+                            <svg class="w-8 h-3 shrink-0" viewBox="0 0 40 10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="currentColor" stroke-width="1.4" :stroke-dasharray="us.dash" /><polygon v-if="us.marker === 'triangle-hollow'" points="30,1 39,5 30,9" :fill="isPlain ? '#fff' : 'var(--dr-b-panel, #fff)'" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-hollow'" points="28,5 33,1 39,5 33,9" :fill="isPlain ? '#fff' : 'var(--dr-b-panel, #fff)'" stroke="currentColor" stroke-width="1.2" /><polygon v-else-if="us.marker === 'diamond-filled'" points="28,5 33,1 39,5 33,9" fill="currentColor" /><polyline v-else points="30,2 39,5 30,8" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
                             <span class="flex-1 text-left">{{ us.label }}</span>
                             <span class="text-[9px] text-gray-400 truncate max-w-[90px]">{{ us.hint.split('：')[1] || '' }}</span>
                           </button>
@@ -1938,8 +1986,8 @@
                   v-for="(p, pi) in shapeIconPaths(shapeTip.kind)"
                   :key="pi"
                   :d="p.d"
-                  :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? '#cbd5e1' : '#ffffff')"
-                  stroke="#475569"
+                  :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? 'var(--line-strong)' : (isPlain ? 'var(--panel)' : 'var(--dr-b-panel, var(--panel))'))"
+                  :stroke="isPlain ? '#475569' : 'var(--dr-b-muted, #475569)'"
                   stroke-width="4"
                   stroke-linejoin="round"
                   :opacity="p.opacity ?? 1"
@@ -1963,8 +2011,8 @@
               v-for="(p, pi) in shapeIconPaths(paletteDrag.kind)"
               :key="pi"
               :d="p.d"
-              :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? '#cbd5e1' : '#ffffff')"
-              stroke="#475569"
+              :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? 'var(--line-strong)' : (isPlain ? 'var(--panel)' : 'var(--dr-b-panel, var(--panel))'))"
+              :stroke="isPlain ? '#475569' : 'var(--dr-b-muted, #475569)'"
               stroke-width="4.5"
               stroke-linejoin="round"
               :opacity="p.opacity ?? 1"
@@ -1996,7 +2044,7 @@
                 @click="chooseSideShape(item.id)"
               >
                 <svg class="w-5 h-4 pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
-                  <path v-for="(p, pi) in shapeIconPaths(item.id)" :key="pi" :d="p.d" :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? '#cbd5e1' : '#ffffff')" stroke="#475569" stroke-width="5" stroke-linejoin="round" :opacity="p.opacity ?? 1" />
+                  <path v-for="(p, pi) in shapeIconPaths(item.id)" :key="pi" :d="p.d" :fill="p.fill === 'none' ? 'none' : (p.fill === 'accent' ? 'var(--line-strong)' : 'var(--panel)')" stroke="var(--muted)" stroke-width="5" stroke-linejoin="round" :opacity="p.opacity ?? 1" />
                 </svg>
               </button>
             </div>
@@ -2078,6 +2126,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useDarkroom, setBoardOpen } from '../../composables/useDarkroom'
 import {
   BOARD_FONT_FAMILIES,
   BOARD_LINE_STYLES,
@@ -2137,6 +2186,10 @@ import {
   tableMerge,
   tableSplit,
   resolveNodeStyle,
+  themeBoardFill,
+  themeBoardStroke,
+  themeBoardText,
+  themeBoardRole,
   shapeEditorPaths,
   shapeIconPaths,
   shapeKindOf,
@@ -2150,12 +2203,17 @@ import {
   serializeBoard,
 } from '../../utils/board'
 
+const { isPlain } = useDarkroom()
+
 const props = defineProps({
   open: { type: Boolean, default: false },
   board: { type: Object, default: null },
   isEdit: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'apply', 'autosave'])
+
+// 共享画板打开状态：主题特效在画板编辑期间全部暂停/禁用
+watch(() => props.open, (open) => { setBoardOpen(!!open) }, { immediate: true })
 
 // 六个缩放手柄：四角 + 左右边中点，均用于调整图形长宽
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -2504,11 +2562,11 @@ const watermarkStyle = computed(() => ({
   gridTemplateColumns: `repeat(${watermarkDensity.value}, 1fr)`,
   opacity: String(Math.min(0.35, watermarkDepth.value)),
   gap: `${Math.max(20, 56 - watermarkDensity.value * 5)}px ${Math.max(10, 24 - watermarkDensity.value * 2)}px`,
-  color: '#0f172a',
+  color: isPlain.value ? '#0f172a' : themeBoardText('#0f172a', '#0f172a'),
 }))
 const edgeBridges = computed(() => {
   if (!local.settings.crossLine) return []
-  return computeEdgeBridges({ nodes: local.nodes, edges: local.edges, settings: local.settings })
+  return computeEdgeBridges({ nodes: local.nodes, edges: local.edges, settings: local.settings }, { themed: !isPlain.value })
 })
 const selectedSwimlane = computed(() => {
   if (selectedIds.value.size !== 1) return null
@@ -2651,16 +2709,17 @@ function isCompositeNode(n) {
 /** 图形库预览：复合图形（泳道 / 泳池等）改用与画布一致的渲染器，修复预览与拖入后不一致 */
 const previewCache = new Map()
 function palettePreviewInner(kind) {
-  const key = String(kind)
+  const themed = !isPlain.value
+  const key = `${kind}|${themed ? 't' : 'p'}`
   if (previewCache.has(key)) return previewCache.get(key)
   let svg = ''
-  if ((isCompositeKind(key) && !isSwimlaneKind(key)) || isTableKind(key)) {
+  if ((isCompositeKind(kind) && !isSwimlaneKind(kind)) || isTableKind(kind)) {
     try {
-      const node = createBoardShape(key, 0, 0)
+      const node = createBoardShape(kind, 0, 0)
       node.w = 100
       node.h = 100
       node.swimlaneTitle = ''
-      svg = compositeSvgInner(node, resolveNodeStyle(node))
+      svg = compositeSvgInner(node, resolveNodeStyle(node), { themed })
     } catch (_) {
       svg = ''
     }
@@ -2675,13 +2734,13 @@ function shapePathsFor(n) {
   return shapeEditorPaths(n)
 }
 function compositeInner(n) {
-  return compositeSvgInner(n, styleOf(n))
+  return compositeSvgInner(n, styleOf(n), { themed: !isPlain.value })
 }
 function pathFill(n, p) {
   const st = styleOf(n)
   if (p.fill === 'none') return 'none'
-  if (p.fill === 'accent') return st.stroke
-  return st.fill
+  if (p.fill === 'accent') return themedStroke(st)
+  return themedFill(n, st)
 }
 function isNodeSelected(id) {
   return selectedIds.value.has(id)
@@ -2731,11 +2790,11 @@ const viewportStyle = computed(() => {
   const s = local.settings
   const size = Math.max(8, Math.round(20 * view.zoom))
   if (!s.grid) {
-    return { backgroundColor: s.bgColor || '#ffffff', backgroundImage: 'none' }
+    return { backgroundColor: s.bgColor || 'var(--dr-board-bg, #ffffff)', backgroundImage: 'none' }
   }
   return {
-    backgroundColor: s.bgColor || '#ffffff',
-    backgroundImage: 'radial-gradient(circle, #cbd5e1 1px, transparent 1px)',
+    backgroundColor: s.bgColor || 'var(--dr-board-bg, #ffffff)',
+    backgroundImage: 'radial-gradient(circle, var(--dr-board-grid, #cbd5e1) 1px, transparent 1px)',
     backgroundSize: `${size}px ${size}px`,
     backgroundPosition: `${view.x}px ${view.y}px`,
   }
@@ -2762,6 +2821,27 @@ function nodeStyle(n, index = 0) {
 function nodeResolvedStyle(n) {
   return styleOf(n)
 }
+/* 主题适配：非朴素主题下，默认浅色节点（白底 / 近白底）与深色文字映射到主题面板与正文色；
+   用户自定义的彩色节点保持原色，不破坏内容语义 */
+const LIGHT_NEUTRAL = new Set(['#ffffff', '#fff', '#f8fafc', '#f9fafb', '#f5f7fb', '#eef2f7', '#f1f5f9', '#e2e8f0'])
+const LIGHT_STROKE = new Set(['#cbd5e1', '#e2e8f0', '#e5e7eb', '#d1d5db', '#94a3b8'])
+function isLightNeutralFill(fill) { return LIGHT_NEUTRAL.has(String(fill || '').toLowerCase()) }
+function themedFill(n, st) {
+  if (isPlain.value) return st.fill === 'transparent' ? 'transparent' : st.fill
+  return themeBoardFill(st.fill, '#ffffff')
+}
+function themedStroke(st) {
+  if (isPlain.value) return st.stroke
+  return themeBoardStroke(st.stroke, '#cbd5e1')
+}
+/** 节点文字色：浅中性/透明底随主题映射为正文色；显式彩色（或浅彩）底保留原文字色确保可读 */
+function nodeLabelColor(st) {
+  if (isPlain.value) return st.textColor
+  const fill = String(st.fill || '').toLowerCase()
+  const neutral = fill === 'transparent' || isLightNeutralFill(fill)
+  if (!neutral) return st.textColor
+  return themeBoardText(st.textColor, '#1e293b')
+}
 function nodeBoxStyle(n) {
   const st = styleOf(n)
   const shape = shapeKindOf(n)
@@ -2771,8 +2851,8 @@ function nodeBoxStyle(n) {
   else if (shape === 'ellipse' || shape === 'circle' || shape === 'connector' || shape === 'junction' || shape === 'or' || shape === 'summing') borderRadius = '50%'
   else if (shape === 'rect') borderRadius = '4px'
   return {
-    background: st.fill,
-    borderColor: st.stroke,
+    background: themedFill(n, st),
+    borderColor: themedStroke(st),
     borderStyle: shape === 'frame' ? 'dashed' : 'solid',
     borderRadius,
   }
@@ -2803,8 +2883,9 @@ function nodeLabelStyle(n) {
 }
 function nodeLabelTextStyle(n) {
   const st = styleOf(n)
+  const labelColor = nodeLabelColor(st)
   const style = {
-    color: st.textColor,
+    color: labelColor,
     fontSize: `${st.fontSize}px`,
     fontWeight: st.fontWeight,
     fontFamily: st.fontFamily ? `'${st.fontFamily}', 'PingFang SC', 'Microsoft YaHei', sans-serif` : 'inherit',
@@ -2813,7 +2894,7 @@ function nodeLabelTextStyle(n) {
     textAlign: st.textAlign,
     lineHeight: String(st.lineHeight),
     letterSpacing: st.letterSpacing ? `${st.letterSpacing}px` : undefined,
-    background: st.textBg || 'transparent',
+    background: st.textBg ? (isPlain.value ? st.textBg : themeBoardFill(st.textBg, '#ffffff')) : 'transparent',
   }
   if (st.textDir === 'vertical') style.writingMode = 'vertical-rl'
   return style
@@ -2852,9 +2933,13 @@ function labelEditorStyle(n) {
     textAlign: st.textAlign,
     lineHeight: String(st.lineHeight),
     letterSpacing: st.letterSpacing ? `${st.letterSpacing}px` : undefined,
-    color: st.textColor,
+    color: nodeLabelColor(st),
     // 编辑框背景与图形背景保持一致，避免突兀色块
-    background: st.textBg || (st.fill === 'transparent' ? 'rgba(255,255,255,0.92)' : st.fill),
+    background: st.textBg
+      ? (isPlain.value ? st.textBg : themeBoardFill(st.textBg, '#ffffff'))
+      : (st.fill === 'transparent'
+        ? (isPlain.value ? 'rgba(255,255,255,0.92)' : 'var(--dr-b-panel, rgba(255,255,255,0.92))')
+        : themedFill(n, st)),
   }
   if (st.textDir === 'vertical') style.writingMode = 'vertical-rl'
   // 生命线：编辑框固定在顶部对象框 / 角色区域内，不随整图高度居中
@@ -2964,9 +3049,11 @@ const edgeViews = computed(() => {
       edge,
       geo,
       mindEdge,
-      mindColor: mindEdge ? (from.stroke || '#94a3b8') : '',
+      mindColor: mindEdge ? (isPlain.value ? (from.stroke || '#94a3b8') : themeBoardStroke(from.stroke || '#94a3b8', '#94a3b8')) : '',
       selected: selectedEdgeIdx.value === idx,
-      color: edge.color || boardDefaults.value.edgeColor,
+      color: isPlain.value
+        ? (edge.color || boardDefaults.value.edgeColor)
+        : themeBoardStroke(edge.color || boardDefaults.value.edgeColor, '#64748b'),
       lineStyle: ls,
       umlMarker: uml ? `board-editor-uml-${uml.marker}` : '',
       dasharray: umlDash !== undefined ? umlDash : ls.dash,
@@ -3010,7 +3097,7 @@ const lineLinkViews = computed(() => {
       node: n,
       geo,
       selected: selectedIds.value.size === 1 && selectedIds.value.has(n.id) && !editingNodeId.value,
-      color: st.stroke || '#64748b',
+      color: isPlain.value ? (st.stroke || '#64748b') : themeBoardStroke(st.stroke || '#64748b', '#64748b'),
       dasharray: lineNodeDash(n) || undefined,
       arrowStart: flags.start,
       arrowEnd: flags.end,
@@ -3308,7 +3395,7 @@ function getTemplatePreviewSvg(id) {
   try {
     const board = getBoardTemplate(id)
     board.settings = { ...(board.settings || {}), grid: false, crossLine: false, watermark: { enabled: false, text: '' } }
-    const svg = boardSvg(board, { markerId: `tplprev-${id}` })
+    const svg = boardSvg(board, { markerId: `tplprev-${id}`, themed: true })
     templatePreviewCache.set(id, svg)
     return svg
   } catch (_) {
@@ -4517,12 +4604,26 @@ function tableCellStyle(n, cell) {
   const cs = normalizeTable(n.table).cellStyles?.[`${cell.r}-${cell.c}`] || {}
   // 开启表头后：表头行统一浅灰背景 + 加粗（单元格自定义背景/粗体在表头行也让位给统一表头样式）
   const isHeader = !!cell.header
+  const rawColor = cs.color || st.textColor || '#1e293b'
+  const fillStr = String(st.fill || '').toLowerCase()
+  const baseNeutral = !fillStr || fillStr === 'transparent' || isLightNeutralFill(fillStr)
+  const cellBgNeutral = cs.bg
+    ? (String(cs.bg).toLowerCase() === 'transparent' || isLightNeutralFill(cs.bg))
+    : baseNeutral
+  const neutralBg = isHeader || cellBgNeutral
+  const textColor = isPlain.value
+    ? rawColor
+    : (neutralBg ? themeBoardText(rawColor, '#1e293b') : rawColor)
+  const plainBg = isHeader ? '#f1f5f9' : (cs.bg || undefined)
+  const themedBg = isHeader
+    ? themeBoardRole('head', '#f1f5f9')
+    : (cs.bg ? (String(cs.bg).toLowerCase() === 'transparent' ? undefined : themeBoardFill(cs.bg, '#ffffff')) : undefined)
   return {
-    borderColor: st.stroke,
-    color: cs.color || st.textColor || '#1e293b',
+    borderColor: themedStroke(st),
+    color: textColor,
     gridRow: `${cell.r + 1} / span ${cell.rs}`,
     gridColumn: `${cell.c + 1} / span ${cell.cs}`,
-    background: isHeader ? '#f1f5f9' : (cs.bg || undefined),
+    background: isPlain.value ? plainBg : themedBg,
     fontFamily: cs.fontFamily ? `'${cs.fontFamily}', 'PingFang SC', sans-serif` : undefined,
     fontSize: cs.fontSize ? `${cs.fontSize}px` : undefined,
     fontWeight: isHeader ? 700 : (cs.bold ? 700 : undefined),
@@ -6152,8 +6253,8 @@ function commitDescEdit() {
 function descBoxStyle(n, side) {
   const st = styleOf(n)
   const fontSize = Math.max(10, Math.min(15, Math.round((st.fontSize || 14) * 0.8)))
-  // 附属文字位于图形外部（白底画布），固定深灰，不随图形填充色变白导致"消失"
-  const color = '#475569'
+  // 附属文字位于图形外部（画布底），非朴素主题下映射为主题正文/次要文字色，随主题可读
+  const color = isPlain.value ? '#475569' : themeBoardText('#475569', '#475569')
   const base = { position: 'absolute', fontSize: `${fontSize}px`, color, lineHeight: 1.3, fontWeight: 500, whiteSpace: 'pre', maxWidth: '180px', cursor: 'text' }
   if (side === 'top') return { ...base, left: '50%', bottom: '100%', transform: 'translate(-50%, -6px)', textAlign: 'center' }
   if (side === 'bottom') return { ...base, left: '50%', top: '100%', transform: 'translate(-50%, 6px)', textAlign: 'center' }
@@ -7609,6 +7710,7 @@ onMounted(() => {
   if (props.open) attachWheel()
 })
 onUnmounted(() => {
+  setBoardOpen(false)
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
   window.removeEventListener('pointercancel', onWindowPointerUp)
@@ -7731,7 +7833,7 @@ onUnmounted(() => {
   opacity: 0.07;
   font-size: 28px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text);
   user-select: none;
   white-space: nowrap;
 }
@@ -7834,7 +7936,7 @@ onUnmounted(() => {
   position: absolute;
   border-radius: 9999px;
   background: #ef4444;
-  border: 1.5px solid #ffffff;
+  border: 1.5px solid var(--line);
   box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22);
   pointer-events: all;
   cursor: crosshair;
@@ -7857,9 +7959,9 @@ onUnmounted(() => {
   justify-content: center;
   padding: 0;
   border-radius: 9999px;
-  border: 1.5px solid #60a5fa;
-  background: #eff6ff;
-  color: #2563eb;
+  border: 1.5px solid var(--dr-accent-line);
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
   font-weight: 600;
   line-height: 1;
   cursor: crosshair;
@@ -7869,7 +7971,7 @@ onUnmounted(() => {
   transition: transform 0.1s ease, background-color 0.1s ease;
 }
 .edge-hover-plus:hover {
-  background: #dbeafe;
+  background: var(--dr-accent-soft);
   transform: scale(1.06);
 }
 
@@ -7886,7 +7988,7 @@ onUnmounted(() => {
   transform-origin: center center;
 }
 .board-node-el.is-selected {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--dr-accent-solid);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -7894,17 +7996,17 @@ onUnmounted(() => {
   cursor: default;
 }
 .board-node-el.is-connect-source {
-  outline: 2px dashed #2563eb;
+  outline: 2px dashed var(--dr-accent-solid);
   outline-offset: 3px;
   border-radius: 6px;
 }
 .board-node-el.is-connect-target {
-  outline: 2px solid #10b981;
+  outline: 2px solid var(--success);
   outline-offset: 3px;
   border-radius: 6px;
 }
 .board-node-el.is-auto-connect-target {
-  outline: 2px dashed #f59e0b;
+  outline: 2px dashed var(--amber);
   outline-offset: 3px;
   border-radius: 6px;
   box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
@@ -7968,7 +8070,7 @@ onUnmounted(() => {
   transform: translate(-50%, -50%);
   z-index: 6;
   box-sizing: border-box;
-  border: 1px dashed #2563eb;
+  border: 1px dashed var(--dr-accent-solid);
   border-radius: 4px;
   background: transparent;
   padding: 3px 6px;
@@ -8005,13 +8107,13 @@ onUnmounted(() => {
   transition: color 0.15s ease;
 }
 .node-desc-text:hover {
-  color: #2563eb !important;
+  color: var(--dr-accent-text) !important;
 }
 .node-desc-editor {
   box-sizing: border-box;
-  border: 1px dashed #2563eb;
+  border: 1px dashed var(--dr-accent-solid);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--panel);
   padding: 1px 4px;
   outline: none;
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
@@ -8032,8 +8134,8 @@ onUnmounted(() => {
   width: 9px;
   height: 9px;
   border-radius: 2px;
-  border: 1.5px solid #2563eb;
-  background: #ffffff;
+  border: 1.5px solid var(--dr-accent-solid);
+  background: var(--panel);
   z-index: 7;
   pointer-events: all;
 }
@@ -8054,9 +8156,9 @@ onUnmounted(() => {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 1.5px solid #2563eb;
-  background: #ffffff;
-  color: #2563eb;
+  border: 1.5px solid var(--dr-accent-solid);
+  background: var(--panel);
+  color: var(--dr-accent-text);
   font-size: 14px;
   line-height: 1;
   display: flex;
@@ -8074,9 +8176,9 @@ onUnmounted(() => {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1.5px solid #93c5fd;
-  background: #eff6ff;
-  color: #2563eb;
+  border: 1.5px solid var(--dr-accent-line);
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
   font-size: 14px;
   line-height: 1;
   display: flex;
@@ -8088,7 +8190,7 @@ onUnmounted(() => {
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
 .add-side-btn:hover {
-  background: #dbeafe;
+  background: var(--dr-accent-soft);
   transform: scale(1.15);
 }
 .add-top { top: -32px; left: 50%; margin-left: -10px; }
@@ -8101,8 +8203,8 @@ onUnmounted(() => {
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 1.5px solid #2563eb;
+  background: var(--panel);
+  border: 1.5px solid var(--dr-accent-solid);
   z-index: 8;
   pointer-events: all;
   opacity: 0.9;
@@ -8110,7 +8212,7 @@ onUnmounted(() => {
 }
 .connect-anchor:hover {
   transform: scale(1.25);
-  background: #2563eb;
+  background: var(--dr-accent-solid);
 }
 .ca-top { left: 50%; top: -6px; margin-left: -5.5px; cursor: crosshair; }
 .ca-right { right: -6px; top: 50%; margin-top: -5.5px; cursor: crosshair; }
@@ -8125,17 +8227,17 @@ onUnmounted(() => {
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1.5px solid #2563eb;
-  background: #ffffff;
+  border: 1.5px solid var(--dr-accent-solid);
+  background: var(--panel);
   font-size: 11px;
-  color: #1e293b;
+  color: var(--text);
   outline: none;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16), 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 .board-marquee {
   position: absolute;
   z-index: 15;
-  border: 1px solid #3b82f6;
+  border: 1px solid var(--dr-accent-solid);
   background: rgba(59, 130, 246, 0.1);
   border-radius: 2px;
   pointer-events: none;
@@ -8144,8 +8246,8 @@ onUnmounted(() => {
 .board-composite-editor {
   position: absolute;
   z-index: 28;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
   max-height: 70%;
@@ -8159,8 +8261,8 @@ onUnmounted(() => {
   width: 300px;
   max-height: 380px;
   overflow-y: auto;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24);
   padding: 6px;
@@ -8178,8 +8280,8 @@ onUnmounted(() => {
   z-index: 220;
   width: 184px;
   padding: 4px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24);
 }
@@ -8223,7 +8325,7 @@ onUnmounted(() => {
   flex-direction: column;
   line-height: 7px;
   font-size: 7px;
-  color: #9ca3af;
+  color: var(--faint);
   margin-left: 2px;
 }
 .board-stepper i { font-style: normal; }
@@ -8263,7 +8365,7 @@ onUnmounted(() => {
   position: absolute;
   z-index: 6;
   box-sizing: border-box;
-  border: 1px solid #3b82f6;
+  border: 1px solid var(--dr-accent-solid);
   border-radius: 4px;
   padding: 3px 5px;
   outline: none;
@@ -8281,7 +8383,7 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid var(--line-strong);
   border-radius: 2px;
   /* 边框区域可命中（拖边框移动表格）；单元格区域由 grid 接管（拖选/编辑） */
   pointer-events: auto;
@@ -8321,12 +8423,12 @@ onUnmounted(() => {
   height: 100%;
   box-sizing: border-box;
   border: none;
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--dr-accent-solid);
   outline-offset: -2px;
-  background: #ffffff;
+  background: var(--panel);
   padding: 3px 5px;
   font: inherit;
-  color: #0f172a;
+  color: var(--text);
   text-align: left;
 }
 .table-col-resizer {
@@ -8350,14 +8452,14 @@ onUnmounted(() => {
   transition: background-color 0.12s ease;
 }
 .table-col-resizer:hover::after {
-  background: #3b82f6;
+  background: var(--dr-accent-solid);
 }
 /* 最外边界手柄：向内收，避免被表格 overflow 裁切 */
 .table-col-resizer.is-edge {
   margin-left: -10px;
 }
 .table-col-resizer.is-edge:hover::after {
-  background: #3b82f6;
+  background: var(--dr-accent-solid);
 }
 .table-row-resizer {
   position: absolute;
@@ -8380,7 +8482,7 @@ onUnmounted(() => {
   transition: background-color 0.12s ease;
 }
 .table-row-resizer:hover::after {
-  background: #3b82f6;
+  background: var(--dr-accent-solid);
 }
 .table-row-resizer.is-edge {
   margin-top: -10px;
@@ -8408,20 +8510,20 @@ onUnmounted(() => {
   transition: background-color 0.12s ease;
 }
 .lane-resizer:hover::after {
-  background: #3b82f6;
+  background: var(--dr-accent-solid);
 }
 .board-lane-editor {
   position: absolute;
   z-index: 26;
   box-sizing: border-box;
-  border: 1.5px solid #2563eb;
+  border: 1.5px solid var(--dr-accent-solid);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--panel);
   padding: 0 6px;
   text-align: center;
   font-size: 12px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--text);
   outline: none;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16), 0 4px 12px rgba(15, 23, 42, 0.12);
 }
@@ -8435,12 +8537,12 @@ onUnmounted(() => {
   height: 34px;
   padding: 0 7px;
   border-radius: 10px;
-  border: 1px solid #e8eef6;
-  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line);
+  background: var(--panel);
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.06);
   font-size: 11px;
-  color: #475569;
+  color: var(--muted);
   white-space: nowrap;
 }
 .board-table-toolbar {
@@ -8456,7 +8558,7 @@ onUnmounted(() => {
 .board-stb-label {
   padding: 0 3px;
   font-weight: 500;
-  color: #64748b;
+  color: var(--muted);
 }
 .board-stb-btn {
   @apply inline-flex items-center justify-center w-6 h-6 rounded-md text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed;
@@ -8467,8 +8569,8 @@ onUnmounted(() => {
   transition: background-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
 }
 .board-stb-btn:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #2563eb;
+  background: var(--elev);
+  color: var(--dr-accent-text);
 }
 .board-stb-btn:active:not(:disabled) {
   transform: scale(0.94);
@@ -8477,7 +8579,7 @@ onUnmounted(() => {
   min-width: 16px;
   text-align: center;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .board-stb-sep {
@@ -8485,7 +8587,7 @@ onUnmounted(() => {
   width: 1px;
   height: 16px;
   margin: 0 4px;
-  background: #e2e8f0;
+  background: var(--elev2);
 }
 .board-tb-color {
   position: relative;
@@ -8495,7 +8597,7 @@ onUnmounted(() => {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--line);
   overflow: hidden;
   cursor: pointer;
 }
@@ -8513,8 +8615,8 @@ onUnmounted(() => {
   position: fixed;
   z-index: 190;
   width: 272px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2);
   overflow: hidden;
@@ -8527,7 +8629,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f8fafc;
+  background: var(--bg);
   overflow: hidden;
 }
 .board-template-preview-canvas :deep(svg) {
@@ -8541,8 +8643,8 @@ onUnmounted(() => {
   z-index: 200;
   width: 190px;
   pointer-events: none;
-  background: #ffffff;
-  border: 1px solid #bfdbfe;
+  background: var(--panel);
+  border: 1px solid var(--dr-accent-line);
   border-radius: 12px;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22);
   overflow: hidden;
@@ -8594,8 +8696,8 @@ onUnmounted(() => {
   margin-top: -5px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid #2563eb;
-  background: #ffffff;
+  border: 1.5px solid var(--dr-accent-solid);
+  background: var(--panel);
   z-index: 11;
   pointer-events: all;
   cursor: ew-resize;
@@ -8652,7 +8754,7 @@ onUnmounted(() => {
   transition: background-color 0.12s ease;
 }
 .swimlane-label-resizer:hover::after {
-  background: #3b82f6;
+  background: var(--dr-accent-solid);
 }
 .swimlane-pool-selected {
   position: absolute;
@@ -8689,16 +8791,16 @@ onUnmounted(() => {
   transition: background-color 0.12s ease;
 }
 .lane-row-resizer:hover::after {
-  background: #3b82f6;
+  background: var(--dr-accent-solid);
 }
 .board-panel-inline-menu {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #f8fafc;
+  background: var(--bg);
   padding: 10px;
 }
 .board-table-cell.is-header {
-  background: #f1f5f9;
+  background: var(--elev);
   font-weight: 600;
 }
 .board-table-cell.is-cell-selected {
@@ -8769,8 +8871,8 @@ onUnmounted(() => {
   padding: 0;
   border-radius: 50%;
   border: 1.5px solid #9dbaf6;
-  background: rgba(255, 255, 255, 0.92);
-  color: #2563eb;
+  background: var(--panel);
+  color: var(--dr-accent-text);
   font-size: 9px;
   line-height: 1;
   display: flex;
@@ -8800,8 +8902,8 @@ onUnmounted(() => {
 /* 触发点默认隐藏，悬浮显示；加号放大变色 */
 .bt-insert:hover {
   opacity: 1;
-  background: #3b82f6;
-  border-color: #3b82f6;
+  background: var(--dr-accent-solid);
+  border-color: var(--dr-accent-solid);
   color: #ffffff;
   transform: translate(-50%, -50%) scale(1.28);
   z-index: 30;
@@ -8866,19 +8968,19 @@ onUnmounted(() => {
 }
 .bt-fsel, .bt-fsize {
   height: 24px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--line);
   border-radius: 5px;
   font-size: 11px;
-  color: #374151;
-  background: #fff;
+  color: var(--text);
+  background: var(--panel);
   padding: 0 3px;
   outline: none;
 }
 .bt-fsel { width: 68px; }
 .bt-fsize { width: 50px; }
 .board-stb-btn.is-active {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--dr-accent-soft);
+  color: var(--dr-accent-text);
 }
 .bt-more-menu {
   position: absolute;
@@ -8888,8 +8990,8 @@ onUnmounted(() => {
   min-width: 150px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--line);
+  background: var(--panel);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
   z-index: 30;
 }
@@ -8899,8 +9001,8 @@ onUnmounted(() => {
   min-width: 132px;
   padding: 5px;
   border-radius: 9px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--line);
+  background: var(--panel);
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
 }
 .bt-slash-menu {
@@ -8909,8 +9011,8 @@ onUnmounted(() => {
   min-width: 150px;
   padding: 5px;
   border-radius: 9px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--line);
+  background: var(--panel);
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
 }
 .mind-node-btn {
@@ -8919,18 +9021,18 @@ onUnmounted(() => {
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--muted);
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   pointer-events: all;
 }
-.mind-node-btn:hover { background: #eff6ff; color: #2563eb; border-color: #93c5fd; }
+.mind-node-btn:hover { background: var(--dr-accent-soft); color: var(--dr-accent-text); border-color: var(--dr-accent-line); }
 .mind-add-child { right: 4px; bottom: -9px; }
 .mind-collapse-btn { left: 50%; bottom: -9px; transform: translateX(-50%); }
 .mind-del-child { left: 4px; bottom: -9px; }
-.mind-del-child:hover { background: #fef2f2; color: #dc2626; border-color: #fca5a5; }
+.mind-del-child:hover { background: #fef2f2; color: var(--danger); border-color: #fca5a5; }
 </style>

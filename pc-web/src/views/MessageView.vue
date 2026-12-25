@@ -66,6 +66,8 @@
       </div>
 
       <div v-for="msg in store.messages" :key="msg.id"
+        data-msg-row
+        :data-out="msg.isFromMe ? '1' : '0'"
         :class="['flex', msg.isFromMe ? 'justify-end' : 'justify-start']">
 
         <!-- 对方头像 -->
@@ -74,7 +76,7 @@
         </div>
 
         <div class="max-w-[75%]">
-          <div :class="[
+          <div data-msg-bubble :class="[
             'rounded-xl px-4 py-2.5',
             msg.isFromMe ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-800'
           ]">

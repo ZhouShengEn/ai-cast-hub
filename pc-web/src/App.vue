@@ -10,7 +10,10 @@
       所有页面停留在空白占位（刷新后才恢复），这里以稳定展示优先。
     -->
     <router-view v-slot="{ Component, route: currentRoute }">
-      <component :is="Component" :key="currentRoute.fullPath" />
+      <!-- 跨页定位（搜索/外部链接带 query 跳转）的页面按 path 复用实例：
+           页面消费 query 后会 router.replace 清空 query，若以 fullPath 作 key 会触发组件重建，
+           导致高亮/定位状态与后续监听全部丢失。Markdown On 自身监听 query.file/query.board 跳转，同理。 -->
+      <component :is="Component" :key="queryReusePaths.includes(currentRoute.path) ? currentRoute.path : currentRoute.fullPath" />
     </router-view>
   </MainLayout>
 
@@ -44,6 +47,8 @@ import { useAntiTheft } from './composables/useAntiTheft'
 import MainLayout from './layout/MainLayout.vue'
 
 const route = useRoute()
+// 这些页面会消费 route.query（搜索/外部链接定位）并在消费后清理 query，按 path 复用实例避免重建丢失状态
+const queryReusePaths = ['/markdown-tool', '/message-archive', '/chat', '/http-tool']
 const deviceStore = useDeviceStore()
 const messageStore = useMessageStore()
 const uiStore = useUiStore()

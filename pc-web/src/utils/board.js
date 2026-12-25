@@ -524,6 +524,99 @@ function safeColor(value) {
   return v
 }
 
+/* ---------- 主题适配：画板默认中性色 → 主题变量 ----------
+   仅显式传入 { themed: true } 时启用（画板编辑器、Markdown 内嵌画板）。
+   输出 var(--dr-b-*, 原色)：非朴素主题下变量由 darkroom-bridge.css 定义并随主题变化；
+   plain 主题与导出环境（SVG/PNG）中变量未定义，自动回退为原色，保证 plain 与导出 100% 原样。 */
+const BOARD_FILL_ROLE = {
+  '#ffffff': 'panel', '#fff': 'panel', '#f9fafb': 'panel', '#f5f7fb': 'panel', '#eef2f7': 'panel',
+  '#f8fafc': 'soft',
+  '#f1f5f9': 'head', '#e2e8f0': 'line',
+  '#fef9c3': 'note-fill',
+}
+const BOARD_STROKE_ROLE = {
+  '#cbd5e1': 'stroke', '#94a3b8': 'stroke-soft', '#e2e8f0': 'line', '#e5e7eb': 'line', '#d1d5db': 'line',
+  '#64748b': 'muted', '#475569': 'muted',
+  '#334155': 'text', '#1e293b': 'text', '#0f172a': 'text', '#111827': 'text', '#111111': 'text', '#000000': 'text',
+}
+const BOARD_TEXT_ROLE = {
+  '#1e293b': 'text', '#0f172a': 'text', '#111827': 'text', '#1f2937': 'text', '#111111': 'text', '#000000': 'text',
+  '#334155': 'text', '#374151': 'text',
+  '#475569': 'muted', '#64748b': 'muted',
+}
+function safeColorRole(value) {
+  const c = safeColor(value)
+  return c ? c.toLowerCase() : ''
+}
+function boardTheme(enabled) {
+  if (!enabled) {
+    return {
+      enabled: false,
+      fill: (v, fb = '#ffffff') => safeColor(v) || fb,
+      stroke: (v, fb = '#cbd5e1') => safeColor(v) || fb,
+      text: (v, fb = '#1e293b') => safeColor(v) || fb,
+      role: (_role, fb) => fb,
+      canvas: (v, fb = '#ffffff') => safeColor(v) || fb,
+      on: (textColor, _fill, fb = '#1e293b') => safeColor(textColor) || fb,
+    }
+  }
+  const varOf = (role, original) => `var(--dr-b-${role}, ${original})`
+  return {
+    enabled: true,
+    fill(v, fb = '#ffffff') {
+      const c = safeColor(v)
+      if (c === 'transparent') return 'transparent'
+      const value = c || fb
+      const role = BOARD_FILL_ROLE[value.toLowerCase()]
+      return role ? varOf(role, value) : value
+    },
+    stroke(v, fb = '#cbd5e1') {
+      const c = safeColor(v)
+      if (c === 'transparent') return 'transparent'
+      const value = c || fb
+      const role = BOARD_STROKE_ROLE[value.toLowerCase()]
+      return role ? varOf(role, value) : value
+    },
+    text(v, fb = '#1e293b') {
+      const value = safeColor(v) || fb
+      const role = BOARD_TEXT_ROLE[value.toLowerCase()]
+      return role ? varOf(role, value) : value
+    },
+    role(role, fb) { return varOf(role, fb) },
+    canvas(v, fb = '#ffffff') {
+      const value = safeColor(v) || fb
+      const role = BOARD_FILL_ROLE[value.toLowerCase()]
+      if (role === 'panel' || role === 'soft' || role === 'head') return varOf('board-bg', value)
+      return value
+    },
+    on(textColor, fill, fb = '#1e293b') {
+      const value = safeColor(textColor) || fb
+      const f = safeColorRole(fill)
+      const neutral = !f || f === 'transparent' || !!BOARD_FILL_ROLE[f]
+      if (!neutral) return value
+      const role = BOARD_TEXT_ROLE[value.toLowerCase()]
+      return role ? varOf(role, value) : value
+    },
+  }
+}
+/** 供编辑器 DOM（CSS 盒模型图形、表格壳等）复用的画板主题色映射 */
+export function themeBoardFill(color, fallback = '#ffffff') {
+  return boardTheme(true).fill(color, fallback)
+}
+export function themeBoardStroke(color, fallback = '#cbd5e1') {
+  return boardTheme(true).stroke(color, fallback)
+}
+export function themeBoardText(color, fallback = '#1e293b') {
+  return boardTheme(true).text(color, fallback)
+}
+export function themeBoardRole(role, fallback) {
+  return boardTheme(true).role(role, fallback)
+}
+/** 根据背景填充决定文字色是否跟随主题（显式彩色/浅彩底保留原文字色，保证可读） */
+export function themeBoardTextOn(textColor, fill, fallback = '#1e293b') {
+  return boardTheme(true).on(textColor, fill, fallback)
+}
+
 /** 节点实际生效样式（预览导出与编辑器共用，保证外观一致） */
 export function resolveNodeStyle(node, opts = {}) {
   const shape = shapeKindOf(node)
@@ -1407,6 +1500,113 @@ export function deriveEdgeAnchors(from, to) {
     toAnchor: { side: toSide, t: tOf(to, toSide, x2, y2) },
   }
 }
+const ORTHO_SNAP_AXIS = 6
+const ORTHO_MIN_SEG = 6
+function round2(v) { return Math.round(Number(v) * 100) / 100 }
+
+/**
+ * 正交折线简化（elbow 路由拖拽/吸附重算后自动拉直）：
+ * 1. 合并共线点（去掉同方向/回折的冗余拐点）
+ * 2. 合并共线点后，若仍存在小于阈值的内部小折段，将相邻平行线段对齐以消除小台阶
+ * 3. 保持正交性（所有段仍水平或垂直），不改变整体进出方向
+ */
+export function simplifyOrthogonalPolyline(points, opts = {}) {
+  const minSeg = Number.isFinite(Number(opts.minSeg)) ? Number(opts.minSeg) : ORTHO_MIN_SEG
+  const eps = 0.01
+  let pts = (Array.isArray(points) ? points : [])
+    .map((p) => ({ x: Number(p?.x), y: Number(p?.y) }))
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+  if (pts.length <= 2) return pts
+
+  const dedupe = (arr) => {
+    const out = []
+    for (const p of arr) {
+      const prev = out[out.length - 1]
+      if (!prev || Math.abs(prev.x - p.x) > eps || Math.abs(prev.y - p.y) > eps) out.push({ x: p.x, y: p.y })
+    }
+    return out
+  }
+  const mergeCollinear = (arr) => {
+    let out = dedupe(arr)
+    let changed = true
+    let guard = 0
+    while (changed && guard++ < 200) {
+      changed = false
+      for (let i = 1; i < out.length - 1; i++) {
+        const a = out[i - 1]
+        const b = out[i]
+        const c = out[i + 1]
+        const sameX = Math.abs(a.x - b.x) <= eps && Math.abs(b.x - c.x) <= eps
+        const sameY = Math.abs(a.y - b.y) <= eps && Math.abs(b.y - c.y) <= eps
+        if (sameX || sameY) {
+          out.splice(i, 1)
+          changed = true
+          break
+        }
+      }
+    }
+    return out
+  }
+
+  pts = mergeCollinear(pts)
+  let changed = true
+  let guard = 0
+  while (changed && guard++ < 30) {
+    changed = false
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      const dx = Math.abs(b.x - a.x)
+      const dy = Math.abs(b.y - a.y)
+      const len = dx + dy
+      if (len <= eps || len >= minSeg) continue
+      const horizontal = dy <= eps && dx > eps
+      const vertical = dx <= eps && dy > eps
+      if (!horizontal && !vertical) {
+        // 非正交微小段：直接贴齐到主轴
+        if (dx >= dy) b.y = a.y
+        else b.x = a.x
+        pts = mergeCollinear(pts)
+        changed = true
+        break
+      }
+      if (pts.length < 3) break
+      if (i + 2 < pts.length) {
+        const c = pts[i + 2]
+        if (horizontal) {
+          const oldBx = b.x
+          // 下一段应为竖直方向：同步平移其末端 x，保持正交
+          b.x = a.x
+          if (Math.abs(c.x - oldBx) <= eps) c.x = a.x
+          else { b.x = oldBx; continue }
+        } else {
+          const oldBy = b.y
+          b.y = a.y
+          if (Math.abs(c.y - oldBy) <= eps) c.y = a.y
+          else { b.y = oldBy; continue }
+        }
+      } else {
+        // 末段过短：把倒数第二个拐点并入端点，并同步平移前一拐点以保持正交（不破坏起点）
+        if (pts.length < 4) continue
+        const q = pts[i - 1]
+        if (horizontal) {
+          b.x = a.x
+          a.x = b.x
+          q.x = b.x
+        } else {
+          b.y = a.y
+          a.y = b.y
+          q.y = b.y
+        }
+      }
+      pts = mergeCollinear(pts)
+      changed = true
+      break
+    }
+  }
+  return pts
+}
+
 export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
   const fcx = from.x + from.w / 2
   const fcy = from.y + from.h / 2
@@ -1437,6 +1637,7 @@ export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
   const my = (y1 + y2) / 2
   const route = routing === 'straight' || routing === 'elbow' || routing === 'curve' ? routing : 'elbow'
   let d
+  let elbowPoints = null
   if (route === 'straight') {
     d = (offX || offY)
       ? `M${x1} ${y1} L${mx + offX} ${my + offY} L${x2} ${y2}`
@@ -1446,35 +1647,66 @@ export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
     const fromH = fromSide === 'left' || fromSide === 'right'
     const toH = toSide === 'left' || toSide === 'right'
     const signH = (side) => (side === 'right' || side === 'bottom' ? 1 : -1)
-    const stub = Math.max(18, Math.min(48, Math.abs(toH ? x2 - x1 : y2 - y1) * 0.25))
-    const p1x = x1 + (fromH ? signH(fromSide) * stub : 0)
-    const p1y = y1 + (fromH ? 0 : signH(fromSide) * stub)
-    const p2x = x2 + (toH ? signH(toSide) * stub : 0)
-    const p2y = y2 + (toH ? 0 : signH(toSide) * stub)
+    let ex1 = x1; let ey1 = y1; let ex2 = x2; let ey2 = y2
+    // 端点近同轴（几像素内）且方向相对 → 直接吸附拉直，消除小台阶
+    const noOff = !offX && !offY
+    let snappedStraight = false
     if (fromH && toH) {
-      if (Math.abs(y1 - y2) < 0.5 && !offX && !offY) {
-        // 同向水平且已对齐：直接一条水平线，避免生成重复拐点
-        d = `M${x1} ${y1} L${x2} ${y2}`
-      } else {
-        const bx = Math.round((p1x + p2x) / 2 + offX)
-        d = `M${x1} ${y1} L${p1x} ${y1} L${bx} ${y1} L${bx} ${y2} L${p2x} ${y2} L${x2} ${y2}`
+      const compatible = (fromSide === 'right' && toSide === 'left' && x2 >= x1 - 0.5) || (fromSide === 'left' && toSide === 'right' && x2 <= x1 + 0.5)
+      if (noOff && compatible && Math.abs(ey1 - ey2) <= ORTHO_SNAP_AXIS) {
+        const y = Math.abs(ey1 - ey2) < 0.5 ? ey1 : round2((ey1 + ey2) / 2)
+        ey1 = y; ey2 = y
+        d = `M${ex1} ${ey1} L${ex2} ${ey2}`
+        snappedStraight = true
+        elbowPoints = [{ x: ex1, y: ey1 }, { x: ex2, y: ey2 }]
       }
     } else if (!fromH && !toH) {
-      if (Math.abs(x1 - x2) < 0.5 && !offX && !offY) {
-        d = `M${x1} ${y1} L${x2} ${y2}`
+      const compatible = (fromSide === 'bottom' && toSide === 'top' && y2 >= y1 - 0.5) || (fromSide === 'top' && toSide === 'bottom' && y2 <= y1 + 0.5)
+      if (noOff && compatible && Math.abs(ex1 - ex2) <= ORTHO_SNAP_AXIS) {
+        const x = Math.abs(ex1 - ex2) < 0.5 ? ex1 : round2((ex1 + ex2) / 2)
+        ex1 = x; ex2 = x
+        d = `M${ex1} ${ey1} L${ex2} ${ey2}`
+        snappedStraight = true
+        elbowPoints = [{ x: ex1, y: ey1 }, { x: ex2, y: ey2 }]
+      }
+    }
+    if (!snappedStraight) {
+      const stub = Math.max(18, Math.min(48, Math.abs(toH ? ex2 - ex1 : ey2 - ey1) * 0.25))
+      const p1x = ex1 + (fromH ? signH(fromSide) * stub : 0)
+      const p1y = ey1 + (fromH ? 0 : signH(fromSide) * stub)
+      const p2x = ex2 + (toH ? signH(toSide) * stub : 0)
+      const p2y = ey2 + (toH ? 0 : signH(toSide) * stub)
+      let rawPoints
+      if (fromH && toH) {
+        const bx = Math.round((p1x + p2x) / 2 + offX)
+        rawPoints = [
+          { x: ex1, y: ey1 }, { x: p1x, y: ey1 }, { x: bx, y: ey1 },
+          { x: bx, y: ey2 }, { x: p2x, y: ey2 }, { x: ex2, y: ey2 },
+        ]
+      } else if (!fromH && !toH) {
+        const by = Math.round((p1y + p2y) / 2 + offY)
+        rawPoints = [
+          { x: ex1, y: ey1 }, { x: ex1, y: p1y }, { x: ex1, y: by },
+          { x: ex2, y: by }, { x: ex2, y: p2y }, { x: ex2, y: ey2 },
+        ]
+      } else if (fromH && !toH) {
+        const bx = Math.round((p1x + ex2) / 2 + offX)
+        rawPoints = [
+          { x: ex1, y: ey1 }, { x: p1x, y: ey1 }, { x: bx, y: ey1 },
+          { x: bx, y: p2y }, { x: ex2, y: p2y }, { x: ex2, y: ey2 },
+        ]
       } else {
         const by = Math.round((p1y + p2y) / 2 + offY)
-        d = `M${x1} ${y1} L${x1} ${p1y} L${x1} ${by} L${x2} ${by} L${x2} ${p2y} L${x2} ${y2}`
+        rawPoints = [
+          { x: ex1, y: ey1 }, { x: ex1, y: p1y }, { x: ex1, y: by },
+          { x: p2x, y: by }, { x: p2x, y: ey2 }, { x: ex2, y: ey2 },
+        ]
       }
-    } else if (fromH && !toH) {
-      // 起点水平出、终点竖直入（末段从外部垂直指向目标边框）
-      const bx = Math.round((p1x + x2) / 2 + offX)
-      d = `M${x1} ${y1} L${p1x} ${y1} L${bx} ${y1} L${bx} ${p2y} L${x2} ${p2y} L${x2} ${y2}`
-    } else {
-      // 起点竖直出、终点水平入
-      const by = Math.round((p1y + p2y) / 2 + offY)
-      d = `M${x1} ${y1} L${x1} ${p1y} L${x1} ${by} L${p2x} ${by} L${p2x} ${y2} L${x2} ${y2}`
+      elbowPoints = simplifyOrthogonalPolyline(rawPoints)
+      if (!elbowPoints.length) elbowPoints = [{ x: ex1, y: ey1 }, { x: ex2, y: ey2 }]
+      d = elbowPoints.map((p, i) => `${i ? 'L' : 'M'}${round2(p.x)} ${round2(p.y)}`).join(' ')
     }
+    x1 = ex1; y1 = ey1; x2 = ex2; y2 = ey2
   } else if (hasAnchor) {
     // 曲线：按锚点所在边的法线方向出/入，保证箭头始终垂直指向目标图形边缘
     const normal = (side) => {
@@ -1494,7 +1726,7 @@ export function edgeGeometry(from, to, routing = 'elbow', opts = {}) {
     const cdy = Math.max(16, Math.abs(y2 - y1) / 2) * (dy >= 0 ? 1 : -1)
     d = `M${x1} ${y1} C${x1 + offX} ${y1 + cdy + offY}, ${x2 + offX} ${y2 - cdy + offY}, ${x2} ${y2}`
   }
-  return { x1, y1, x2, y2, d, mx, my, fromSide, toSide }
+  return { x1, y1, x2, y2, d, mx, my, fromSide, toSide, points: elbowPoints || undefined }
 }
 /** 连线几何的选项对象（锚点锁定 + 路径偏移） */
 export function edgeGeoOptions(edge) {
@@ -1731,10 +1963,13 @@ function nodeDashAttr(n, shape) {
 export function isLifelineKind(nodeOrKind) {
   return ['uml_lifeline', 'uml_actor_lifeline'].includes(shapeKindOf(nodeOrKind))
 }
-export function lifelineSvgInner(node, w, h) {
+export function lifelineSvgInner(node, w, h, optsOrTheme) {
+  const th = optsOrTheme && typeof optsOrTheme.fill === 'function'
+    ? optsOrTheme
+    : boardTheme(!!(optsOrTheme && optsOrTheme.themed))
   const kind = shapeKindOf(node)
-  const stroke = safeColor(node?.stroke) || '#475569'
-  const fill = safeColor(node?.fill) || '#ffffff'
+  const stroke = th.stroke(safeColor(node?.stroke) || '#475569', '#475569')
+  const fill = th.fill(safeColor(node?.fill) || '#ffffff', '#ffffff')
   const cx = w / 2
   const parts = []
   let topH = 32
@@ -1746,7 +1981,7 @@ export function lifelineSvgInner(node, w, h) {
     topH = boxH + 4
     parts.push(`<rect x="${r2(Math.max(4, cx - boxW / 2))}" y="2" width="${r2(boxW)}" height="${boxH}" rx="3" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="1.4"></rect>`)
     const label = String(node?.label || node?.uml?.name || '').slice(0, 30)
-    if (label) parts.push(`<text x="${r2(cx)}" y="${boxH / 2 + 6}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(label, boxW - 12, 11))}</text>`)
+    if (label) parts.push(`<text x="${r2(cx)}" y="${boxH / 2 + 6}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="${esc(th.text('#334155', '#334155'))}">${esc(fitText(label, boxW - 12, 11))}</text>`)
   } else {
     // 角色小人：随图形宽度等比放大并保持居中，顶部高度同步；名称显示在小人下方
     const k = Math.max(0.85, Math.min(2.8, (w - 8) / 72))
@@ -1757,20 +1992,23 @@ export function lifelineSvgInner(node, w, h) {
     parts.push(`<path d="M0 14 V26 M-10 18 H10 M0 26 L-8 37 M0 26 L8 37" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
     parts.push('</g>')
     const label = String(node?.label || node?.uml?.name || '').slice(0, 30)
-    if (label) parts.push(`<text x="${r2(cx)}" y="${figH + 12}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(label, w - 12, 11))}</text>`)
+    if (label) parts.push(`<text x="${r2(cx)}" y="${figH + 12}" text-anchor="middle" font-size="11" font-weight="600" font-family="${COMPOSITE_FONT}" fill="${esc(th.text('#334155', '#334155'))}">${esc(fitText(label, w - 12, 11))}</text>`)
   }
   // 下方虚线：随 h 变化，顶部固定
   const dash = dashedSegments(cx, topH, cx, Math.max(topH + 4, h - 6))
   parts.push(`<path d="${dash}" fill="none" stroke="${esc(stroke)}" stroke-width="1.4" stroke-linecap="round"></path>`)
   return parts.join('')
 }
-function shapePrimitive(n, style) {
+function shapePrimitive(n, style, th) {
+  const theme = th || boardTheme(false)
   const { x, y, w, h } = n
   const shape = shapeKindOf(n)
   if (isLifelineKind(shape)) {
-    return `<g transform="translate(${esc(x)} ${esc(y)})">${lifelineSvgInner(n, w, h)}</g>`
+    return `<g transform="translate(${esc(x)} ${esc(y)})">${lifelineSvgInner(n, w, h, theme)}</g>`
   }
-  const common = `fill="${style.fill}" stroke="${style.stroke}" stroke-width="1.5" stroke-linejoin="round"`
+  const fill = theme.fill(style.fill, '#ffffff')
+  const stroke = theme.stroke(style.stroke, '#cbd5e1')
+  const common = `fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="1.5" stroke-linejoin="round"`
   const dash = nodeDashAttr(n, shape)
   const cx = x + w / 2
   const cy = y + h / 2
@@ -1806,7 +2044,7 @@ function shapePrimitive(n, style) {
       const top = y + ry
       const bottom = y + h - ry
       const d = `M${x} ${top} C${x} ${y - ry * 0.3} ${x + w} ${y - ry * 0.3} ${x + w} ${top} L${x + w} ${bottom} C${x + w} ${y + h + ry * 0.3} ${x} ${y + h + ry * 0.3} ${x} ${bottom} Z`
-      return `<path d="${d}" ${common}></path><ellipse cx="${cx}" cy="${top}" rx="${w / 2}" ry="${ry}" fill="none" stroke="${style.stroke}" stroke-width="1.5"></ellipse>`
+      return `<path d="${d}" ${common}></path><ellipse cx="${cx}" cy="${top}" rx="${w / 2}" ry="${ry}" fill="none" stroke="${esc(stroke)}" stroke-width="1.5"></ellipse>`
     }
     case 'document': {
       const d = `M${x} ${y} H${x + w} V${y + h * 0.82} C${x + w * 0.84} ${y + h * 0.98}, ${x + w * 0.7} ${y + h * 0.76}, ${x + w * 0.5} ${y + h * 0.88} C${x + w * 0.3} ${y + h}, ${x + w * 0.16} ${y + h * 0.8}, ${x} ${y + h * 0.9} Z`
@@ -1819,9 +2057,9 @@ function shapePrimitive(n, style) {
       const paths = shapeEditorPaths(shape)
       if (paths.length) {
         const inner = paths.map((p) => {
-          const fill = p.fill === 'none' ? 'none' : p.fill === 'accent' ? style.stroke : style.fill
+          const pFill = p.fill === 'none' ? 'none' : p.fill === 'accent' ? stroke : fill
           const opacity = p.opacity < 1 ? ` opacity="${p.opacity}"` : ''
-          return `<path d="${p.d}" fill="${fill}"${opacity} stroke="${style.stroke}" stroke-width="1.5" stroke-linejoin="round"${dash}${p.fill === 'none' ? ' vector-effect="non-scaling-stroke"' : ''}></path>`
+          return `<path d="${p.d}" fill="${p.fill === 'none' ? 'none' : esc(pFill)}"${opacity} stroke="${esc(stroke)}" stroke-width="1.5" stroke-linejoin="round"${dash}${p.fill === 'none' ? ' vector-effect="non-scaling-stroke"' : ''}></path>`
         }).join('')
         return `<g transform="translate(${x} ${y}) scale(${w / 100} ${h / 100})">${inner}</g>`
       }
@@ -1854,19 +2092,21 @@ function fitText(text, maxWidth, fontSize = 11) {
 }
 const COMPOSITE_FONT = 'Microsoft YaHei, PingFang SC, Arial, sans-serif'
 
-function tableCompositeSvg(node, style, w, h) {
+function tableCompositeSvg(node, style, w, h, th) {
+  const theme = th || boardTheme(false)
   const table = normalizeTable(node.table)
   const { rows, cols, cells, colWidths, rowHeights, merges, header, cellStyles } = table
   const colX = [0]
   for (let c = 0; c < cols; c++) colX.push(colX[c] + w * colWidths[c])
   const rowY = [0]
   for (let r = 0; r < rows; r++) rowY.push(rowY[r] + h * rowHeights[r])
-  const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
-  const stroke = style.stroke || '#cbd5e1'
+  const baseFill = theme.fill(style.fill === 'transparent' ? '#ffffff' : style.fill, '#ffffff')
+  const stroke = theme.stroke(style.stroke || '#cbd5e1', '#cbd5e1')
+  const headerFill = theme.role('head', '#f1f5f9')
   const parts = [
     `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${esc(baseFill)}"></rect>`,
   ]
-  if (header && rows > 0) parts.push(`<rect x="0.75" y="0.75" width="${Math.max(0, w - 1.5)}" height="${Math.max(0, rowY[1] - 0.75)}" fill="#f1f5f9"></rect>`)
+  if (header && rows > 0) parts.push(`<rect x="0.75" y="0.75" width="${Math.max(0, w - 1.5)}" height="${Math.max(0, rowY[1] - 0.75)}" fill="${esc(headerFill)}"></rect>`)
   const covered = new Set()
   for (const m of merges) {
     for (let r = m.r; r < m.r + m.rs; r++) {
@@ -1890,7 +2130,7 @@ function tableCompositeSvg(node, style, w, h) {
       const cellH = y1 - y0
       const cellStyle = cellStyles[`${r}-${c}`] || {}
       if (cellStyle.bg) {
-        const background = cellStyle.bg === 'transparent' ? baseFill : cellStyle.bg
+        const background = cellStyle.bg === 'transparent' ? baseFill : theme.fill(cellStyle.bg, '#ffffff')
         parts.push(`<rect x="${x0.toFixed(2)}" y="${y0.toFixed(2)}" width="${cellW.toFixed(2)}" height="${cellH.toFixed(2)}" fill="${esc(background)}"></rect>`)
       }
       cellBoxes.push({ r, c, x0, x1, y0, cellW, cellH, cellStyle })
@@ -1923,6 +2163,7 @@ function tableCompositeSvg(node, style, w, h) {
     const fontFamily = cellStyle.fontFamily ? `${cellStyle.fontFamily}, ${COMPOSITE_FONT}` : COMPOSITE_FONT
     const fontWeight = cellStyle.bold ? 700 : (isHeader ? 600 : 400)
     const decoration = [cellStyle.underline ? 'underline' : '', cellStyle.strike ? 'line-through' : ''].filter(Boolean).join(' ')
+    const cellBg = cellStyle.bg || (isHeader ? '#f1f5f9' : (style.fill === 'transparent' ? '#ffffff' : style.fill))
     const attrs = [
       `x="${tx.toFixed(2)}"`,
       `y="${(y0 + cellH / 2 + fs * 0.36).toFixed(2)}"`,
@@ -1932,7 +2173,7 @@ function tableCompositeSvg(node, style, w, h) {
       `font-weight="${fontWeight}"`,
       cellStyle.italic ? 'font-style="italic"' : '',
       decoration ? `text-decoration="${decoration}"` : '',
-      `fill="${esc(cellStyle.color || '#1e293b')}"`,
+      `fill="${esc(theme.on(cellStyle.color || '#1e293b', cellBg, '#1e293b'))}"`,
       'style="pointer-events:none"',
     ].filter(Boolean).join(' ')
     parts.push(`<text ${attrs}>${esc(text)}</text>`)
@@ -1950,24 +2191,29 @@ function chartFrameSvg(chart, w, h, topOffset = 24) {
   return { left, top, plotW, plotH, right, bottom }
 }
 
-function chartTitleSvg(chart, w, y = 16) {
+function chartTitleSvg(chart, w, y = 16, th) {
   if (!chart.title) return ''
-  return `<text x="${w / 2}" y="${y}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(chart.title)}</text>`
+  const theme = th || boardTheme(false)
+  return `<text x="${w / 2}" y="${y}" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="${esc(theme.text('#334155', '#334155'))}">${esc(chart.title)}</text>`
 }
 
-function chartAxesSvg(f) {
+function chartAxesSvg(f, th) {
+  const theme = th || boardTheme(false)
   const x0 = f.left
   const y0 = f.top
   const x1 = f.left + f.plotW
   const y1 = f.top + f.plotH
-  return `<path d="M${x0} ${y0} V${y1} H${x1}" fill="none" stroke="#94a3b8" stroke-width="1"></path>`
+  return `<path d="M${x0} ${y0} V${y1} H${x1}" fill="none" stroke="${esc(theme.stroke('#94a3b8', '#94a3b8'))}" stroke-width="1"></path>`
 }
 
-function barChartSvg(chart, w, h, horizontal = false) {
+function barChartSvg(chart, w, h, horizontal = false, th) {
+  const theme = th || boardTheme(false)
   const f = chartFrameSvg(chart, w, h)
   const items = chart.items
   const max = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
-  const parts = [chartTitleSvg(chart, w), chartAxesSvg(f)]
+  const parts = [chartTitleSvg(chart, w, 16, theme), chartAxesSvg(f, theme)]
+  const muted = theme.text('#475569', '#475569')
+  const labelColor = theme.text('#334155', '#334155')
   const fs = 10
   if (horizontal) {
     const labelW = 34
@@ -1979,8 +2225,8 @@ function barChartSvg(chart, w, h, horizontal = false) {
       const bh = Math.min(18, rowH * 0.56)
       const y = f.top + i * rowH + (rowH - bh) / 2
       parts.push(`<rect x="${x0}" y="${y}" width="${bw}" height="${bh}" rx="2" fill="${CHART_COLORS[i % CHART_COLORS.length]}"></rect>`)
-      parts.push(`<text x="${x0 - 4}" y="${f.top + i * rowH + rowH / 2 + 3.5}" text-anchor="end" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(it.label, labelW - 2, fs))}</text>`)
-      parts.push(`<text x="${x0 + bw + 4}" y="${f.top + i * rowH + rowH / 2 + 3.5}" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(String(it.value))}</text>`)
+      parts.push(`<text x="${x0 - 4}" y="${f.top + i * rowH + rowH / 2 + 3.5}" text-anchor="end" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(muted)}">${esc(fitText(it.label, labelW - 2, fs))}</text>`)
+      parts.push(`<text x="${x0 + bw + 4}" y="${f.top + i * rowH + rowH / 2 + 3.5}" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(labelColor)}">${esc(String(it.value))}</text>`)
     })
     return parts.join('')
   }
@@ -1991,17 +2237,21 @@ function barChartSvg(chart, w, h, horizontal = false) {
     const x = f.left + i * slot + (slot - barW) / 2
     const y = f.top + f.plotH - bh
     parts.push(`<rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="2" fill="${CHART_COLORS[i % CHART_COLORS.length]}"></rect>`)
-    parts.push(`<text x="${x + barW / 2}" y="${y - 4}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(String(it.value))}</text>`)
-    parts.push(`<text x="${x + barW / 2}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(it.label, slot - 2, fs))}</text>`)
+    parts.push(`<text x="${x + barW / 2}" y="${y - 4}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(labelColor)}">${esc(String(it.value))}</text>`)
+    parts.push(`<text x="${x + barW / 2}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(muted)}">${esc(fitText(it.label, slot - 2, fs))}</text>`)
   })
   return parts.join('')
 }
 
-function lineChartSvg(chart, w, h) {
+function lineChartSvg(chart, w, h, th) {
+  const theme = th || boardTheme(false)
   const f = chartFrameSvg(chart, w, h)
   const items = chart.items
   const max = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
-  const parts = [chartTitleSvg(chart, w), chartAxesSvg(f)]
+  const parts = [chartTitleSvg(chart, w, 16, theme), chartAxesSvg(f, theme)]
+  const muted = theme.text('#475569', '#475569')
+  const labelColor = theme.text('#334155', '#334155')
+  const dotStroke = theme.role('panel', '#ffffff')
   const fs = 10
   const slot = f.plotW / Math.max(1, items.length)
   const pts = items.map((it, i) => ({
@@ -2009,16 +2259,17 @@ function lineChartSvg(chart, w, h) {
     y: f.top + f.plotH - (Math.max(0, it.value) / max) * f.plotH,
     it,
   }))
-  if (pts.length > 1) parts.push(`<polyline points="${pts.map((p) => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>`)
+  if (pts.length > 1) parts.push(`<polyline points="${pts.map((p) => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${esc(theme.role('chart-line', '#4f46e5'))}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>`)
   pts.forEach((p, i) => {
-    parts.push(`<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="${CHART_COLORS[i % CHART_COLORS.length]}" stroke="#ffffff" stroke-width="1.5"></circle>`)
-    parts.push(`<text x="${p.x}" y="${p.y - 7}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(String(p.it.value))}</text>`)
-    parts.push(`<text x="${p.x}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(p.it.label, slot - 2, fs))}</text>`)
+    parts.push(`<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="${CHART_COLORS[i % CHART_COLORS.length]}" stroke="${esc(dotStroke)}" stroke-width="1.5"></circle>`)
+    parts.push(`<text x="${p.x}" y="${p.y - 7}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(labelColor)}">${esc(String(p.it.value))}</text>`)
+    parts.push(`<text x="${p.x}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(muted)}">${esc(fitText(p.it.label, slot - 2, fs))}</text>`)
   })
   return parts.join('')
 }
 
-function pieChartSvg(chart, w, h) {
+function pieChartSvg(chart, w, h, th) {
+  const theme = th || boardTheme(false)
   const items = chart.items.map((it) => ({ ...it, value: Math.max(0, it.value) }))
   const total = items.reduce((s, it) => s + it.value, 0) || 1
   const top = chart.title ? 26 : 8
@@ -2026,7 +2277,9 @@ function pieChartSvg(chart, w, h) {
   const radius = Math.max(12, Math.min(w * 0.22, plotH / 2 - 2))
   const cx = radius + 12
   const cy = top + plotH / 2
-  const parts = [chartTitleSvg(chart, w)]
+  const parts = [chartTitleSvg(chart, w, 16, theme)]
+  const sliceStroke = theme.role('panel', '#ffffff')
+  const muted = theme.text('#475569', '#475569')
   let angle = -Math.PI / 2
   const cx2 = cx
   const positiveCount = items.filter((it) => it.value > 0).length
@@ -2042,7 +2295,7 @@ function pieChartSvg(chart, w, h) {
       const x2 = cx + radius * Math.cos(a2)
       const y2 = cy + radius * Math.sin(a2)
       const large = frac > 0.5 ? 1 : 0
-      parts.push(`<path d="M${cx} ${cy} L${x1.toFixed(1)} ${y1.toFixed(1)} A${radius} ${radius} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${CHART_COLORS[i % CHART_COLORS.length]}" stroke="#ffffff" stroke-width="1.2"></path>`)
+      parts.push(`<path d="M${cx} ${cy} L${x1.toFixed(1)} ${y1.toFixed(1)} A${radius} ${radius} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${CHART_COLORS[i % CHART_COLORS.length]}" stroke="${esc(sliceStroke)}" stroke-width="1.2"></path>`)
       angle = a2
     })
   }
@@ -2053,17 +2306,20 @@ function pieChartSvg(chart, w, h) {
     const y = top + 8 + i * rowH
     if (y > h - 4) return
     parts.push(`<rect x="${legendX}" y="${y - 7}" width="9" height="9" rx="2" fill="${CHART_COLORS[i % CHART_COLORS.length]}"></rect>`)
-    parts.push(`<text x="${legendX + 13}" y="${y + 1}" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(`${it.label} ${Math.round((it.value / total) * 100)}%`, w - legendX - 16, fs))}</text>`)
+    parts.push(`<text x="${legendX + 13}" y="${y + 1}" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(muted)}">${esc(fitText(`${it.label} ${Math.round((it.value / total) * 100)}%`, w - legendX - 16, fs))}</text>`)
   })
   return parts.join('')
 }
 
-function bubbleChartSvg(chart, w, h) {
+function bubbleChartSvg(chart, w, h, th) {
+  const theme = th || boardTheme(false)
   const f = chartFrameSvg(chart, w, h)
   const items = chart.items
   const maxY = Math.max(1, ...items.map((it) => Math.max(0, it.value2 || it.value)))
   const maxR = Math.max(1, ...items.map((it) => Math.max(0, it.value)))
-  const parts = [chartTitleSvg(chart, w), chartAxesSvg(f)]
+  const parts = [chartTitleSvg(chart, w, 16, theme), chartAxesSvg(f, theme)]
+  const muted = theme.text('#475569', '#475569')
+  const dotStroke = theme.role('panel', '#ffffff')
   const fs = 10
   const slot = f.plotW / Math.max(1, items.length)
   items.forEach((it, i) => {
@@ -2071,14 +2327,15 @@ function bubbleChartSvg(chart, w, h) {
     const r = Math.max(5, Math.min(24, Math.sqrt(Math.max(0, it.value) / maxR) * Math.min(22, f.plotH * 0.22) + 4))
     const x = f.left + slot * i + slot / 2
     const y = f.top + f.plotH - (v / maxY) * Math.max(10, f.plotH - r * 2) - r
-    parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${CHART_COLORS[i % CHART_COLORS.length]}" opacity="0.72" stroke="#ffffff" stroke-width="1"></circle>`)
+    parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${CHART_COLORS[i % CHART_COLORS.length]}" opacity="0.72" stroke="${esc(dotStroke)}" stroke-width="1"></circle>`)
     parts.push(`<text x="${x}" y="${y + 3}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#ffffff">${esc(String(it.value))}</text>`)
-    parts.push(`<text x="${x}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="#475569">${esc(fitText(it.label, slot - 2, fs))}</text>`)
+    parts.push(`<text x="${x}" y="${f.top + f.plotH + 14}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" fill="${esc(muted)}">${esc(fitText(it.label, slot - 2, fs))}</text>`)
   })
   return parts.join('')
 }
 
-function funnelChartSvg(chart, w, h) {
+function funnelChartSvg(chart, w, h, th) {
+  const theme = th || boardTheme(false)
   const items = chart.items
   const top = chart.title ? 26 : 8
   const bottom = 8
@@ -2088,7 +2345,8 @@ function funnelChartSvg(chart, w, h) {
   const n = Math.max(1, items.length)
   const levelH = plotH / n
   const total = items.reduce((s, it) => s + Math.max(0, it.value), 0) || 1
-  const parts = [chartTitleSvg(chart, w)]
+  const parts = [chartTitleSvg(chart, w, 16, theme)]
+  const sliceStroke = theme.role('panel', '#ffffff')
   const fracs = items.map((it) => Math.max(0.08, Math.max(0, it.value) / max))
   fracs.push(0.07)
   items.forEach((it, i) => {
@@ -2098,7 +2356,7 @@ function funnelChartSvg(chart, w, h) {
     const w2 = maxW * fracs[i + 1]
     const cx = w / 2
     const pts = `${cx - w1 / 2},${y1} ${cx + w1 / 2},${y1} ${cx + w2 / 2},${y2} ${cx - w2 / 2},${y2}`
-    parts.push(`<polygon points="${pts}" fill="${CHART_COLORS[i % CHART_COLORS.length]}" opacity="0.88" stroke="#ffffff" stroke-width="1"></polygon>`)
+    parts.push(`<polygon points="${pts}" fill="${CHART_COLORS[i % CHART_COLORS.length]}" opacity="0.88" stroke="${esc(sliceStroke)}" stroke-width="1"></polygon>`)
     const fs = Math.min(12, Math.max(8, levelH * 0.36))
     const label = `${it.label} ${it.value} (${Math.round((Math.max(0, it.value) / total) * 100)}%)`
     parts.push(`<text x="${cx}" y="${y1 + levelH / 2 + fs * 0.35}" text-anchor="middle" font-size="${fs}" font-family="${COMPOSITE_FONT}" font-weight="600" fill="#ffffff">${esc(fitText(label, w1 - 12, fs))}</text>`)
@@ -2106,7 +2364,8 @@ function funnelChartSvg(chart, w, h) {
   return parts.join('')
 }
 
-function ganttCompositeSvg(node, style, w, h) {
+function ganttCompositeSvg(node, style, w, h, th) {
+  const theme = th || boardTheme(false)
   const gantt = normalizeGantt(node.gantt)
   const tasks = gantt.tasks
   const pad = 8
@@ -2119,27 +2378,33 @@ function ganttCompositeSvg(node, style, w, h) {
   const rowAreaH = Math.max(20, h - top - headerH - pad)
   const rowH = rowAreaH / Math.max(1, tasks.length)
   const total = Math.max(8, ...tasks.map((t) => t.start + t.duration))
+  const headFill = theme.role('head', '#f1f5f9')
+  const lineStroke = theme.role('line', '#e2e8f0')
+  const stroke = theme.stroke(style.stroke === 'transparent' ? '#cbd5e1' : style.stroke, '#cbd5e1')
+  const textColor = theme.text('#334155', '#334155')
+  const mutedColor = theme.text('#475569', '#475569')
+  const tickColor = theme.text('#64748b', '#64748b')
   const parts = [
-    `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(style.fill === 'transparent' ? '#ffffff' : style.fill)}" stroke="${esc(style.stroke === 'transparent' ? '#cbd5e1' : style.stroke)}" stroke-width="1.5"></rect>`,
-    `<rect x="1" y="1" width="${w - 2}" height="${titleH}" rx="4" fill="#f8fafc"></rect>`,
-    `<text x="${w / 2}" y="15.5" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(gantt.title || '甘特图')}</text>`,
-    `<rect x="1" y="${top}" width="${leftW}" height="${headerH}" fill="#f1f5f9"></rect>`,
-    `<rect x="${plotX}" y="${top}" width="${plotW}" height="${headerH}" fill="#f1f5f9"></rect>`,
-    `<line x1="${plotX}" y1="${top}" x2="${plotX}" y2="${h - pad}" stroke="#cbd5e1" stroke-width="1"></line>`,
+    `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(theme.fill(style.fill === 'transparent' ? '#ffffff' : style.fill, '#ffffff'))}" stroke="${esc(stroke)}" stroke-width="1.5"></rect>`,
+    `<rect x="1" y="1" width="${w - 2}" height="${titleH}" rx="4" fill="${esc(theme.role('soft', '#f8fafc'))}"></rect>`,
+    `<text x="${w / 2}" y="15.5" text-anchor="middle" font-size="12" font-weight="600" font-family="${COMPOSITE_FONT}" fill="${esc(textColor)}">${esc(gantt.title || '甘特图')}</text>`,
+    `<rect x="1" y="${top}" width="${leftW}" height="${headerH}" fill="${esc(headFill)}"></rect>`,
+    `<rect x="${plotX}" y="${top}" width="${plotW}" height="${headerH}" fill="${esc(headFill)}"></rect>`,
+    `<line x1="${plotX}" y1="${top}" x2="${plotX}" y2="${h - pad}" stroke="${esc(stroke)}" stroke-width="1"></line>`,
   ]
   // 时间刻度（5 段）
   const ticks = 4
   for (let i = 0; i <= ticks; i++) {
     const x = plotX + (plotW * i) / ticks
-    parts.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${h - pad}" stroke="#e2e8f0" stroke-width="1"></line>`)
-    parts.push(`<text x="${x + 2}" y="${top + 13.5}" font-size="9" font-family="${COMPOSITE_FONT}" fill="#64748b">T${Math.round((total * i) / ticks)}</text>`)
+    parts.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${h - pad}" stroke="${esc(lineStroke)}" stroke-width="1"></line>`)
+    parts.push(`<text x="${x + 2}" y="${top + 13.5}" font-size="9" font-family="${COMPOSITE_FONT}" fill="${esc(tickColor)}">T${Math.round((total * i) / ticks)}</text>`)
   }
-  parts.push(`<text x="8" y="${top + 13.5}" font-size="10" font-weight="600" font-family="${COMPOSITE_FONT}" fill="#475569">任务</text>`)
+  parts.push(`<text x="8" y="${top + 13.5}" font-size="10" font-weight="600" font-family="${COMPOSITE_FONT}" fill="${esc(mutedColor)}">任务</text>`)
   tasks.forEach((task, i) => {
     const rowTop = top + headerH + i * rowH
     const midY = rowTop + rowH / 2
-    parts.push(`<line x1="1" y1="${rowTop + rowH}" x2="${w - pad}" y2="${rowTop + rowH}" stroke="#e2e8f0" stroke-width="1"></line>`)
-    parts.push(`<text x="8" y="${midY + 3.5}" font-size="10" font-family="${COMPOSITE_FONT}" fill="#334155">${esc(fitText(task.name, leftW - 14, 10))}</text>`)
+    parts.push(`<line x1="1" y1="${rowTop + rowH}" x2="${w - pad}" y2="${rowTop + rowH}" stroke="${esc(lineStroke)}" stroke-width="1"></line>`)
+    parts.push(`<text x="8" y="${midY + 3.5}" font-size="10" font-family="${COMPOSITE_FONT}" fill="${esc(textColor)}">${esc(fitText(task.name, leftW - 14, 10))}</text>`)
     const bx = plotX + (Math.min(task.start, total) / total) * plotW
     const bw = Math.max(6, (Math.min(task.duration, total) / total) * plotW)
     const barH = Math.min(16, rowH * 0.52)
@@ -2245,13 +2510,18 @@ export function swimlanePoolIndexAt(node, localX, localY) {
   const rel = x / w
   return lay.lanes.find((lane) => rel >= lane.start && rel <= lane.end)?.index ?? -1
 }
-function swimlaneCompositeSvg(node, style, w, h) {
+function swimlaneCompositeSvg(node, style, w, h, th) {
+  const theme = th || boardTheme(false)
   const {
     horizontal, tableStyle, lanes, titleBandH, laneHeaderH, title, labelW, bodyTop,
     titleBg, titleFontSize, titleColor, titleBold, headerFontSize, headerColor, headerBold,
   } = swimlaneLayout(node)
-  const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
-  const stroke = style.stroke === 'transparent' ? '#94a3b8' : style.stroke
+  const baseFill = theme.fill(style.fill === 'transparent' ? '#ffffff' : style.fill, '#ffffff')
+  const stroke = theme.stroke(style.stroke === 'transparent' ? '#94a3b8' : style.stroke, '#94a3b8')
+  const titleTextColor = theme.text(titleColor, '#334155')
+  const headerTextColor = theme.text(headerColor, '#334155')
+  const titleBandFill = theme.fill(titleBg, '#ffffff')
+  const headFill = theme.role('head', '#f1f5f9')
   const titleWeight = titleBold ? 700 : 400
   const headerWeight = headerBold ? 700 : 400
   const parts = [
@@ -2278,9 +2548,9 @@ function swimlaneCompositeSvg(node, style, w, h) {
   })
   // 主标题带（ProcessOn/飞书风格）：全宽，可配置背景色，仅一条底部分隔线，标题文字居中
   if (titleBandH > 0) {
-    if (titleBg) parts.push(`<rect x="1" y="1" width="${Math.max(0, w - 2)}" height="${Math.max(0, titleBandH - 1)}" fill="${esc(titleBg)}"></rect>`)
+    if (titleBg) parts.push(`<rect x="1" y="1" width="${Math.max(0, w - 2)}" height="${Math.max(0, titleBandH - 1)}" fill="${esc(titleBandFill)}"></rect>`)
     if (title) {
-      parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + titleFontSize * 0.35}" text-anchor="middle" font-size="${titleFontSize}" font-weight="${titleWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(titleColor)}">${esc(fitText(title, w - 24, titleFontSize))}</text>`)
+      parts.push(`<text x="${w / 2}" y="${titleBandH / 2 + titleFontSize * 0.35}" text-anchor="middle" font-size="${titleFontSize}" font-weight="${titleWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(titleTextColor)}">${esc(fitText(title, w - 24, titleFontSize))}</text>`)
     }
     parts.push(`<line x1="0" y1="${titleBandH.toFixed(2)}" x2="${w}" y2="${titleBandH.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
   }
@@ -2293,8 +2563,8 @@ function swimlaneCompositeSvg(node, style, w, h) {
     lanes.forEach((lane) => {
       const x = lane.start * w
       const lw = lane.frac * w
-      parts.push(`<rect x="${x.toFixed(2)}" y="${titleBandH.toFixed(2)}" width="${lw.toFixed(2)}" height="${laneHeaderH}" fill="#f1f5f9"></rect>`)
-      parts.push(`<text x="${(x + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(lane.pool.name, lw - 10, headerFontSize))}</text>`)
+      parts.push(`<rect x="${x.toFixed(2)}" y="${titleBandH.toFixed(2)}" width="${lw.toFixed(2)}" height="${laneHeaderH}" fill="${esc(headFill)}"></rect>`)
+      parts.push(`<text x="${(x + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerTextColor)}">${esc(fitText(lane.pool.name, lw - 10, headerFontSize))}</text>`)
       if (lane.index > 0) parts.push(`<line x1="${x.toFixed(2)}" y1="${titleBandH.toFixed(2)}" x2="${x.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
     })
     parts.push(`<line x1="0" y1="${bodyTop.toFixed(2)}" x2="${w}" y2="${bodyTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1.5"></line>`)
@@ -2304,8 +2574,8 @@ function swimlaneCompositeSvg(node, style, w, h) {
       if (i > 0) parts.push(`<line x1="0" y1="${y.toFixed(2)}" x2="${w}" y2="${y.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
       if (i < contentRows) {
         const pool = lanes[i].pool
-        parts.push(`<rect x="1" y="${(y + 0.5).toFixed(2)}" width="${Math.max(0, labelW - 1).toFixed(2)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="#f1f5f9"></rect>`)
-        parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(y + rowH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(pool.name, labelW - 8, headerFontSize))}</text>`)
+        parts.push(`<rect x="1" y="${(y + 0.5).toFixed(2)}" width="${Math.max(0, labelW - 1).toFixed(2)}" height="${Math.max(0, rowH - 1).toFixed(2)}" fill="${esc(headFill)}"></rect>`)
+        parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(y + rowH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerTextColor)}">${esc(fitText(pool.name, labelW - 8, headerFontSize))}</text>`)
       }
     }
     parts.push(`<line x1="${labelW}" y1="${titleBandH.toFixed(2)}" x2="${labelW}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
@@ -2320,7 +2590,7 @@ function swimlaneCompositeSvg(node, style, w, h) {
       const x1 = lane.start * w
       const lw = lane.frac * w
       if (lane.index > 0) parts.push(`<line x1="${x1.toFixed(2)}" y1="${titleBandH.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${h}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(lane.pool.name, lw - 10, headerFontSize))}</text>`)
+      parts.push(`<text x="${(x1 + lw / 2).toFixed(2)}" y="${(titleBandH + laneHeaderH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerTextColor)}">${esc(fitText(lane.pool.name, lw - 10, headerFontSize))}</text>`)
     })
   } else {
     // 横向泳道：标题下方为自上而下的多条泳道（行），左侧为泳道名称列
@@ -2330,31 +2600,34 @@ function swimlaneCompositeSvg(node, style, w, h) {
       const rowTop = bodyTop + lane.start * bodyH
       const rowH = lane.frac * bodyH
       if (lane.index > 0) parts.push(`<line x1="0" y1="${rowTop.toFixed(2)}" x2="${w}" y2="${rowTop.toFixed(2)}" stroke="${esc(stroke)}" stroke-width="1"></line>`)
-      parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(rowTop + rowH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerColor)}">${esc(fitText(lane.pool.name, labelW - 8, headerFontSize))}</text>`)
+      parts.push(`<text x="${(labelW / 2).toFixed(2)}" y="${(rowTop + rowH / 2 + headerFontSize * 0.35).toFixed(2)}" text-anchor="middle" font-size="${headerFontSize}" font-weight="${headerWeight}" font-family="${COMPOSITE_FONT}" fill="${esc(headerTextColor)}">${esc(fitText(lane.pool.name, labelW - 8, headerFontSize))}</text>`)
     })
   }
   return parts.join('')
 }
-function imageCompositeSvg(node, style, w, h) {
+function imageCompositeSvg(node, style, w, h, th) {
+  const theme = th || boardTheme(false)
   const src = safeImageSrc(node.image || node.src)
-  const parts = [`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3" fill="#f8fafc" stroke="${esc(style.stroke || '#cbd5e1')}" stroke-width="1.2" stroke-dasharray="${src ? '' : '5 4'}"></rect>`]
+  const parts = [`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3" fill="${esc(theme.role('soft', '#f8fafc'))}" stroke="${esc(theme.stroke(style.stroke || '#cbd5e1', '#cbd5e1'))}" stroke-width="1.2" stroke-dasharray="${src ? '' : '5 4'}"></rect>`]
   if (src) {
     parts.push(`<image href="${esc(src)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"></image>`)
   } else {
-    parts.push(`<path d="M${w * 0.2} ${h * 0.72} L${w * 0.4} ${h * 0.46} L${w * 0.56} ${h * 0.62} L${w * 0.7} ${h * 0.52} L${w * 0.82} ${h * 0.72} Z" fill="#cbd5e1"></path>`)
-    parts.push(`<circle cx="${w * 0.32}" cy="${h * 0.32}" r="${Math.min(w, h) * 0.07}" fill="#cbd5e1"></circle>`)
-    parts.push(`<text x="${w / 2}" y="${h * 0.88}" text-anchor="middle" font-size="11" font-family="${COMPOSITE_FONT}" fill="#94a3b8">双击或粘贴插入图片</text>`)
+    const placeholderFill = theme.role('stroke', '#cbd5e1')
+    parts.push(`<path d="M${w * 0.2} ${h * 0.72} L${w * 0.4} ${h * 0.46} L${w * 0.56} ${h * 0.62} L${w * 0.7} ${h * 0.52} L${w * 0.82} ${h * 0.72} Z" fill="${esc(placeholderFill)}"></path>`)
+    parts.push(`<circle cx="${w * 0.32}" cy="${h * 0.32}" r="${Math.min(w, h) * 0.07}" fill="${esc(placeholderFill)}"></circle>`)
+    parts.push(`<text x="${w / 2}" y="${h * 0.88}" text-anchor="middle" font-size="11" font-family="${COMPOSITE_FONT}" fill="${esc(theme.role('muted', '#94a3b8'))}">双击或粘贴插入图片</text>`)
   }
   return parts.join('')
 }
 
 /** 可编辑 UML 图形（类 / 枚举 / 接口）内部 SVG：画布与导出共用，保持外观一致 */
-function umlCompositeSvg(node, style, w, h) {
+function umlCompositeSvg(node, style, w, h, th) {
+  const theme = th || boardTheme(false)
   const kind = shapeKindOf(node)
   const data = normalizeUmlData(node.uml, kind)
-  const baseFill = style.fill === 'transparent' ? '#ffffff' : style.fill
-  const stroke = style.stroke === 'transparent' ? '#64748b' : style.stroke
-  const textColor = style.textColor || '#1e293b'
+  const baseFill = theme.fill(style.fill === 'transparent' ? '#ffffff' : style.fill, '#ffffff')
+  const stroke = theme.stroke(style.stroke === 'transparent' ? '#64748b' : style.stroke, '#64748b')
+  const textColor = theme.on(style.textColor || '#1e293b', style.fill, '#1e293b')
   const fontFamily = style.fontFamily ? `${style.fontFamily}, ${COMPOSITE_FONT}` : COMPOSITE_FONT
   const fs = Math.min(16, Math.max(10, Math.round(style.fontSize || 12)))
   const rowFs = Math.max(9, Math.min(13, fs - 1))
@@ -2429,43 +2702,47 @@ function umlCompositeSvg(node, style, w, h) {
 }
 
 /** 复合图形内部 SVG（局部坐标） */
-export function compositeSvgInner(node, style) {
+export function compositeSvgInner(node, style, opts) {
   const kind = shapeKindOf(node)
   if (!isCompositeKind(kind)) return ''
+  const th = opts && typeof opts.fill === 'function' ? opts : boardTheme(!!(opts && opts.themed))
   const st = style || resolveNodeStyle(node)
   const w = Math.max(1, Number(node.w) || 100)
   const h = Math.max(1, Number(node.h) || 60)
-  if (UML_STRUCTURED_KINDS.includes(kind)) return umlCompositeSvg(node, st, w, h)
-  return compositeSvgInnerLegacy(node, kind, st, w, h)
+  if (UML_STRUCTURED_KINDS.includes(kind)) return umlCompositeSvg(node, st, w, h, th)
+  return compositeSvgInnerLegacy(node, kind, st, w, h, th)
 }
-function compositeSvgInnerLegacy(node, kind, st, w, h) {
-  if (kind === 'image') return imageCompositeSvg(node, st, w, h)
-  if (kind === 'table') return tableCompositeSvg(node, st, w, h)
-  if (kind === 'gantt') return ganttCompositeSvg(node, st, w, h)
-  if (isSwimlaneKind(kind)) return swimlaneCompositeSvg(node, st, w, h)
+function compositeSvgInnerLegacy(node, kind, st, w, h, th) {
+  const theme = th || boardTheme(false)
+  const boxFill = theme.fill(st.fill === 'transparent' ? '#ffffff' : st.fill, '#ffffff')
+  const boxStroke = theme.stroke(st.stroke || '#cbd5e1', '#cbd5e1')
+  if (kind === 'image') return imageCompositeSvg(node, st, w, h, theme)
+  if (kind === 'table') return tableCompositeSvg(node, st, w, h, theme)
+  if (kind === 'gantt') return ganttCompositeSvg(node, st, w, h, theme)
+  if (isSwimlaneKind(kind)) return swimlaneCompositeSvg(node, st, w, h, theme)
   if (kind === 'chart_bar') {
     const chart = normalizeChart(node.chart, kind)
-    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + barChartSvg(chart, w, h)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(boxFill)}" stroke="${esc(boxStroke)}" stroke-width="1.2"></rect>` + barChartSvg(chart, w, h, false, theme)
   }
   if (kind === 'chart_line') {
     const chart = normalizeChart(node.chart, kind)
-    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + lineChartSvg(chart, w, h)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(boxFill)}" stroke="${esc(boxStroke)}" stroke-width="1.2"></rect>` + lineChartSvg(chart, w, h, theme)
   }
   if (kind === 'chart_pie') {
     const chart = normalizeChart(node.chart, kind)
-    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + pieChartSvg(chart, w, h)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(boxFill)}" stroke="${esc(boxStroke)}" stroke-width="1.2"></rect>` + pieChartSvg(chart, w, h, theme)
   }
   if (kind === 'chart_hbar') {
     const chart = normalizeChart(node.chart, kind)
-    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + barChartSvg(chart, w, h, true)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(boxFill)}" stroke="${esc(boxStroke)}" stroke-width="1.2"></rect>` + barChartSvg(chart, w, h, true, theme)
   }
   if (kind === 'chart_bubble') {
     const chart = normalizeChart(node.chart, kind)
-    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + bubbleChartSvg(chart, w, h)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(boxFill)}" stroke="${esc(boxStroke)}" stroke-width="1.2"></rect>` + bubbleChartSvg(chart, w, h, theme)
   }
   if (kind === 'chart_funnel') {
     const chart = normalizeChart(node.chart, kind)
-    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(st.fill === 'transparent' ? '#ffffff' : st.fill)}" stroke="${esc(st.stroke)}" stroke-width="1.2"></rect>` + funnelChartSvg(chart, w, h)
+    return `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${esc(boxFill)}" stroke="${esc(boxStroke)}" stroke-width="1.2"></rect>` + funnelChartSvg(chart, w, h, theme)
   }
   return ''
 }
@@ -2509,7 +2786,8 @@ function segIntersect(a, b, c, d) {
  * 计算连线交叉点处的跨线桥形元素（编辑器与导出共用）。
  * settings.crossLine 为 true 时：横向连线在交叉处向上拱起跨过竖向连线。
  */
-export function computeEdgeBridges(boardData) {
+export function computeEdgeBridges(boardData, opts = {}) {
+  const theme = boardTheme(!!opts.themed)
   const src = boardData && Array.isArray(boardData.nodes) ? boardData : layoutBoard(boardData)
   const nodes = src.nodes || []
   const edges = src.edges || []
@@ -2523,9 +2801,9 @@ export function computeEdgeBridges(boardData) {
     const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
     const points = geoPolyline(geo)
     if (points.length < 2) return
-    items.push({ idx, edge, points, color: safeColor(edge.color) || '#94a3b8' })
+    items.push({ idx, edge, points, color: theme.stroke(safeColor(edge.color) || '#94a3b8', '#94a3b8') })
   })
-  const bg = normalizeBoardSettings(src.settings).bgColor || '#ffffff'
+  const bg = theme.canvas(normalizeBoardSettings(src.settings).bgColor || '#ffffff', '#ffffff')
   const bridges = []
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
@@ -2602,13 +2880,14 @@ export function computeEdgeBridges(boardData) {
  * 生成节点四周附属描述文字的 SVG 片段（与图形同层，位置跟随节点）。
  * top/left 为朝外对齐，bottom/right 为朝外对齐，避免遮挡图形主体。
  */
-function nodeDescSvg(n, style, rot, cx, cy) {
+function nodeDescSvg(n, style, rot, cx, cy, th) {
   const d = n.desc
   if (!d || typeof d !== 'object') return ''
+  const theme = th || boardTheme(false)
   const fs = Math.max(10, Math.min(15, Math.round((style.fontSize || 14) * 0.8)))
   const gap = 6
   const parts = []
-  const attrs = (anchor) => `text-anchor="${anchor}" font-size="${fs}" font-family="${esc(style.fontFamily || 'Microsoft YaHei, sans-serif')}" fill="#475569" font-weight="500"`
+  const attrs = (anchor) => `text-anchor="${anchor}" font-size="${fs}" font-family="${esc(style.fontFamily || 'Microsoft YaHei, sans-serif')}" fill="${esc(theme.text('#475569', '#475569'))}" font-weight="500"`
   const emit = (text, x, y, anchor) => {
     if (!text) return
     const t = esc(String(text))
@@ -2630,6 +2909,7 @@ function nodeDescSvg(n, style, rot, cx, cy) {
  * @param {{selectedId?:string, markerId?:string, exactSize?:boolean, scale?:number}} [opts]
  */
 export function boardSvg(board, opts = {}) {
+  const th = boardTheme(!!opts.themed)
   const layout = layoutBoard(board)
   if (!layout.nodes.length) return ''
   const { nodes, edges, type } = layout
@@ -2639,9 +2919,12 @@ export function boardSvg(board, opts = {}) {
   const sizeAttrs = opts.exactSize
     ? `width="${Math.round(layout.width * scale)}" height="${Math.round(layout.height * scale)}"`
     : 'width="100%" preserveAspectRatio="xMidYMin meet"'
-  const edgeColors = new Set(['#94a3b8'])
-  for (const e of edges) if (safeColor(e.color)) edgeColors.add(safeColor(e.color))
-  for (const n of nodes) if (shapeKindOf(n) === 'line') edgeColors.add(safeColor(n.stroke) || '#64748b')
+  const defaultEdgeColor = '#94a3b8'
+  const lineFallbackColor = '#64748b'
+  const edgeColorOf = (raw, fallback = defaultEdgeColor) => th.stroke(safeColor(raw) || fallback, fallback)
+  const edgeColors = new Set([edgeColorOf(defaultEdgeColor)])
+  for (const e of edges) edgeColors.add(edgeColorOf(e.color))
+  for (const n of nodes) if (shapeKindOf(n) === 'line') edgeColors.add(edgeColorOf(n.stroke, lineFallbackColor))
   const markerIdByColor = new Map()
   let markerIdx = 0
   const markerDefs = []
@@ -2649,7 +2932,7 @@ export function boardSvg(board, opts = {}) {
     const id = `${markerBase}-${markerIdx++}`
     markerIdByColor.set(color, id)
     markerDefs.push(
-      `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.2 9 5 1 8.8" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`,
+      `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1.2 9 5 1 8.8" fill="none" stroke="${esc(color)}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`,
     )
   }
   const umlMarkerIdByKey = new Map()
@@ -2660,14 +2943,15 @@ export function boardSvg(board, opts = {}) {
         const id = `${markerBase}-u${markerIdx++}`
         umlMarkerIdByKey.set(`${color}|${type}`, id)
         let def = ''
+        const hollowFill = esc(th.role('panel', '#ffffff'))
         if (type === 'triangle-hollow') {
-          def = `<marker id="${id}" viewBox="0 0 14 12" refX="12.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="#ffffff" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"></path></marker>`
+          def = `<marker id="${id}" viewBox="0 0 14 12" refX="12.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M1.5 1.5 L12 6 L1.5 10.5 Z" fill="${hollowFill}" stroke="${esc(color)}" stroke-width="1.4" stroke-linejoin="round"></path></marker>`
         } else if (type === 'arrow-open') {
-          def = `<marker id="${id}" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`
+          def = `<marker id="${id}" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1.5 1.5 L10.5 6 L1.5 10.5" fill="none" stroke="${esc(color)}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></marker>`
         } else if (type === 'diamond-hollow') {
-          def = `<marker id="${id}" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="#ffffff" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"></path></marker>`
+          def = `<marker id="${id}" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="${hollowFill}" stroke="${esc(color)}" stroke-width="1.4" stroke-linejoin="round"></path></marker>`
         } else {
-          def = `<marker id="${id}" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="${color}" stroke="${color}" stroke-width="1.2" stroke-linejoin="round"></path></marker>`
+          def = `<marker id="${id}" viewBox="0 0 18 12" refX="16.5" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M1.5 6 L7 1.5 L16.5 6 L7 10.5 Z" fill="${esc(color)}" stroke="${esc(color)}" stroke-width="1.2" stroke-linejoin="round"></path></marker>`
         }
         markerDefs.push(def)
       }
@@ -2681,13 +2965,13 @@ export function boardSvg(board, opts = {}) {
     markerDefs.push(`<filter id="${handFilterId}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="3" result="noise"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap></filter>`)
   }
   if (settings.grid) {
-    markerDefs.push(`<pattern id="${markerBase}-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#cbd5e1"></circle></pattern>`)
+    markerDefs.push(`<pattern id="${markerBase}-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="${esc(th.role('line', '#cbd5e1'))}"></circle></pattern>`)
   }
   const out = []
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" ${sizeAttrs} class="board-svg" role="img" data-board-type="${esc(type)}">`,
     `<defs>${markerDefs.join('')}</defs>`,
-    `<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="${esc(settings.bgColor)}"></rect>`,
+    `<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="${esc(th.canvas(settings.bgColor, '#ffffff'))}"></rect>`,
   )
   if (settings.grid) out.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="url(#${markerBase}-grid)"></rect>`)
   if (settings.watermark.enabled && settings.watermark.text && layout.width > 80 && layout.height > 40) {
@@ -2702,7 +2986,7 @@ export function boardSvg(board, opts = {}) {
       for (let c = 0; c < cols; c++) {
         const x = cellW * (c + 0.5)
         const y = cellH * (r + 0.5)
-        out.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${wmSize}" font-family="Microsoft YaHei, sans-serif" font-weight="700" fill="#0f172a" opacity="${depth}" transform="rotate(-22 ${x.toFixed(1)} ${y.toFixed(1)})" style="pointer-events:none">${esc(settings.watermark.text)}</text>`)
+        out.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${wmSize}" font-family="Microsoft YaHei, sans-serif" font-weight="700" fill="${esc(th.text('#0f172a', '#0f172a'))}" opacity="${depth}" transform="rotate(-22 ${x.toFixed(1)} ${y.toFixed(1)})" style="pointer-events:none">${esc(settings.watermark.text)}</text>`)
       }
     }
   }
@@ -2711,7 +2995,7 @@ export function boardSvg(board, opts = {}) {
     const from = byId.get(edge.from)
     const to = byId.get(edge.to)
     if (!from || !to) continue
-    const color = safeColor(edge.color) || '#94a3b8'
+    const color = edgeColorOf(edge.color)
     const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
     const markerId = markerIdByColor.get(color) || markerBase
     const uml = edgeUmlStyle(edge)
@@ -2723,21 +3007,21 @@ export function boardSvg(board, opts = {}) {
     const startAttr = edge.arrowStart === true ? ` marker-start="url(#${markerId})"` : ''
     const endMarkerId = umlId || markerId
     const endAttr = edge.arrowEnd === false ? '' : ` marker-end="url(#${endMarkerId})"`
-    out.push(`<path d="${geo.d}" fill="none" stroke="${color}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
+    out.push(`<path d="${geo.d}" fill="none" stroke="${esc(color)}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
     if (edge.label) {
       const w = Math.round(textWidth(edge.label) + 12)
       const off = edge.labelOffset || { x: 0, y: 0 }
       const lx = Math.round(geo.mx + (Number(off.x) || 0))
       const ly = Math.round(geo.my + (Number(off.y) || 0))
       out.push(
-        `<g class="board-edge-label"><rect x="${lx - Math.round(w / 2)}" y="${ly - 10}" width="${w}" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0"></rect>`,
-        `<text x="${lx}" y="${ly + 4.5}" text-anchor="middle" font-size="11" fill="#64748b">${esc(edge.label)}</text></g>`,
+        `<g class="board-edge-label"><rect x="${lx - Math.round(w / 2)}" y="${ly - 10}" width="${w}" height="20" rx="6" fill="${esc(th.role('panel', '#f8fafc'))}" stroke="${esc(th.role('stroke', '#e2e8f0'))}"></rect>`,
+        `<text x="${lx}" y="${ly + 4.5}" text-anchor="middle" font-size="11" fill="${esc(th.text('#64748b', '#64748b'))}">${esc(edge.label)}</text></g>`,
       )
     }
   }
 
   if (settings.crossLine) {
-    const bridges = computeEdgeBridges({ nodes, edges: visibleEdges, settings })
+    const bridges = computeEdgeBridges({ nodes, edges: visibleEdges, settings }, { themed: th.enabled })
     bridges.forEach((b) => {
       out.push(`<line x1="${b.mask.x1.toFixed(2)}" y1="${b.mask.y1.toFixed(2)}" x2="${b.mask.x2.toFixed(2)}" y2="${b.mask.y2.toFixed(2)}" stroke="${esc(b.mask.color)}" stroke-width="7" stroke-linecap="round"></line>`)
       out.push(`<line x1="${b.under.x1.toFixed(2)}" y1="${b.under.y1.toFixed(2)}" x2="${b.under.x2.toFixed(2)}" y2="${b.under.y2.toFixed(2)}" stroke="${esc(b.under.color)}" stroke-width="1.8" stroke-linecap="round"></line>`)
@@ -2757,12 +3041,12 @@ export function boardSvg(board, opts = {}) {
     const cy = n.y + n.h / 2
     if (rot && shape !== 'line') out.push(`<g transform="rotate(${rot} ${cx} ${cy})">`)
     if (selected) {
-      out.push(`<rect x="${n.x - 5}" y="${n.y - 5}" width="${n.w + 10}" height="${n.h + 10}" rx="14" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6 4"></rect>`)
+      out.push(`<rect x="${n.x - 5}" y="${n.y - 5}" width="${n.w + 10}" height="${n.h + 10}" rx="14" fill="none" stroke="${esc(th.role('select', '#f59e0b'))}" stroke-width="2.5" stroke-dasharray="6 4"></rect>`)
     }
     if (composite) {
-      out.push(`<g transform="translate(${n.x} ${n.y})">${compositeSvgInner(n, style)}</g>`)
-      if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
-      out.push(nodeDescSvg(n, style, rot, cx, cy))
+      out.push(`<g transform="translate(${n.x} ${n.y})">${compositeSvgInner(n, style, { themed: th.enabled })}</g>`)
+      if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="${esc(th.text('#64748b', '#64748b'))}">🔒</text>`)
+      out.push(nodeDescSvg(n, style, rot, cx, cy, th))
       if (rot) out.push('</g>')
       out.push('</g>')
       continue
@@ -2770,7 +3054,7 @@ export function boardSvg(board, opts = {}) {
     let lineGeo = null
     if (shape === 'line') {
       lineGeo = lineNodeRenderGeometry(n, byId)
-      const strokeColor = safeColor(n.stroke) || '#64748b'
+      const strokeColor = edgeColorOf(n.stroke, lineFallbackColor)
       const markerId = markerIdByColor.get(strokeColor) || markerBase
       const uml = edgeUmlStyle(n)
       const umlId = uml ? umlMarkerIdByKey.get(`${strokeColor}|${uml.marker}`) : ''
@@ -2790,7 +3074,7 @@ export function boardSvg(board, opts = {}) {
       }
       out.push(`<path d="${d}" fill="none" stroke="${esc(strokeColor)}" stroke-width="1.5" stroke-linejoin="round"${dashAttr}${startAttr}${endAttr} class="board-line-node"></path>`)
     } else {
-      out.push(shapePrimitive(n, style))
+      out.push(shapePrimitive(n, style, th))
     }
     const lines = n.lines || wrapLabel(n.label)
     const isTextShape = shape === 'text'
@@ -2817,7 +3101,7 @@ export function boardSvg(board, opts = {}) {
       const bgH = lines.length * lineH + 4
       const bgX = style.textAlign === 'left' ? startX - 4 : style.textAlign === 'right' ? startX - bgW + 4 : startX - bgW / 2
       const bgY = (isTextShape ? startY - style.fontSize * 0.85 : n.y + n.h / 2 - bgH / 2 + 2) - 2
-      out.push(`<rect x="${bgX}" y="${bgY}" width="${bgW}" height="${bgH}" rx="3" fill="${esc(style.textBg)}"></rect>`)
+      out.push(`<rect x="${bgX}" y="${bgY}" width="${bgW}" height="${bgH}" rx="3" fill="${esc(th.fill(style.textBg, '#ffffff'))}"></rect>`)
     }
     const textAttrs = [
       `text-anchor="${anchor}"`,
@@ -2827,7 +3111,7 @@ export function boardSvg(board, opts = {}) {
       style.italic ? 'font-style="italic"' : '',
       style.underline ? 'text-decoration="underline"' : '',
       style.letterSpacing ? `letter-spacing="${style.letterSpacing}"` : '',
-      `fill="${style.textColor}"`,
+      `fill="${esc(th.on(style.textColor, style.fill, '#1e293b'))}"`,
     ].filter(Boolean).join(' ')
     lines.forEach((line, index) => {
       if (style.textDir === 'vertical') {
@@ -2836,8 +3120,8 @@ export function boardSvg(board, opts = {}) {
         out.push(`<text x="${startX}" y="${startY + index * lineH}" ${textAttrs}>${esc(line)}</text>`)
       }
     })
-    if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="#64748b">🔒</text>`)
-    out.push(nodeDescSvg(n, style, rot, cx, cy))
+    if (n.locked) out.push(`<text x="${n.x + n.w - 6}" y="${n.y + 12}" text-anchor="end" font-size="11" fill="${esc(th.text('#64748b', '#64748b'))}">🔒</text>`)
+    out.push(nodeDescSvg(n, style, rot, cx, cy, th))
     if (rot && shape !== 'line') out.push('</g>')
     out.push('</g>')
   }

@@ -372,14 +372,14 @@ onUnmounted(() => {
 .ts-metric {
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid #eef2f7;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fafbfc;
+  background: var(--bg);
 }
 .ts-metric-label {
   display: block;
   margin-bottom: 5px;
-  color: #64748b;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -390,11 +390,11 @@ onUnmounted(() => {
   padding: 2px 9px;
   border-radius: 7px;
   font-size: 12px;
-  background: #fff;
+  background: var(--panel);
 }
 .ts-field-label {
   margin-bottom: 5px;
-  color: #64748b;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
 }

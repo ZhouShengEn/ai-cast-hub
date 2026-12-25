@@ -1,0 +1,2389 @@
+/* ============================================================
+   DARKROOM 暗房控制台 · 主题与外壳系统（真实项目版）
+   - 所有外壳样式严格限定在 .darkroom-root 的直接子元素/命名空间内
+   - 不写全局元素重置、不覆盖源项目页面内部类（页面位于 .stage-host 内）
+   ============================================================ */
+
+/* ---------- 主题 token：可插值颜色属性 ---------- */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: #06090f; }
+@property --panel { syntax: "<color>"; inherits: true; initial-value: #0b111b; }
+@property --elev { syntax: "<color>"; inherits: true; initial-value: #111a28; }
+@property --line { syntax: "<color>"; inherits: true; initial-value: rgba(143, 163, 184, .15); }
+@property --line-strong { syntax: "<color>"; inherits: true; initial-value: rgba(143, 163, 184, .28); }
+@property --text { syntax: "<color>"; inherits: true; initial-value: #e8f0f8; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: #7f93aa; }
+@property --faint { syntax: "<color>"; inherits: true; initial-value: #4b5d73; }
+@property --signal { syntax: "<color>"; inherits: true; initial-value: #00f0d4; }
+@property --accent2 { syntax: "<color>"; inherits: true; initial-value: #3b82f6; }
+@property --code-bg { syntax: "<color>"; inherits: true; initial-value: #080d16; }
+@property --topbar { syntax: "<color>"; inherits: true; initial-value: rgba(11, 17, 27, .92); }
+
+html {
+  transition:
+    --bg .4s cubic-bezier(.25, .1, .25, 1),
+    --panel .4s cubic-bezier(.25, .1, .25, 1),
+    --elev .4s cubic-bezier(.25, .1, .25, 1),
+    --text .4s cubic-bezier(.25, .1, .25, 1),
+    --muted .4s cubic-bezier(.25, .1, .25, 1),
+    --signal .4s cubic-bezier(.25, .1, .25, 1),
+    --accent2 .4s cubic-bezier(.25, .1, .25, 1),
+    --line .4s cubic-bezier(.25, .1, .25, 1),
+    --line-strong .4s cubic-bezier(.25, .1, .25, 1),
+    --topbar .4s cubic-bezier(.25, .1, .25, 1),
+    --code-bg .4s cubic-bezier(.25, .1, .25, 1),
+    --faint .4s cubic-bezier(.25, .1, .25, 1);
+}
+html[data-theme="plain"] { transition: none; }
+
+:root {
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.16, 1, .3, 1);
+  --font-sans: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  --font-display: "Space Grotesk", Inter, var(--font-sans);
+  /* 默认暗房 token（data-theme 写入前的回退值） */
+  --elev2: #162133;
+  --signal-dim: rgba(0, 240, 212, .13);
+  --signal-glow: rgba(0, 240, 212, .42);
+  --amber: #ffb020;
+  --amber-dim: rgba(255, 176, 32, .14);
+  --danger: #ff5d6c;
+  --grid: rgba(143, 163, 184, .075);
+  --scan: rgba(0, 240, 212, .045);
+  --shadow: 0 18px 60px rgba(0, 0, 0, .55);
+}
+
+/* ---------- 8 套主题 ---------- */
+html[data-theme="darkroom"] {
+  --bg: #06090f; --panel: #0b111b; --elev: #111a28; --elev2: #162133;
+  --line: rgba(143, 163, 184, .15); --line-strong: rgba(143, 163, 184, .28);
+  --text: #e8f0f8; --muted: #8ba0b8; --faint: #778ba2;
+  --signal: #00f0d4; --accent2: #3b82f6;
+  --signal-dim: rgba(0, 240, 212, .13); --signal-glow: rgba(0, 240, 212, .42);
+  --amber: #ffb020; --amber-dim: rgba(255, 176, 32, .14); --danger: #ff5d6c;
+  --grid: rgba(143, 163, 184, .075); --scan: rgba(0, 240, 212, .045);
+  --shadow: 0 18px 60px rgba(0, 0, 0, .55); --code-bg: #080d16; --topbar: rgba(11, 17, 27, .92);
+}
+html[data-theme="plain"] {
+  --bg: #ffffff; --panel: #ffffff; --elev: #f7f7f7; --elev2: #efefef;
+  --line: #d4d4d4; --line-strong: #b8b8b8;
+  --text: #111111; --muted: #555555; --faint: #888888;
+  --signal: #111111; --accent2: #555555;
+  --signal-dim: transparent; --signal-glow: transparent;
+  --amber: #a05a00; --amber-dim: transparent; --danger: #b91c1c;
+  --grid: transparent; --scan: transparent; --shadow: none;
+  --code-bg: #f6f6f6; --topbar: #ffffff;
+}
+html[data-theme="aurora"] {
+  --bg: #08061a; --panel: #100d28; --elev: #181438; --elev2: #221c4d;
+  --line: rgba(167, 139, 250, .18); --line-strong: rgba(167, 139, 250, .34);
+  --text: #f2edff; --muted: #b3a9d8; --faint: #9387bb;
+  --signal: #c084fc; --accent2: #22d3ee;
+  --signal-dim: rgba(192, 132, 252, .15); --signal-glow: rgba(192, 132, 252, .5);
+  --amber: #fbbf24; --amber-dim: rgba(251, 191, 36, .14); --danger: #fb7185;
+  --grid: rgba(167, 139, 250, .08); --scan: rgba(34, 211, 238, .05);
+  --shadow: 0 18px 70px rgba(34, 10, 80, .6); --code-bg: #0d0a22; --topbar: rgba(16, 13, 40, .92);
+}
+html[data-theme="prism"] {
+  --bg: #f7fbff; --panel: #ffffff; --elev: #eef6ff; --elev2: #e2f0ff;
+  --line: rgba(14, 116, 184, .16); --line-strong: rgba(14, 116, 184, .3);
+  --text: #0b2540; --muted: #42617e; --faint: #506d89;
+  --signal: #0369a1; --accent2: #0e7490;
+  --signal-dim: rgba(2, 132, 199, .12); --signal-glow: rgba(2, 132, 199, .28);
+  --amber: #af4e04; --amber-dim: rgba(180, 83, 9, .12); --danger: #d21c1c;
+  --grid: rgba(14, 116, 184, .09); --scan: rgba(6, 182, 212, .06);
+  --shadow: 0 18px 50px rgba(2, 132, 199, .14); --code-bg: #eff8ff; --topbar: rgba(255, 255, 255, .94);
+}
+html[data-theme="amber"] {
+  --bg: #fdf8f0; --panel: #fffcf7; --elev: #f9efe0; --elev2: #f3e2c8;
+  --line: rgba(180, 110, 30, .18); --line-strong: rgba(180, 110, 30, .34);
+  --text: #3b2410; --muted: #7a5834; --faint: #7c5f3e;
+  --signal: #a84700; --accent2: #be123c;
+  --signal-dim: rgba(217, 119, 6, .13); --signal-glow: rgba(217, 119, 6, .3);
+  --amber: #a84700; --amber-dim: rgba(180, 83, 9, .12); --danger: #be123c;
+  --grid: rgba(180, 110, 30, .08); --scan: rgba(217, 119, 6, .05);
+  --shadow: 0 18px 50px rgba(150, 90, 20, .13); --code-bg: #fbf2e4; --topbar: rgba(255, 252, 247, .94);
+}
+html[data-theme="ocean"] {
+  --bg: #e9f4fd; --panel: #f5fbff; --elev: #d7ecfb; --elev2: #cde5f6;
+  --line: rgba(2, 132, 199, .22); --line-strong: rgba(2, 132, 199, .42);
+  --text: #05253f; --muted: #2d5b75; --faint: #3d6680;
+  --signal: #0369a1; --accent2: #0e7490;
+  --signal-dim: rgba(2, 132, 199, .17); --signal-glow: rgba(2, 132, 199, .36);
+  --amber: #94400a; --amber-dim: rgba(180, 83, 9, .14); --danger: #b91c1c;
+  --grid: rgba(2, 132, 199, .12); --scan: rgba(6, 182, 212, .11);
+  --shadow: 0 18px 55px rgba(2, 88, 150, .2); --code-bg: #e3f0fb; --topbar: rgba(240, 249, 255, .94);
+}
+html[data-theme="forest"] {
+  --bg: #e9f5ec; --panel: #f5fdf7; --elev: #d8efdd; --elev2: #d3ebd9;
+  --line: rgba(21, 128, 61, .2); --line-strong: rgba(21, 128, 61, .4);
+  --text: #082614; --muted: #2d5a3e; --faint: #3d6a4c;
+  --signal: #0b7032; --accent2: #0d9488;
+  --signal-dim: rgba(21, 128, 61, .16); --signal-glow: rgba(21, 128, 61, .34);
+  --amber: #94410a; --amber-dim: rgba(180, 83, 9, .14); --danger: #b91c1c;
+  --grid: rgba(21, 128, 61, .12); --scan: rgba(13, 148, 136, .1);
+  --shadow: 0 18px 52px rgba(10, 80, 40, .18); --code-bg: #e1f1e5; --topbar: rgba(242, 252, 245, .94);
+}
+html[data-theme="dusk"] {
+  --bg: #17101f; --panel: #21162c; --elev: #2c1d3a; --elev2: #3a274b;
+  --line: rgba(251, 146, 60, .18); --line-strong: rgba(251, 146, 60, .34);
+  --text: #fdf0e6; --muted: #d2aea9; --faint: #b28f99;
+  --signal: #fb923c; --accent2: #f43f5e;
+  --signal-dim: rgba(251, 146, 60, .14); --signal-glow: rgba(251, 146, 60, .4);
+  --amber: #fcd34d; --amber-dim: rgba(252, 211, 77, .13); --danger: #fb7185;
+  --grid: rgba(251, 146, 60, .07); --scan: rgba(244, 63, 94, .05);
+  --shadow: 0 18px 70px rgba(40, 10, 50, .6); --code-bg: #1a1124; --topbar: rgba(33, 22, 44, .93);
+}
+html[data-theme="cyber"] {
+  --bg: #04060c; --panel: #080c18; --elev: #0e1526; --elev2: #141f36;
+  --line: rgba(236, 72, 153, .2); --line-strong: rgba(236, 72, 153, .38);
+  --text: #eef7ff; --muted: #9db3d1; --faint: #7892b5;
+  --signal: #ff2e97; --accent2: #00e5ff;
+  --signal-dim: rgba(255, 46, 151, .14); --signal-glow: rgba(255, 46, 151, .52);
+  --amber: #ffe600; --amber-dim: rgba(255, 230, 0, .14); --danger: #ff3b5c;
+  --grid: rgba(0, 229, 255, .07); --scan: rgba(255, 46, 151, .05);
+  --shadow: 0 18px 70px rgba(40, 0, 40, .65); --code-bg: #060a14; --topbar: rgba(8, 12, 24, .92);
+}
+
+/* 暗色外壳下禁止横向滚动（仅非朴素主题；朴素模式保持源项目行为） */
+html[data-theme]:not([data-theme="plain"]) body { overflow-x: hidden; }
+
+/* ---------- 根容器与舞台宿主 ---------- */
+.darkroom-root {
+  position: relative;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  color: var(--text);
+}
+.darkroom-root .stage-host {
+  position: relative;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* 非朴素主题：整页暗房舞台（正文直接跟随主题，不再内嵌浅色白卡） */
+.darkroom-root:not(.is-plain) .dr-app-main {
+  box-sizing: border-box;
+  padding: 78px 24px 54px 68px;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  transition: padding .32s var(--spring), background .4s cubic-bezier(.25, .1, .25, 1), color .4s cubic-bezier(.25, .1, .25, 1);
+}
+.darkroom-root:not(.is-plain) .dr-page {
+  height: 100%;
+  overflow: auto;
+  background: transparent;
+  color: var(--text);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.darkroom-root.is-plain .dr-page { display: contents; }
+.darkroom-root:not(.is-plain) .dr-page::-webkit-scrollbar { width: 8px; height: 8px; }
+.darkroom-root:not(.is-plain) .dr-page::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
+.darkroom-root:not(.is-plain) .dr-page::-webkit-scrollbar-track { background: transparent; }
+.darkroom-root:not(.is-plain) [data-sidebar-fab] { display: none !important; }
+
+/* 专注模式：正文铺满整个 viewport，隐藏全部外壳（含右上角坞与所有浮层） */
+.darkroom-root.is-focus > .telemetry,
+.darkroom-root.is-focus > .spine,
+.darkroom-root.is-focus > .cmdbar,
+.darkroom-root.is-focus > .sat-dock,
+.darkroom-root.is-focus > .theme-menu,
+.darkroom-root.is-focus > .settings-menu,
+.darkroom-root.is-focus > .user-menu,
+.darkroom-root.is-focus > .theme-toast,
+.darkroom-root.is-focus > .theme-hint,
+.darkroom-root.is-focus > .panel-handle,
+.darkroom-root.is-focus > .panel-wake,
+.darkroom-root.is-focus > .plain-wake,
+.darkroom-root.is-focus > .mobile-menu {
+  display: none !important;
+}
+.darkroom-root.is-focus:not(.is-plain) .dr-app-main { padding: 0 10px 10px 10px; }
+.darkroom-root.is-focus .dr-app #app-sidebar,
+.darkroom-root.is-focus .dr-app [data-sidebar-fab] { display: none !important; }
+.darkroom-root.is-focus .stage-host { height: 100vh; }
+.darkroom-root > .focus-exit {
+  position: fixed; right: 16px; bottom: 14px;
+  z-index: 500;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 30px; padding: 0 12px;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--topbar); color: var(--muted);
+  font: 400 11px/1 var(--font-sans);
+  cursor: pointer; opacity: .42;
+  backdrop-filter: blur(12px);
+  transition: opacity .2s, color .2s, border-color .2s, box-shadow .2s;
+}
+.darkroom-root > .focus-exit:hover {
+  opacity: 1; color: var(--signal); border-color: var(--signal);
+  box-shadow: 0 0 18px var(--signal-dim);
+}
+.darkroom-root > .focus-exit kbd {
+  font: 400 9px/1 var(--font-mono);
+  padding: 3px 5px; border-radius: 4px;
+  border: 1px solid var(--line); color: var(--faint);
+}
+.darkroom-root > .focus-exit .focus-exit-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--signal); box-shadow: 0 0 8px var(--signal-glow);
+  animation: focusDot 1.8s ease-in-out infinite;
+}
+@keyframes focusDot { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
+/* ---------- 朴素主题：隐藏暗房外壳，仅保留右上角主题切换 ---------- */
+.darkroom-root.is-plain > .spine,
+.darkroom-root.is-plain > .cmdbar,
+.darkroom-root.is-plain > .telemetry,
+.darkroom-root.is-plain > .panel-wake,
+.darkroom-root.is-plain > .plain-wake,
+.darkroom-root.is-plain > .mobile-menu,
+.darkroom-root.is-plain > .settings-menu {
+  display: none !important;
+}
+.darkroom-root.is-plain > .sat-dock {
+  right: 14px; top: 10px;
+  gap: 6px; padding: 4px 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .08);
+  backdrop-filter: none;
+  cursor: default;
+  z-index: 300;
+}
+.darkroom-root.is-plain > .sat-dock .panel-grip,
+.darkroom-root.is-plain > .sat-dock [data-darkroom-settings-btn] { display: none; }
+.darkroom-root.is-plain > .sat-dock .sat-btn { height: 28px; padding: 0 6px; }
+.darkroom-root.is-plain > .sat-dock .sat-btn:hover { transform: none; background: #f1f5f9; }
+.darkroom-root.is-plain > .sat-dock .sat-ico {
+  transform: none; border-color: #cbd5e1; color: #334155; box-shadow: none;
+  background: none !important;
+}
+.darkroom-root.is-plain > .sat-dock .sat-btn:hover .sat-ico { transform: none; }
+.darkroom-root.is-plain > .sat-dock .sat-txt {
+  display: inline; max-width: 70px; opacity: 1; color: #475569;
+}
+
+/* ---------- 星尘星光菜单（左侧悬浮星链） ---------- */
+.darkroom-root:not(.is-plain) > .spine {
+  position: fixed; left: 0; top: 0;
+  width: 18px; height: 100vh;
+  transform: none;
+  background: none; border: none; border-radius: 0;
+  box-shadow: none; backdrop-filter: none;
+  z-index: 230;
+  display: block; overflow: visible;
+  padding: 0; cursor: default;
+  transition: width .28s var(--spring), opacity .24s, transform .36s var(--spring);
+}
+/* 收起态仅保留 18px 可见窄条（无透明热区），悬停后展开为 268px 浮层 */
+.darkroom-root:not(.is-plain) > .spine.rail-open { width: 268px; }
+.darkroom-root:not(.is-plain) > .spine.rail-floating { height: 580px; top: 0; }
+.darkroom-root .star-stage {
+  position: absolute; left: 14px; top: calc(50% + 20px);
+  transform: translateY(-50%);
+  width: 226px; height: 510px;
+  pointer-events: none;
+}
+.darkroom-root .star-svg {
+  position: absolute; left: 0; top: 0;
+  width: 226px; height: 510px;
+  overflow: visible; pointer-events: none; z-index: 1;
+}
+.darkroom-root .star-dust {
+  position: absolute; left: -14px; top: 0;
+  width: 268px; height: 510px;
+  pointer-events: none; z-index: 0; opacity: 1;
+}
+.darkroom-root:not(.is-plain) > .spine:not(.rail-open) .star-dust { clip-path: inset(0 250px 0 0); }
+.darkroom-root .star-seg {
+  stroke: var(--signal); stroke-width: 1; stroke-linecap: round;
+  opacity: 0;
+  stroke-dasharray: 1; stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 4px var(--signal-glow));
+}
+.darkroom-root .spine.rail-open .star-seg { animation: drStarLink .26s var(--ease) forwards; }
+@keyframes drStarLink { to { stroke-dashoffset: 0; opacity: .7; } }
+.darkroom-root .star-node { transform-box: fill-box; transform-origin: center; }
+.darkroom-root .star-node circle {
+  fill: var(--signal); opacity: 0;
+  transition: opacity .2s, r .24s var(--spring), filter .2s;
+}
+.darkroom-root .star-node path {
+  stroke: var(--signal); stroke-width: .9; stroke-linecap: round;
+  opacity: 0; transition: opacity .2s, transform .28s var(--spring);
+}
+.darkroom-root .spine.rail-open .star-node circle { opacity: .72; r: 2.4; }
+.darkroom-root .spine.rail-open .star-node path { opacity: .32; }
+.darkroom-root .star-node.lit circle {
+  opacity: 1; r: 3.8;
+  filter: drop-shadow(0 0 10px var(--signal-glow)) drop-shadow(0 0 20px var(--signal-glow));
+}
+.darkroom-root .star-node.lit path { opacity: 1; stroke-width: 1.1; transform: scale(1.35); }
+.darkroom-root .star-node.lit .halo1,
+.darkroom-root .star-node.lit .halo2,
+.darkroom-root .star-node.lit .spark-ray { display: none; }
+.darkroom-root .star-grip {
+  position: absolute; left: 8px; top: 28px;
+  transform: translate(-50%, -50%);
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--signal); box-shadow: 0 0 8px var(--signal-glow);
+  cursor: grab; opacity: 0; z-index: 6;
+  pointer-events: none;
+  transition: opacity .25s, transform .2s;
+}
+.darkroom-root .spine.rail-open .star-grip { opacity: .9; pointer-events: auto; }
+.darkroom-root .star-grip:hover { transform: translate(-50%, -50%) scale(1.3); }
+
+/* 星链按钮：默认隐藏，移入热区后依次淡入 */
+.darkroom-root:not(.is-plain) .spine-btn {
+  position: absolute; width: auto; height: 28px;
+  padding: 2px 10px 2px 4px;
+  border: none; border-radius: 0;
+  background: none; box-shadow: none;
+  color: var(--signal);
+  display: flex; align-items: center; gap: 8px;
+  z-index: 3; cursor: pointer;
+  opacity: 0; transform: translateX(-8px) scale(.92);
+  pointer-events: none;
+  text-decoration: none;
+  transition: opacity .26s var(--ease), transform .34s var(--spring), color .18s, background .18s;
+}
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn { opacity: 1; transform: none; pointer-events: auto; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(1) { transition-delay: .04s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(2) { transition-delay: .10s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(3) { transition-delay: .16s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(4) { transition-delay: .22s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(5) { transition-delay: .28s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(6) { transition-delay: .34s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(7) { transition-delay: .40s; }
+.darkroom-root:not(.is-plain) .spine.rail-open .spine-btn:nth-of-type(8) { transition-delay: .46s; }
+.darkroom-root:not(.is-plain) .spine-btn svg {
+  flex: 0 0 16px; width: 16px; height: 16px;
+  fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
+  opacity: .82; transition: opacity .24s var(--spring), filter .24s var(--spring), transform .24s var(--spring);
+}
+.darkroom-root:not(.is-plain) .spine-btn span {
+  display: inline; font: 400 10px/1 var(--font-mono);
+  letter-spacing: .1em; color: var(--muted); white-space: nowrap;
+  transition: color .24s;
+}
+.darkroom-root:not(.is-plain) .spine-btn.on span { color: var(--signal); }
+.darkroom-root:not(.is-plain) .spine-btn:hover { background: var(--signal-dim); text-shadow: 0 0 10px var(--signal-glow); }
+.darkroom-root:not(.is-plain) .spine-btn:hover span { color: var(--signal); }
+.darkroom-root:not(.is-plain) .spine-btn:hover svg { opacity: 1; filter: drop-shadow(0 0 7px var(--signal-glow)); }
+
+/* 二级菜单：首行与一级按钮对齐，整体落在 268px 热区内 */
+.darkroom-root .rail-sub {
+  position: absolute; left: 114px;
+  top: calc(var(--sub-y, 50%) - 14px);
+  transform: translateX(-8px);
+  min-width: 122px; max-width: 140px;
+  padding: 0; border: none; background: none;
+  backdrop-filter: none; box-shadow: none;
+  opacity: 0; pointer-events: none; z-index: 240;
+  transition: opacity .2s, transform .28s var(--spring);
+}
+.darkroom-root .rail-sub.on { opacity: 1; pointer-events: auto; transform: translateX(0); }
+.darkroom-root .rail-sub::before {
+  content: ""; position: absolute; left: -44px; top: 14px;
+  width: 44px; height: 1px;
+  background: linear-gradient(90deg, var(--signal), var(--signal-dim));
+  box-shadow: 0 0 6px var(--signal-glow);
+}
+.darkroom-root .rail-sub-title {
+  position: absolute; left: 8px; top: -18px;
+  font: 400 9px/1 var(--font-mono); color: var(--signal);
+  letter-spacing: .08em; opacity: .75; white-space: nowrap;
+}
+.darkroom-root .sub-item {
+  display: flex; align-items: center; gap: 8px;
+  height: 28px; padding: 0 8px;
+  font-size: 11px; color: var(--muted); cursor: pointer; white-space: nowrap;
+  animation: drSubIn .26s var(--spring) backwards;
+  position: relative;
+}
+.darkroom-root .sub-item::before {
+  content: ""; width: 4px; height: 4px; border-radius: 50%;
+  background: var(--signal); opacity: .5; flex: 0 0 4px;
+}
+@keyframes drSubIn {
+  from { opacity: 0; transform: translateX(-10px) rotateY(-28deg); }
+  to { opacity: 1; transform: none; }
+}
+.darkroom-root .sub-item:hover { color: var(--signal); background: var(--signal-dim); }
+.darkroom-root .sub-item:hover::before { opacity: 1; box-shadow: 0 0 8px var(--signal-glow); }
+.darkroom-root .sub-item .k { margin-left: auto; font: 400 9px/1 var(--font-mono); color: var(--faint); }
+
+/* 非朴素主题下隐藏朴素目录树节点 */
+.darkroom-root:not(.is-plain) .spine .plain-head,
+.darkroom-root:not(.is-plain) .spine .plain-search,
+.darkroom-root:not(.is-plain) .spine .plain-tools,
+.darkroom-root:not(.is-plain) .spine .plain-tree { display: none !important; }
+
+/* ---------- 顶部悬浮指挥胶囊 ---------- */
+.darkroom-root > .cmdbar {
+  position: fixed; left: 50%; top: 16px;
+  transform: translateX(-50%);
+  width: min(820px, calc(100vw - 300px));
+  height: 46px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--topbar);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, .38), 0 0 0 1px var(--signal-dim), 0 0 32px var(--signal-dim);
+  contain: layout style;
+  z-index: 210;
+  cursor: grab;
+  transition: background .4s cubic-bezier(.25, .1, .25, 1), border-color .4s cubic-bezier(.25, .1, .25, 1), transform .34s var(--spring), opacity .22s;
+}
+.darkroom-root > .cmdbar:active { cursor: grabbing; }
+.darkroom-root > .cmdbar .panel-grip,
+.darkroom-root > .sat-dock .panel-grip,
+.darkroom-root > .telemetry .panel-grip {
+  position: absolute; top: 6px; right: 10px;
+  font: 400 10px/1 var(--font-mono); color: var(--faint);
+  cursor: grab; letter-spacing: 1px; opacity: .45; z-index: 4;
+  user-select: none;
+}
+.darkroom-root > .cmdbar .panel-grip:hover,
+.darkroom-root > .sat-dock .panel-grip:hover,
+.darkroom-root > .telemetry .panel-grip:hover { opacity: 1; color: var(--signal); }
+.darkroom-root > .cmdbar .brand { display: flex; align-items: center; gap: 8px; min-width: auto; }
+.darkroom-root > .cmdbar .brand-mark {
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  width: 24px; height: 24px;
+  border: .5px solid var(--line-strong); border-radius: 5px;
+  position: relative; overflow: hidden;
+}
+.darkroom-root > .cmdbar .brand-mark i {
+  width: 2px; height: 11px; border-radius: 2px;
+  background: var(--signal); box-shadow: 0 0 8px var(--signal-glow);
+}
+.darkroom-root > .cmdbar .brand-mark i:nth-child(2) { height: 15px; opacity: .75; }
+.darkroom-root > .cmdbar .brand-mark i:nth-child(3) { height: 7px; opacity: .45; }
+.darkroom-root > .cmdbar .brand-name {
+  font: 500 14px/1 var(--font-display); letter-spacing: .03em; white-space: nowrap;
+  color: var(--text);
+}
+.darkroom-root > .cmdbar .brand-sub {
+  font: 400 10px/1 var(--font-mono); color: var(--faint); letter-spacing: .08em;
+  margin-left: 2px; white-space: nowrap;
+}
+.darkroom-root > .cmdbar .cmd-input {
+  flex: 1; min-width: 0; max-width: 380px; height: 30px;
+  padding: 0 12px;
+  border: .5px solid var(--line); border-radius: 999px;
+  background: var(--elev); color: var(--text);
+  font: 400 12px/1 var(--font-sans);
+  outline: none;
+  transition: border-color .18s, background .18s;
+}
+.darkroom-root > .cmdbar .cmd-input::placeholder { color: var(--faint); }
+.darkroom-root > .cmdbar .cmd-input:focus { border-color: var(--signal); background: var(--elev2); }
+.darkroom-root > .cmdbar .chip {
+  flex: 0 0 auto;
+  height: 28px; padding: 0 11px;
+  display: inline-flex; align-items: center; gap: 6px;
+  border: .5px solid var(--line); border-radius: 999px;
+  background: transparent;
+  font: 400 11px/1 var(--font-sans); color: var(--muted);
+  white-space: nowrap; cursor: pointer;
+  transition: color .18s, border-color .18s, background .18s, transform .24s var(--spring);
+}
+.darkroom-root > .cmdbar .chip:hover {
+  color: var(--text); border-color: var(--line-strong); background: var(--elev);
+  transform: translateY(-1px);
+}
+.darkroom-root > .cmdbar .chip.active {
+  color: var(--signal); border-color: var(--signal); background: var(--signal-dim);
+}
+.darkroom-root > .cmdbar .focus-wrap {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.darkroom-root > .cmdbar .focus-kbd {
+  display: inline-flex; align-items: center;
+  pointer-events: none; user-select: none;
+}
+.darkroom-root > .cmdbar .focus-kbd kbd {
+  font: 400 9px/1 var(--font-mono);
+  padding: 3px 5px; border-radius: 5px;
+  border: 1px solid var(--line); color: var(--faint);
+  background: var(--elev);
+}
+
+/* ---------- 右上角卫星按钮（主题 / 设置） ---------- */
+.darkroom-root > .sat-dock {
+  position: fixed; right: 18px; top: 16px;
+  z-index: 215;
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--topbar);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .36), 0 0 26px var(--signal-dim);
+  contain: layout style;
+  cursor: grab;
+  transition: background .4s cubic-bezier(.25, .1, .25, 1), border-color .4s cubic-bezier(.25, .1, .25, 1), transform .34s var(--spring), opacity .22s;
+}
+.darkroom-root > .sat-dock:active { cursor: grabbing; }
+.darkroom-root > .sat-dock .sat-btn {
+  display: flex; align-items: center; gap: 7px;
+  height: 30px; padding: 0 8px;
+  border: none; border-radius: 999px;
+  background: transparent; cursor: pointer;
+  transition: transform .28s var(--spring), background .18s;
+  transform-style: preserve-3d;
+}
+.darkroom-root > .sat-dock .sat-btn:hover { transform: translateY(-3px) rotateX(14deg); background: var(--signal-dim); }
+.darkroom-root > .sat-dock .sat-ico {
+  flex: 0 0 20px; width: 20px; height: 20px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--signal); border-radius: 5px;
+  transform: rotate(45deg);
+  font: 400 10px/1 var(--font-mono); color: var(--signal);
+  box-shadow: 0 0 10px var(--signal-dim);
+  transition: transform .3s var(--spring);
+}
+.darkroom-root > .sat-dock .sat-btn:hover .sat-ico { transform: rotate(135deg) scale(1.08); }
+.darkroom-root > .sat-dock .sat-txt {
+  font: 400 10px/1 var(--font-mono); color: var(--muted); white-space: nowrap;
+  max-width: 0; overflow: hidden; opacity: 0;
+  transition: max-width .28s var(--spring), opacity .2s;
+}
+.darkroom-root > .sat-dock .sat-btn:hover .sat-txt { max-width: 70px; opacity: 1; color: var(--signal); }
+.darkroom-root > .sat-dock #themeOrb { transform: rotate(0deg); border-color: transparent; }
+.darkroom-root > .sat-dock .sat-user .sat-avatar {
+  flex: 0 0 20px; width: 20px; height: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--signal);
+  background: var(--signal-dim); color: var(--signal);
+  font: 600 10px/1 var(--font-mono);
+  box-shadow: 0 0 10px var(--signal-dim);
+}
+.darkroom-root > .sat-dock .sat-user .sat-ico-guest {
+  transform: none; border-radius: 50%;
+}
+
+/* ---------- 主题矩阵下拉 ---------- */
+.darkroom-root > .theme-menu {
+  position: fixed; right: 16px; top: 64px;
+  z-index: 420;
+  width: 372px;
+  max-height: calc(100vh - 92px);
+  overflow: auto;
+  padding: 16px;
+  border: .5px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow), 0 0 40px var(--signal-dim);
+  /* 不使用 paint containment：否则上方 ::before 透明桥接区被裁剪，按钮与菜单间出现死区 */
+  contain: layout style;
+  display: none;
+  animation: drMenuIn .2s var(--spring);
+}
+.darkroom-root > .theme-menu-bridge {
+  /* 主题按钮与菜单之间的透明桥接层：真实 DOM，可命中，鼠标经过不关闭、不留死区 */
+  position: fixed; right: 16px; top: 53px;
+  width: 372px; height: 12px;
+  z-index: 421;
+}
+.darkroom-root > .theme-menu.on { display: block; }
+@keyframes drMenuIn {
+  0% { opacity: 0; transform: translateY(-8px); }
+  100% { opacity: 1; transform: none; }
+}
+.darkroom-root > .theme-menu .tm-head {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 10px;
+  font: 400 10px/1 var(--font-mono); color: var(--faint); letter-spacing: .1em;
+}
+.darkroom-root > .theme-menu .tm-plain {
+  position: relative;
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 13px; padding: 12px 14px;
+  border: 1px solid var(--line-strong); border-radius: 12px;
+  background: var(--elev); cursor: pointer;
+  transition: border-color .18s, background .18s;
+}
+.darkroom-root > .theme-menu .tm-plain:hover,
+.darkroom-root > .theme-menu .tm-plain.sel { border-color: var(--signal); background: var(--elev2); }
+.darkroom-root > .theme-menu .tm-plain::before {
+  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px;
+  width: 3px; background: var(--signal); opacity: 0;
+}
+.darkroom-root > .theme-menu .tm-plain.sel::before { opacity: 1; }
+.darkroom-root > .theme-menu .tm-mini {
+  flex: 0 0 52px; width: 52px; height: 40px;
+  border-radius: 5px; overflow: hidden;
+  display: flex; flex-direction: column;
+  border: 1px solid #e2e8f0;
+}
+.darkroom-root > .theme-menu .tm-mini span { height: 10px; background: #12233b; }
+.darkroom-root > .theme-menu .tm-mini i { flex: 1; background: #f8fafc; border-top: 1px solid #e2e8f0; }
+.darkroom-root > .theme-menu .tm-tag {
+  margin-left: auto; flex: 0 0 auto;
+  font: 400 10px/1 var(--font-mono); color: var(--signal);
+  border: 1px solid var(--signal); border-radius: 999px;
+  padding: 5px 9px; white-space: nowrap;
+}
+.darkroom-root > .theme-menu .theme-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+}
+.darkroom-root > .theme-menu .tm-card {
+  padding: 0; overflow: hidden; position: relative;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--elev);
+  text-align: left; cursor: pointer;
+  transition: border-color .18s, background .18s;
+}
+.darkroom-root > .theme-menu .tm-card::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0;
+  width: 3px; background: var(--tc, var(--signal)); opacity: .55;
+}
+.darkroom-root > .theme-menu .tm-card:hover { border-color: var(--tc, var(--signal)); background: var(--elev2); }
+.darkroom-root > .theme-menu .tm-card.sel { border-color: var(--signal); background: var(--elev2); }
+.darkroom-root > .theme-menu .tm-card.sel::after {
+  content: "✓ 已应用";
+  position: absolute; right: 9px; top: 9px;
+  font: 500 9px/1 var(--font-mono); color: var(--signal);
+  padding: 3px 6px; border-radius: 999px;
+  border: 1px solid var(--signal); background: var(--elev2);
+}
+.darkroom-root > .theme-menu .tm-preview {
+  height: 66px; padding: 10px 11px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.darkroom-root > .theme-menu .tm-winbar { display: flex; align-items: center; gap: 4px; }
+.darkroom-root > .theme-menu .tm-winbar i { width: 5px; height: 5px; border-radius: 50%; opacity: .7; }
+.darkroom-root > .theme-menu .tm-preview .bar { height: 5px; width: 48%; border-radius: 3px; }
+.darkroom-root > .theme-menu .tm-preview .row { display: flex; gap: 6px; }
+.darkroom-root > .theme-menu .tm-preview .blk { height: 15px; flex: 1; border-radius: 4px; border: 1px solid; }
+.darkroom-root > .theme-menu .tm-preview .blk:first-child { flex: 0 0 28%; }
+.darkroom-root > .theme-menu .tm-meta { padding: 10px 12px 12px; }
+.darkroom-root > .theme-menu .tm-name {
+  font-size: 13px; font-weight: 500; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.darkroom-root > .theme-menu .tm-desc {
+  font: 400 10px/1.5 var(--font-mono); color: var(--muted); margin-top: 3px;
+}
+
+/* ---------- 特效与性能设置 ---------- */
+.darkroom-root > .settings-menu {
+  position: fixed; right: 16px; top: 64px;
+  z-index: 425;
+  width: 310px;
+  max-height: calc(100vh - 92px);
+  overflow: auto;
+  padding: 12px 14px;
+  border: .5px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow), 0 0 40px var(--signal-dim);
+  contain: layout paint style;
+  display: none;
+  animation: drMenuIn .18s var(--spring);
+}
+.darkroom-root > .settings-menu.on { display: block; }
+.darkroom-root > .settings-menu .tm-head {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px;
+  font: 400 10px/1 var(--font-mono); color: var(--faint); letter-spacing: .1em;
+}
+.darkroom-root > .settings-menu .set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 0;
+  border-bottom: .5px solid var(--line);
+}
+.darkroom-root > .settings-menu .set-name { font-size: 12px; font-weight: 500; color: var(--text); }
+.darkroom-root > .settings-menu .set-desc { font: 400 10px/1.5 var(--font-mono); color: var(--faint); margin-top: 2px; }
+.darkroom-root .set-foot { margin-top: 10px; font: 400 10px/1.5 var(--font-mono); color: var(--faint); }
+.darkroom-root .toggle {
+  flex: 0 0 30px;
+  width: 30px; height: 16px;
+  border: .5px solid var(--line-strong); border-radius: 9px;
+  position: relative; background: var(--elev2);
+  transition: border-color .2s, background .2s;
+}
+.darkroom-root .toggle::after {
+  content: ""; position: absolute; left: 2px; top: 2px;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--faint);
+  transition: transform .22s var(--spring), background .22s, box-shadow .22s;
+}
+.darkroom-root .toggle.on { border-color: var(--signal); background: var(--signal-dim); }
+.darkroom-root .toggle.on::after {
+  transform: translateX(14px); background: var(--signal);
+  box-shadow: 0 0 8px var(--signal-glow);
+}
+.darkroom-root .seg {
+  display: flex; gap: 4px; padding: 3px;
+  border: .5px solid var(--line); border-radius: 7px;
+  background: var(--elev);
+}
+.darkroom-root .seg button {
+  flex: 1; padding: 5px 6px;
+  border: none; border-radius: 5px;
+  background: transparent;
+  font: 400 11px/1 var(--font-sans); color: var(--muted);
+  cursor: pointer; transition: background .16s, color .16s;
+}
+.darkroom-root .seg button.on { background: var(--signal-dim); color: var(--signal); }
+.darkroom-root .perf-meter {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px;
+  margin-top: 10px; padding: 9px 10px;
+  border: .5px solid var(--line); border-radius: 7px;
+  background: var(--elev);
+  font: 400 10px/1.5 var(--font-mono); color: var(--muted);
+}
+.darkroom-root .perf-meter b { color: var(--signal); font-weight: 400; }
+
+/* ---------- 底部遥测条 ---------- */
+.darkroom-root:not(.is-plain) > .telemetry {
+  position: fixed; left: 50%; bottom: 16px;
+  transform: translateX(-50%);
+  width: min(700px, calc(100vw - 320px));
+  height: 30px;
+  display: flex; align-items: center; justify-content: center; gap: 20px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--topbar);
+  color: var(--muted);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .32);
+  font: 400 10px/1 var(--font-mono); letter-spacing: .02em;
+  white-space: nowrap;
+  overflow: hidden;
+  z-index: 205;
+  cursor: grab;
+  transition: background .4s cubic-bezier(.25, .1, .25, 1), opacity .2s, transform .3s var(--spring);
+}
+.darkroom-root > .telemetry b { color: var(--text); font-weight: 400; }
+.darkroom-root > .telemetry .spacer { flex: 1; }
+.darkroom-root > .telemetry .saved { color: var(--signal); }
+
+/* ---------- 隐藏面板 / 召回按钮 / 移动端菜单 ---------- */
+.darkroom-root > .hidden-panel {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(-16px) scale(.96) !important;
+  transition: opacity .24s, transform .3s var(--spring) !important;
+}
+.darkroom-root > .spine.hidden-panel { transform: translateX(-100%) !important; }
+.darkroom-root > .panel-wake {
+  position: fixed; left: 12px; bottom: 56px;
+  z-index: 160; width: 30px; height: 30px; border-radius: 50%;
+  display: none; align-items: center; justify-content: center;
+  border: 1px solid var(--signal); background: var(--elev2);
+  color: var(--signal); box-shadow: 0 0 20px var(--signal-dim);
+  font: 400 12px/1 var(--font-mono); cursor: pointer;
+}
+.darkroom-root > .panel-wake.on { display: flex; }
+.darkroom-root > .plain-wake { display: none !important; }
+.darkroom-root > .mobile-menu {
+  display: none;
+  position: fixed; left: 12px; top: 64px;
+  z-index: 235; width: 34px; height: 34px;
+  align-items: center; justify-content: center;
+  border: 1px solid var(--signal); border-radius: 9px;
+  background: var(--topbar); color: var(--signal);
+  box-shadow: 0 0 16px var(--signal-dim);
+  font: 400 14px/1 var(--font-mono); cursor: pointer;
+}
+
+/* ---------- 浮窗隐藏（点击外部收起）：无位移，本体拆解为光粒子收束进最近侧边栏 ---------- */
+.darkroom-root > .cmdbar.is-slipped,
+.darkroom-root > .sat-dock.is-slipped,
+.darkroom-root > .telemetry.is-slipped {
+  opacity: 0;
+  filter: blur(4px) brightness(1.12);
+  pointer-events: none !important;
+}
+.darkroom-root > .cmdbar.is-slipped.is-slipping-out,
+.darkroom-root > .sat-dock.is-slipped.is-slipping-out,
+.darkroom-root > .telemetry.is-slipped.is-slipping-out {
+  animation: slipPanelDissolve 1s cubic-bezier(.4, 0, .2, 1) both;
+}
+.darkroom-root > .cmdbar.is-dragging,
+.darkroom-root > .sat-dock.is-dragging,
+.darkroom-root > .telemetry.is-dragging {
+  transition: none !important;
+  cursor: grabbing;
+  user-select: none;
+}
+.darkroom-root > .spine.rail-floating.hidden-panel { opacity: 0 !important; }
+
+/* ---------- 全局搜索下拉 ---------- */
+.darkroom-root > .cmdbar .cmd-drop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 10px);
+  z-index: 280;
+  padding: 6px;
+  max-height: min(440px, 62vh);
+  overflow: auto;
+  border: .5px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow), 0 0 36px var(--signal-dim);
+  cursor: default;
+  animation: drMenuIn .18s var(--spring);
+}
+.darkroom-root > .cmdbar .cmd-group + .cmd-group { margin-top: 4px; border-top: .5px solid var(--line); padding-top: 4px; }
+.darkroom-root > .cmdbar .cmd-group-title {
+  padding: 6px 8px 4px;
+  font: 400 9px/1 var(--font-mono); color: var(--faint); letter-spacing: .12em;
+}
+.darkroom-root > .cmdbar .cmd-item {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 7px 9px; border: none; border-radius: 9px;
+  background: transparent; color: var(--text);
+  text-align: left; cursor: pointer;
+  transition: background .14s;
+}
+.darkroom-root > .cmdbar .cmd-item.sel,
+.darkroom-root > .cmdbar .cmd-item:hover { background: var(--signal-dim); }
+.darkroom-root > .cmdbar .cmd-item-ico {
+  flex: 0 0 26px; width: 26px; height: 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line-strong); border-radius: 7px;
+  font: 400 12px/1 var(--font-mono); color: var(--signal);
+  background: var(--elev);
+}
+.darkroom-root > .cmdbar .cmd-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.darkroom-root > .cmdbar .cmd-item-title {
+  font-size: 12px; font-weight: 500; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.darkroom-root > .cmdbar .cmd-item-sub {
+  font: 400 10px/1.2 var(--font-mono); color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.darkroom-root > .cmdbar .cmd-item mark {
+  background: var(--signal-dim); color: var(--signal);
+  border-radius: 3px; padding: 0 1px;
+}
+.darkroom-root > .cmdbar .cmd-item-tag {
+  flex: 0 0 auto; font: 400 9px/1 var(--font-mono); color: var(--faint);
+  border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px;
+}
+.darkroom-root > .cmdbar .cmd-drop-foot {
+  display: flex; justify-content: flex-end; gap: 12px;
+  padding: 6px 10px 2px;
+  font: 400 9px/1 var(--font-mono); color: var(--faint);
+}
+.darkroom-root > .cmdbar .cmd-empty {
+  padding: 20px 12px; text-align: center;
+  font: 400 12px/1.5 var(--font-sans); color: var(--faint);
+}
+
+/* ---------- 六类实时特效层样式 ---------- */
+.fx-layer { box-sizing: border-box; }
+.fx-field-canvas { mix-blend-mode: normal; }
+.fx-spotlight {
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 52%, transparent) 0%, color-mix(in srgb, var(--signal) 20%, transparent) 34%, transparent 68%);
+  filter: blur(2px);
+  mix-blend-mode: screen;
+}
+html[data-theme="prism"] .fx-spotlight,
+html[data-theme="amber"] .fx-spotlight,
+html[data-theme="ocean"] .fx-spotlight,
+html[data-theme="forest"] .fx-spotlight {
+  mix-blend-mode: multiply;
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 36%, transparent) 0%, color-mix(in srgb, var(--signal) 14%, transparent) 36%, transparent 68%);
+  filter: blur(3px);
+}
+/* 朴素主题：不启用任何悬停聚光虚影（菜单栏 / 主题坞均无 spotlight，由 isSpotlightAllowed 直接关闭） */
+.fx-spark {
+  position: fixed; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%; background: var(--signal);
+  box-shadow: 0 0 8px var(--signal-glow);
+  pointer-events: none; z-index: 9998;
+  animation: fxSpark .5s cubic-bezier(.2, .8, .2, 1) forwards;
+}
+@keyframes fxSpark {
+  0% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: translate(var(--fx-dx, 20px), var(--fx-dy, 20px)) scale(0); opacity: 0; }
+}
+.fx-hit-ring {
+  position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+  border: 1px solid var(--signal); border-radius: 50%;
+  box-shadow: 0 0 12px var(--signal-dim);
+  pointer-events: none; z-index: 9997;
+  animation: fxHit .58s cubic-bezier(.2, .8, .2, 1) forwards;
+}
+@keyframes fxHit {
+  0% { transform: scale(.35); opacity: .95; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+.fx-decode {
+  animation: fxDecode .42s cubic-bezier(.2, .8, .2, 1) both;
+  transform-origin: left center;
+}
+@keyframes fxDecode {
+  0% { opacity: .15; filter: blur(4px); letter-spacing: .18em; transform: translateY(3px); }
+  60% { opacity: 1; filter: blur(0); }
+  100% { opacity: 1; filter: none; letter-spacing: normal; transform: none; }
+}
+.darkroom-root .stage-host {
+  transition: transform .28s var(--spring);
+  transform-origin: 50% 50%;
+}
+.darkroom-root .stage-host.fx-tilting {
+  transform: perspective(1400px) rotateX(var(--fx-prx, 0deg)) rotateY(var(--fx-pry, 0deg));
+  transition: transform .12s linear;
+  will-change: transform;
+}
+html[data-theme="plain"] .fx-layer:not(.fx-spotlight),
+html[data-theme="plain"] .fx-spark,
+html[data-theme="plain"] .fx-hit-ring,
+html[data-theme="plain"] .fx-decode { display: none !important; animation: none !important; }
+
+/* ---------- 首次访问新手引导（可穿透点击） ---------- */
+.darkroom-root > .theme-hint {
+  position: fixed; left: 8px; top: 44px;
+  max-width: calc(100vw - 8px);
+  z-index: 445;
+  display: flex; align-items: flex-start; gap: 4px;
+  pointer-events: none;
+  user-select: none;
+  animation: hintFloat 2.6s ease-in-out infinite;
+}
+.darkroom-root > .theme-hint * { pointer-events: none; }
+.darkroom-root > .theme-hint .theme-hint-bubble {
+  display: flex; align-items: center; gap: 8px;
+  max-width: min(280px, calc(100vw - 48px));
+  padding: 8px 13px 8px 8px;
+  border: 1px solid var(--signal);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .28), 0 0 22px var(--signal-dim);
+  font: 500 12px/1.35 var(--font-sans);
+  white-space: nowrap;
+}
+.darkroom-root > .theme-hint .theme-hint-face {
+  flex: 0 0 26px; width: 26px; height: 26px;
+  position: relative;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  border-radius: 50% 50% 46% 46%;
+  background: var(--signal-dim);
+  border: 1px solid var(--signal);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .06);
+}
+.darkroom-root > .theme-hint .theme-hint-face i {
+  width: 3.5px; height: 3.5px; border-radius: 50%;
+  background: var(--signal); margin-top: -2px;
+  box-shadow: 0 0 4px var(--signal-glow);
+}
+.darkroom-root > .theme-hint .theme-hint-face b {
+  position: absolute; left: 50%; bottom: 5px;
+  width: 6px; height: 3px; margin-left: -3px;
+  border-radius: 0 0 6px 6px;
+  border-bottom: 1.5px solid var(--signal);
+}
+.darkroom-root > .theme-hint .theme-hint-arrow {
+  font: 700 21px/1 var(--font-sans);
+  color: var(--signal);
+  text-shadow: 0 0 10px var(--signal-glow);
+  transform: translate(4px, -9px);
+  animation: hintArrow 1.05s ease-in-out infinite;
+}
+@keyframes hintFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes hintArrow {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 3px -3px; }
+}
+/* 朴素主题下的引导气泡：白卡浅描边 */
+.darkroom-root.is-plain > .theme-hint .theme-hint-bubble {
+  background: #ffffff; color: #0f172a;
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, .12);
+}
+.darkroom-root.is-plain > .theme-hint .theme-hint-face {
+  background: #eef2ff; border-color: #c7d2fe;
+}
+.darkroom-root.is-plain > .theme-hint .theme-hint-face i,
+.darkroom-root.is-plain > .theme-hint .theme-hint-face b { background: transparent; border-color: #4f46e5; color: #4f46e5; }
+.darkroom-root.is-plain > .theme-hint .theme-hint-face i { background: #4f46e5; }
+.darkroom-root.is-plain > .theme-hint .theme-hint-arrow { color: #4f46e5; text-shadow: none; }
+
+/* ---------- 主题切换中央主题名提示（不拦截点击、无布局位移） ---------- */
+.darkroom-root > .theme-toast {
+  position: fixed; left: 50%; top: 50%;
+  width: max-content; max-width: calc(100vw - 32px);
+  z-index: 9980;
+  pointer-events: none; user-select: none;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: clamp(16px, 3vw, 28px) clamp(22px, 5vw, 48px);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--panel) 74%, transparent);
+  color: var(--text);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .26), 0 0 40px var(--signal-dim);
+  text-align: center;
+  animation: themeToast var(--toast-total, 960ms) cubic-bezier(.22, .8, .24, 1) both;
+}
+.darkroom-root > .theme-toast .theme-toast-name {
+  font: 700 clamp(34px, 6vw, 72px)/1.05 var(--font-display);
+  letter-spacing: .04em;
+  color: var(--text);
+  text-shadow: 0 0 28px var(--signal-dim);
+}
+.darkroom-root > .theme-toast .theme-toast-sub {
+  font: 400 clamp(11px, 1.2vw, 13px)/1.4 var(--font-mono);
+  color: var(--muted);
+  letter-spacing: .08em;
+}
+@keyframes themeToast {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.94); }
+  18.75% { opacity: 1; transform: translate(-50%, -50%) scale(1.015); }
+  23% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  70% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(.985); }
+}
+@keyframes themeToastReduced {
+  0% { opacity: 0; transform: translate(-50%, -50%); }
+  50% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -50%); }
+}
+html[data-theme="plain"] .darkroom-root > .theme-toast,
+.darkroom-root.is-plain > .theme-toast {
+  background: rgba(255, 255, 255, .88);
+  border-color: #cbd5e1;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .14);
+}
+.darkroom-root.is-plain > .theme-toast .theme-toast-name { color: #0f172a; text-shadow: none; }
+.darkroom-root.is-plain > .theme-toast .theme-toast-sub { color: #64748b; }
+
+/* ---------- 用户菜单（非朴素主题） ---------- */
+.darkroom-root > .user-menu {
+  position: fixed; right: 16px; top: 64px;
+  z-index: 430;
+  width: 252px;
+  max-height: calc(100vh - 92px);
+  overflow: auto;
+  padding: 10px;
+  border: .5px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow), 0 0 32px var(--signal-dim);
+  contain: layout paint style;
+  animation: drMenuIn .18s var(--spring);
+}
+.darkroom-root.is-plain > .user-menu { display: none !important; }
+.darkroom-root > .user-menu .um-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 12px;
+  border-bottom: .5px solid var(--line);
+  margin-bottom: 6px;
+}
+.darkroom-root > .user-menu .um-avatar {
+  flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--signal); background: var(--signal-dim); color: var(--signal);
+  font: 600 14px/1 var(--font-mono);
+}
+.darkroom-root > .user-menu .um-avatar-guest {
+  border-color: var(--line-strong); background: var(--elev); color: var(--muted);
+}
+.darkroom-root > .user-menu .um-info { min-width: 0; }
+.darkroom-root > .user-menu .um-name {
+  font: 500 13px/1.2 var(--font-sans); color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.darkroom-root > .user-menu .um-role {
+  font: 400 10px/1.4 var(--font-mono); color: var(--muted); margin-top: 2px;
+}
+.darkroom-root > .user-menu .um-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 10px; border: none; border-radius: 8px;
+  background: transparent; color: var(--text);
+  font: 400 12px/1 var(--font-sans); text-align: left; text-decoration: none;
+  cursor: pointer;
+  transition: background .16s, color .16s;
+}
+.darkroom-root > .user-menu .um-item:hover { background: var(--signal-dim); color: var(--signal); }
+.darkroom-root > .user-menu .um-item.um-danger { color: var(--danger); }
+.darkroom-root > .user-menu .um-item.um-primary {
+  justify-content: center; margin-top: 2px;
+  border: 1px solid var(--signal); color: var(--signal);
+}
+.darkroom-root > .user-menu .um-arrow { color: var(--faint); }
+
+/* ---------- 悬浮窗自动隐藏边缘把手（仅把手自身可命中） ---------- */
+.darkroom-root > .panel-handle {
+  position: fixed; z-index: 208;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0; border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--signal) 22%, var(--panel));
+  color: var(--signal);
+  opacity: .62; cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .2s, background .2s, border-color .2s, box-shadow .2s;
+}
+.darkroom-root > .panel-handle:hover,
+.darkroom-root > .panel-handle:focus-visible {
+  opacity: 1;
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 38%, var(--panel));
+  box-shadow: 0 0 14px var(--signal-dim);
+  outline: none;
+}
+.darkroom-root > .panel-handle.handle-cmd {
+  top: 0; height: 10px; border-top: none; border-radius: 0 0 9px 9px;
+  transform: translateX(-50%);
+}
+.darkroom-root > .panel-handle.handle-tm {
+  bottom: 0; height: 10px; border-bottom: none; border-radius: 9px 9px 0 0;
+  transform: translateX(-50%);
+}
+.darkroom-root > .panel-handle.handle-sat {
+  right: 0; width: 10px; border-right: none; border-radius: 9px 0 0 9px;
+  transform: translateY(-50%);
+}
+.darkroom-root > .panel-handle .handle-mark {
+  display: block; background: var(--signal); border-radius: 999px; opacity: .85;
+}
+.darkroom-root > .panel-handle.handle-cmd .handle-mark,
+.darkroom-root > .panel-handle.handle-tm .handle-mark { width: 18px; height: 2px; }
+.darkroom-root > .panel-handle.handle-sat .handle-mark { width: 2px; height: 18px; }
+.darkroom-root.is-plain > .panel-handle { display: none !important; }
+/* 朴素主题：主题坞自动隐藏后同样通过右侧边缘把手召回（与其它主题一致） */
+.darkroom-root.is-plain > .panel-handle.handle-sat {
+  display: flex !important;
+  border-color: rgba(37, 99, 235, .55);
+  background: rgba(37, 99, 235, .12);
+  color: #2563eb;
+  opacity: .78;
+}
+.darkroom-root.is-plain > .panel-handle.handle-sat:hover,
+.darkroom-root.is-plain > .panel-handle.handle-sat:focus-visible {
+  opacity: 1;
+  border-color: #2563eb;
+  box-shadow: 0 0 14px rgba(37, 99, 235, .35);
+}
+
+/* ---------- 主题切换冷却期：临时降级高开销效果（不改变任何开关） ---------- */
+.darkroom-root.is-theme-switching .cmdbar,
+.darkroom-root.is-theme-switching .sat-dock,
+.darkroom-root.is-theme-switching .telemetry,
+.darkroom-root.is-theme-switching .theme-menu,
+.darkroom-root.is-theme-switching .settings-menu,
+.darkroom-root.is-theme-switching .user-menu,
+.darkroom-root.is-theme-switching .focus-exit { backdrop-filter: none !important; }
+.darkroom-root.is-theme-switching .star-dust { display: none !important; }
+.darkroom-root.is-theme-switching .cmd-drop { animation: none !important; }
+
+/* ---------- 专注模式：全部动效停止 / 隐藏 ---------- */
+.darkroom-root.is-focus .fx-layer,
+.darkroom-root.is-focus .fx-spark,
+.darkroom-root.is-focus .fx-hit-ring,
+.darkroom-root.is-focus .fx-decode,
+.darkroom-root.is-focus .star-dust,
+.darkroom-root.is-focus .star-svg { display: none !important; }
+.darkroom-root.is-focus .star-seg,
+.darkroom-root.is-focus .spark-ray,
+.darkroom-root.is-focus .spine-btn,
+.darkroom-root.is-focus .spine-btn svg,
+.darkroom-root.is-focus .rail-sub,
+.darkroom-root.is-focus .sub-item,
+.darkroom-root.is-focus .focus-exit-dot,
+.darkroom-root.is-focus .stage-host,
+.darkroom-root.is-focus .stage-host.fx-tilting,
+.darkroom-root.is-focus [data-msg-bubble] {
+  animation: none !important;
+  transition: none !important;
+}
+.darkroom-root.is-focus .stage-host,
+.darkroom-root.is-focus .stage-host.fx-tilting {
+  transform: none !important;
+  will-change: auto !important;
+}
+
+/* ---------- 响应式：1280 / 1200 / 900 / 640 ---------- */
+@media (max-width: 1280px) {
+  .darkroom-root:not(.is-plain) .dr-app-main { padding: 76px 20px 52px 64px; }
+  .darkroom-root:not(.is-plain) > .telemetry { width: min(620px, calc(100vw - 120px)); gap: 16px; }
+}
+@media (max-width: 1200px) {
+  .darkroom-root:not(.is-plain) .dr-app-main { padding: 76px 20px 52px 60px; }
+  .darkroom-root:not(.is-plain) > .telemetry { width: min(640px, calc(100vw - 120px)); }
+  .darkroom-root > .theme-menu,
+  .darkroom-root > .settings-menu { width: 340px; }
+  .darkroom-root > .theme-menu-bridge { width: 340px; }
+}
+@media (max-width: 900px) {
+  .darkroom-root:not(.is-plain) .dr-app-main { padding: 108px 12px 56px 12px; }
+  .darkroom-root > .cmdbar {
+    left: 10px; right: 10px; top: 10px;
+    width: auto; height: 44px;
+    transform: none;
+    padding: 0 10px; gap: 6px;
+  }
+  .darkroom-root > .cmdbar .panel-grip { display: none; }
+  .darkroom-root > .cmdbar .brand-name,
+  .darkroom-root > .cmdbar .brand-sub { display: none; }
+  .darkroom-root > .cmdbar .chip,
+  .darkroom-root > .cmdbar .focus-wrap { display: none; }
+  .darkroom-root > .panel-handle { display: none !important; }
+  .darkroom-root > .sat-dock { right: 12px; top: 62px; gap: 4px; padding: 4px 6px; }
+  .darkroom-root > .sat-dock .sat-txt { display: none; }
+  .darkroom-root > .sat-dock .sat-ico { width: 18px; height: 18px; flex-basis: 18px; }
+  .darkroom-root > .mobile-menu { display: flex; }
+  .darkroom-root:not(.is-plain) > .spine {
+    width: 244px;
+    background: var(--topbar);
+    border-right: 1px solid var(--line-strong);
+    box-shadow: 0 0 40px var(--signal-dim);
+    backdrop-filter: blur(12px);
+    transform: translateX(-105%);
+    pointer-events: auto;
+    z-index: 240;
+  }
+  .darkroom-root:not(.is-plain) > .spine.rail-open { transform: none; }
+  .darkroom-root .star-stage { left: 4px; top: calc(50% + 20px); }
+  .darkroom-root .rail-sub { left: 104px; max-width: 132px; min-width: 116px; }
+  .darkroom-root:not(.is-plain) > .telemetry {
+    left: 12px; right: 12px; bottom: 8px;
+    width: auto; transform: none;
+    padding: 0 10px; gap: 10px; font-size: 9px;
+    justify-content: flex-start;
+  }
+  .darkroom-root > .theme-menu,
+  .darkroom-root > .settings-menu,
+  .darkroom-root > .user-menu {
+    left: 10px; right: auto; top: 104px;
+    box-sizing: border-box;
+    width: calc(100vw - 20px); max-width: calc(100vw - 20px);
+    max-height: calc(100vh - 150px);
+  }
+  .darkroom-root > .theme-menu-bridge { display: none; }
+  .darkroom-root > .theme-toast {
+    max-width: calc(100vw - 24px);
+    padding: 16px 20px;
+    border-radius: 16px;
+  }
+  .darkroom-root > .panel-wake { left: 12px; bottom: 46px; }
+}
+@media (max-width: 640px) {
+  .darkroom-root:not(.is-plain) .dr-app-main { padding: 104px 8px 50px 8px; }
+  .darkroom-root > .cmdbar { gap: 4px; padding: 0 8px; }
+  .darkroom-root > .sat-dock { gap: 2px; padding: 3px 4px; }
+  .darkroom-root > .sat-dock .sat-btn { padding: 0 4px; }
+  .darkroom-root:not(.is-plain) > .telemetry span:nth-child(n+4):nth-child(-n+5) { display: none; }
+  .darkroom-root > .theme-menu .theme-grid { gap: 8px; }
+  .darkroom-root > .theme-hint .theme-hint-bubble { white-space: normal; }
+  .darkroom-root > .theme-toast { padding: 14px 16px; }
+  .darkroom-root > .theme-toast .theme-toast-name { font-size: clamp(30px, 11vw, 52px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .darkroom-root *,
+  .darkroom-root *::before,
+  .darkroom-root *::after,
+  .fx-layer,
+  .fx-spark,
+  .fx-hit-ring,
+  .fx-decode {
+    animation-duration: .001ms !important;
+    transition-duration: .001ms !important;
+  }
+  .darkroom-root > .theme-toast {
+    animation: themeToastReduced var(--toast-total, 200ms) ease both !important;
+  }
+  .darkroom-root > .theme-hint { animation: none !important; }
+  .darkroom-root > .theme-hint .theme-hint-arrow { animation: none !important; }
+}
+
+/* ---------- 消息气泡主题联动与入场 ---------- */
+@keyframes drMsgIn {
+  0% { opacity: 0; transform: translateY(14px) scale(.96); filter: blur(3px); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+html:not([data-theme="plain"]) .darkroom-root [data-msg-bubble] {
+  border: 1px solid var(--line-strong);
+  background: var(--elev);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  animation: drMsgIn .38s var(--spring);
+}
+html:not([data-theme="plain"]) .darkroom-root [data-msg-row][data-out="1"] [data-msg-bubble] {
+  background: var(--signal-dim);
+  border-color: var(--signal);
+  color: var(--text);
+}
+html:not([data-theme="plain"]) .darkroom-root [data-msg-bubble] .bg-green-100 {
+  background: var(--signal-dim);
+  color: var(--signal);
+}
+
+/* =====================================================================
+   V3 第三轮新增：主题矩阵分组 / 时间虫洞 / 裂纹 / 新引导 / 主题 Toast / 滑出流光 / scene-pulse
+   ===================================================================== */
+
+/* ---------- 主题矩阵：暗色系 / 亮色系分组 ---------- */
+.darkroom-root > .theme-menu .tm-group { margin-top: 10px; }
+.darkroom-root > .theme-menu .tm-group:first-of-type { margin-top: 4px; }
+.darkroom-root > .theme-menu .tm-group-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 7px; padding: 0 2px;
+  font: 400 9px/1 var(--font-mono); color: var(--faint); letter-spacing: .16em;
+}
+.darkroom-root > .theme-menu .tm-group-title::after {
+  content: ""; flex: 1; height: 1px;
+  background: linear-gradient(90deg, var(--line-strong), transparent);
+}
+.darkroom-root > .theme-menu .tm-card.is-preview {
+  border-color: var(--tc, var(--signal));
+  box-shadow: 0 0 0 1px var(--tc, var(--signal)), 0 0 22px var(--signal-dim);
+}
+.darkroom-root > .theme-menu .tm-plain { position: relative; overflow: hidden; }
+.darkroom-root > .theme-menu .tm-plain.is-preview { border-color: var(--signal); box-shadow: 0 0 22px var(--signal-dim); }
+.darkroom-root > .theme-menu .tm-foot {
+  margin-top: 11px; padding-top: 8px;
+  border-top: .5px solid var(--line);
+  font: 400 9px/1.5 var(--font-mono); color: var(--faint); letter-spacing: .04em; text-align: center;
+}
+
+/* 时间虫洞：卡片内蓄力 1s；蓄满后整站预览（不写 localStorage） */
+.darkroom-root > .theme-menu .tm-card,
+.darkroom-root > .theme-menu .tm-plain { isolation: isolate; }
+.darkroom-root > .theme-menu .tm-wormhole {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none; overflow: hidden;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 50% 50%,
+      color-mix(in srgb, var(--tc, var(--signal)) calc(var(--wh-p, 0) * 42%), transparent) 0%,
+      transparent calc(18% + var(--wh-p, 0) * 34%));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc, var(--signal)) calc(var(--wh-p, 0) * 75%), transparent),
+              inset 0 0 28px color-mix(in srgb, var(--tc, var(--signal)) calc(var(--wh-p, 0) * 40%), transparent);
+  animation: tmWormholeIn .18s ease-out both;
+}
+.darkroom-root > .theme-menu .tm-wormhole::before,
+.darkroom-root > .theme-menu .tm-wormhole::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: calc(26px + var(--wh-p, 0) * 150px); height: calc(26px + var(--wh-p, 0) * 150px);
+  margin: calc(-13px - var(--wh-p, 0) * 75px) 0 0 calc(-13px - var(--wh-p, 0) * 75px);
+  border-radius: 50%;
+  border: 1px solid var(--tc, var(--signal));
+  opacity: calc(.18 + var(--wh-p, 0) * .68);
+  transform: rotate(calc(var(--wh-p, 0) * 150deg)) scale(1);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--tc, var(--signal)) 50%, transparent), inset 0 0 14px color-mix(in srgb, var(--tc, var(--signal)) 32%, transparent);
+}
+.darkroom-root > .theme-menu .tm-wormhole::after {
+  width: calc(12px + var(--wh-p, 0) * 92px); height: calc(12px + var(--wh-p, 0) * 92px);
+  margin: calc(-6px - var(--wh-p, 0) * 46px) 0 0 calc(-6px - var(--wh-p, 0) * 46px);
+  border-style: dashed; opacity: calc(.25 + var(--wh-p, 0) * .6);
+  animation: tmWormSpin 1.6s linear infinite;
+}
+.darkroom-root > .theme-menu .tm-wormhole i {
+  position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px;
+  border-radius: 50%; background: var(--tc, var(--signal));
+  box-shadow: 0 0 10px var(--tc, var(--signal));
+  opacity: 0;
+  animation: tmWormSuck 1s linear infinite;
+}
+.darkroom-root > .theme-menu .tm-wormhole i:nth-child(2) { animation-delay: .33s; }
+.darkroom-root > .theme-menu .tm-wormhole i:nth-child(3) { animation-delay: .66s; }
+.darkroom-root > .theme-menu .tm-wormhole-tag {
+  position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%);
+  padding: 2px 7px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tc, var(--signal)) 70%, transparent);
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  color: var(--tc, var(--signal));
+  font: 400 8px/1.2 var(--font-mono); letter-spacing: .08em; white-space: nowrap;
+  opacity: calc(.4 + var(--wh-p, 0) * .6);
+}
+.darkroom-root > .theme-menu .tm-wormhole.is-ready { box-shadow: inset 0 0 0 1.5px var(--tc, var(--signal)), inset 0 0 34px var(--signal-dim); }
+.darkroom-root > .theme-menu .tm-wormhole.is-ready .tm-wormhole-tag { opacity: 1; }
+.darkroom-root > .theme-menu .tm-plain .tm-wormhole::before,
+.darkroom-root > .theme-menu .tm-plain .tm-wormhole::after { --tc: var(--signal); }
+.darkroom-root > .theme-menu .tm-plain .tm-wormhole i { --tc: var(--signal); }
+@keyframes tmWormholeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tmWormSpin { to { transform: rotate(360deg); } }
+@keyframes tmWormSuck {
+  0% { transform: rotate(calc(var(--a, 0) * 1deg)) translateX(58px) scale(1.2); opacity: 0; }
+  20% { opacity: .9; }
+  100% { transform: rotate(calc(var(--a, 0) * 1deg + 140deg)) translateX(0) scale(.2); opacity: 0; }
+}
+.darkroom-root > .theme-menu .tm-wormhole i:nth-child(1) { --a: 0; }
+.darkroom-root > .theme-menu .tm-wormhole i:nth-child(2) { --a: 120; }
+.darkroom-root > .theme-menu .tm-wormhole i:nth-child(3) { --a: 240; }
+
+/* ---------- 主题按钮悬停裂纹画布 ---------- */
+.darkroom-root > .theme-crack-canvas {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  z-index: 214; pointer-events: none;
+  mix-blend-mode: screen;
+}
+html[data-theme="prism"] .darkroom-root > .theme-crack-canvas,
+html[data-theme="amber"] .darkroom-root > .theme-crack-canvas,
+html[data-theme="ocean"] .darkroom-root > .theme-crack-canvas,
+html[data-theme="forest"] .darkroom-root > .theme-crack-canvas {
+  mix-blend-mode: multiply; opacity: .72;
+}
+html[data-theme="plain"] .darkroom-root > .theme-crack-canvas { display: none; }
+
+/* ---------- 面板消散/聚合（1s）：无位移滑出，本体拆解为光粒子烟雾收束进最近侧边栏 ---------- */
+.darkroom-root > .cmdbar.is-slipping-out,
+.darkroom-root > .telemetry.is-slipping-out,
+.darkroom-root > .sat-dock.is-slipping-out {
+  pointer-events: none !important;
+  animation: slipPanelDissolve 1s cubic-bezier(.4, 0, .2, 1) both;
+}
+.darkroom-root > .cmdbar.is-returning,
+.darkroom-root > .telemetry.is-returning,
+.darkroom-root > .sat-dock.is-returning {
+  animation: slipPanelMaterialize 1s cubic-bezier(.16, .84, .24, 1) both;
+}
+@keyframes slipPanelDissolve {
+  0% { opacity: 1; filter: blur(0) brightness(1); }
+  30% { opacity: .78; filter: blur(1.2px) brightness(1.18) saturate(1.1); }
+  68% { opacity: .32; filter: blur(4px) brightness(1.28) saturate(1.16); }
+  100% { opacity: 0; filter: blur(9px) brightness(1.2); }
+}
+@keyframes slipPanelMaterialize {
+  0% { opacity: 0; filter: blur(12px) brightness(1.24); }
+  25% { opacity: .28; filter: blur(9px) brightness(1.18); }
+  60% { opacity: .82; filter: blur(2.4px) brightness(1.08); }
+  100% { opacity: 1; filter: blur(0) brightness(1); }
+}
+/* 聚合/浮现时的流光扫过（0.25–0.6s 清晰阶段） */
+.darkroom-root > .cmdbar.is-returning::after,
+.darkroom-root > .telemetry.is-returning::after,
+.darkroom-root > .sat-dock.is-returning::after,
+.darkroom-root > .theme-menu.is-morphing::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit;
+  pointer-events: none; z-index: 8;
+  background: linear-gradient(105deg, transparent 0%, color-mix(in srgb, var(--signal) 26%, transparent) 38%, rgba(255, 255, 255, .5) 50%, color-mix(in srgb, var(--signal) 24%, transparent) 62%, transparent 100%);
+  background-size: 240% 100%;
+  mix-blend-mode: screen; opacity: 0;
+  animation: slipSheenSweep 1s cubic-bezier(.3, .1, .2, 1) both;
+}
+html[data-theme="plain"] .darkroom-root > .cmdbar.is-returning::after,
+html[data-theme="plain"] .darkroom-root > .telemetry.is-returning::after,
+html[data-theme="plain"] .darkroom-root > .sat-dock.is-returning::after {
+  background: linear-gradient(105deg, transparent 0%, rgba(37, 99, 235, .22) 38%, rgba(191, 219, 254, .55) 50%, rgba(37, 99, 235, .2) 62%, transparent 100%);
+  background-size: 240% 100%;
+  mix-blend-mode: normal;
+}
+@keyframes slipSheenSweep {
+  0% { background-position: 160% 0; opacity: 0; }
+  24% { opacity: .8; }
+  60% { opacity: .45; }
+  100% { background-position: -120% 0; opacity: 0; }
+}
+
+/* 隐藏/展示时悬浮窗拆解出的光粒子烟雾：曲线路径（offset-path）+ 体积雾 + 少量鎏金，收束至最近侧边栏 */
+.darkroom-root > .slip-fx-layer {
+  position: fixed; inset: 0; z-index: 380;
+  pointer-events: none; overflow: hidden; contain: strict;
+}
+.darkroom-root > .slip-fx-layer .slip-particle {
+  position: absolute; left: 0; top: 0;
+  border-radius: 50%;
+  --pc: var(--signal);
+  background: radial-gradient(circle at 34% 32%, rgba(255, 255, 255, .92), var(--pc) 44%, color-mix(in srgb, var(--pc) 36%, transparent) 72%, transparent 100%);
+  box-shadow: 0 0 8px var(--pc), 0 0 18px color-mix(in srgb, var(--pc) 42%, transparent);
+  opacity: 0;
+  filter: blur(.25px) saturate(1.08);
+  will-change: offset-distance, opacity, transform;
+  animation: slipParticleGather var(--pdur, 960ms) cubic-bezier(.34, .02, .24, 1) var(--pd, 0ms) both;
+}
+.darkroom-root > .slip-fx-layer .slip-particle.tone-1 { --pc: color-mix(in srgb, var(--signal) 45%, #7dd3fc); }
+.darkroom-root > .slip-fx-layer .slip-particle.tone-2 { --pc: color-mix(in srgb, var(--signal) 38%, #a5b4fc); }
+.darkroom-root > .slip-fx-layer .slip-particle.tone-3 {
+  --pc: var(--amber, #f6d38b);
+  box-shadow: 0 0 10px var(--pc), 0 0 20px color-mix(in srgb, var(--pc) 46%, transparent);
+}
+.darkroom-root > .slip-fx-layer .slip-particle.has-trail::after {
+  content: ""; position: absolute; inset: -34%; border-radius: 50%;
+  background: radial-gradient(ellipse at 68% 50%, var(--pc) 0%, color-mix(in srgb, var(--pc) 32%, transparent) 42%, transparent 70%);
+  opacity: .36; filter: blur(3px); pointer-events: none;
+  transform: translate(-30%, 0) scale(1.5, .66);
+}
+html[data-theme="plain"] .darkroom-root > .slip-fx-layer .slip-particle { --pc: #2563eb; }
+html[data-theme="plain"] .darkroom-root > .slip-fx-layer .slip-particle.tone-1 { --pc: color-mix(in srgb, #2563eb 45%, #7dd3fc); }
+html[data-theme="plain"] .darkroom-root > .slip-fx-layer .slip-particle.tone-2 { --pc: color-mix(in srgb, #2563eb 42%, #a5b4fc); }
+html[data-theme="plain"] .darkroom-root > .slip-fx-layer .slip-particle.tone-3 { --pc: #f6d38b; }
+@keyframes slipParticleGather {
+  0% { offset-distance: 0%; opacity: 0; transform: scale(.72); filter: blur(.4px); }
+  10% { opacity: var(--po, .75); offset-distance: 1.6%; transform: scale(1.16); }
+  30% { opacity: var(--po, .75); offset-distance: 9%; transform: scale(1.02); }
+  38% { opacity: calc(var(--po, .75) * .82); }
+  80% { offset-distance: 96%; opacity: .88; transform: scale(.94); }
+  100% { offset-distance: 100%; opacity: 0; transform: scale(.2); filter: blur(1.4px); }
+}
+/* 粒子进入侧边栏入口时的低亮度主题色脉冲光环（由内向外扩散后消失） */
+.darkroom-root > .slip-fx-layer .slip-pulse-ring {
+  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+  border-radius: 50%; border: 1px solid var(--signal);
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 26%, transparent) 0%, transparent 68%);
+  box-shadow: 0 0 14px var(--signal-dim), inset 0 0 10px color-mix(in srgb, var(--signal) 20%, transparent);
+  opacity: 0; pointer-events: none;
+  animation: slipEntryPulse var(--pulse-ms, 280ms) cubic-bezier(.2, .7, .25, 1) var(--pulse-delay, 760ms) both;
+}
+@keyframes slipEntryPulse {
+  0% { opacity: 0; transform: scale(.18); }
+  18% { opacity: .34; }
+  62% { opacity: .22; }
+  100% { opacity: 0; transform: scale(3.8); border-width: .5px; }
+}
+
+/* 消散 1s 内的原区域锁：半透明遮罩 / 禁用光标（无法点击已分解元素） */
+.darkroom-root > .slip-lock-mask {
+  position: fixed; z-index: 390;
+  border-radius: 16px;
+  border: 1px dashed color-mix(in srgb, var(--signal) 32%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--signal) 7%, rgba(4, 10, 18, .26)), rgba(4, 10, 18, .14));
+  backdrop-filter: saturate(.55);
+  cursor: not-allowed; pointer-events: auto;
+  animation: slipLockFade 1s linear both;
+}
+html[data-theme="plain"] .darkroom-root > .slip-lock-mask {
+  background: linear-gradient(180deg, rgba(148, 163, 184, .2), rgba(148, 163, 184, .1));
+  border-color: rgba(100, 116, 139, .38);
+  backdrop-filter: saturate(.6);
+}
+@keyframes slipLockFade {
+  0% { opacity: 0; }
+  10% { opacity: .84; }
+  78% { opacity: .7; }
+  100% { opacity: 0; }
+}
+
+/* 主题按钮 → 主题矩阵列表：光粒子 1s 聚合材质化（无位移，反向同理为原悬浮窗聚合） */
+.darkroom-root > .theme-menu.is-morphing {
+  animation: themeMatrixMaterialize 1s cubic-bezier(.2, .8, .24, 1) both;
+}
+@keyframes themeMatrixMaterialize {
+  0% { opacity: 0; filter: blur(14px) brightness(1.3); transform: perspective(1000px) rotateX(-6deg) scale(.94); }
+  25% { opacity: .35; filter: blur(8px) brightness(1.22); transform: perspective(1000px) rotateX(-2deg) scale(.975); }
+  60% { opacity: .86; filter: blur(1.6px) brightness(1.08); transform: none; }
+  100% { opacity: 1; filter: blur(0) brightness(1); transform: none; }
+}
+
+/* ---------- 侧边栏区域鼠标悬停：光雾虚影 1s 聚合成实体面板（锁定至稳定） ---------- */
+.sidebar-ghost {
+  position: fixed; z-index: 396;
+  width: 236px; height: 170px;
+  pointer-events: none;
+  color: var(--text);
+  transition: left .12s linear, top .12s linear;
+  will-change: opacity, filter, transform;
+}
+.sidebar-ghost.is-ready { pointer-events: auto; }
+.sidebar-ghost .sg-panel {
+  position: absolute; inset: 0; z-index: 3;
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--signal) 58%, var(--line-strong));
+  border-radius: 12px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--panel) 86%, var(--signal) 14%), var(--panel) 62%);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, .34), 0 0 24px var(--signal-dim), inset 0 0 18px color-mix(in srgb, var(--signal) 8%, transparent);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: inherit;
+  animation: sgPanelSolid 1s cubic-bezier(.2, .8, .24, 1) both;
+}
+@keyframes sgPanelSolid {
+  0% { opacity: 0; filter: blur(14px) brightness(1.32); transform: perspective(900px) rotateY(-10deg) translateZ(-18px) scale(.95); }
+  25% { opacity: .32; filter: blur(7px) brightness(1.22); transform: perspective(900px) rotateY(-4deg) scale(.98); }
+  60% { opacity: .86; filter: blur(1.4px) brightness(1.08); transform: none; }
+  100% { opacity: 1; filter: blur(0) brightness(1); transform: none; }
+}
+.sidebar-ghost .sg-halo {
+  position: absolute; inset: -22px; z-index: 0; pointer-events: none;
+  border-radius: 28px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--signal) 34%, transparent) 0%, color-mix(in srgb, var(--signal) 14%, transparent) 46%, transparent 78%);
+  filter: blur(7px);
+  animation: sgHaloBreath 1s cubic-bezier(.2, .7, .3, 1) both;
+}
+@keyframes sgHaloBreath {
+  0% { opacity: .2; transform: scale(.72); }
+  22% { opacity: .62; transform: scale(1.04); }
+  55% { opacity: .26; transform: scale(1.02); }
+  100% { opacity: 0; transform: scale(1); }
+}
+.sidebar-ghost .sg-contour {
+  position: absolute; inset: -6px; z-index: 1; pointer-events: none;
+  border-radius: 17px; border: 1px dashed color-mix(in srgb, var(--signal) 55%, transparent);
+  box-shadow: 0 0 18px var(--signal-dim);
+  animation: sgContour 1s cubic-bezier(.2, .7, .3, 1) both;
+}
+@keyframes sgContour {
+  0% { opacity: 0; transform: scale(.92); }
+  20% { opacity: .7; }
+  58% { opacity: .24; }
+  100% { opacity: 0; transform: scale(1.02); }
+}
+.sidebar-ghost .sg-particles {
+  position: absolute; inset: -44px; z-index: 2; pointer-events: none; overflow: visible;
+}
+.sidebar-ghost .sg-particle {
+  position: absolute; left: 0; top: 0; border-radius: 50%;
+  --pc: var(--signal);
+  background: radial-gradient(circle at 34% 32%, rgba(255, 255, 255, .9), var(--pc) 45%, color-mix(in srgb, var(--pc) 34%, transparent) 72%, transparent 100%);
+  box-shadow: 0 0 8px var(--pc), 0 0 16px color-mix(in srgb, var(--pc) 40%, transparent);
+  opacity: 0; will-change: offset-distance, opacity, transform;
+  animation: sgParticleGather var(--pdur, 220ms) cubic-bezier(.3, .08, .25, 1) var(--pd, 0ms) both;
+}
+.sidebar-ghost .sg-particle.tone-1 { --pc: color-mix(in srgb, var(--signal) 45%, #7dd3fc); }
+.sidebar-ghost .sg-particle.tone-2 { --pc: color-mix(in srgb, var(--signal) 38%, #a5b4fc); }
+.sidebar-ghost .sg-particle.tone-3 { --pc: var(--amber, #f6d38b); }
+.sidebar-ghost .sg-particle.has-trail::after {
+  content: ""; position: absolute; inset: -32%; border-radius: 50%;
+  background: radial-gradient(ellipse at 68% 50%, var(--pc) 0%, transparent 68%);
+  opacity: .32; filter: blur(3px); transform: translate(-28%, 0) scale(1.4, .66);
+}
+@keyframes sgParticleGather {
+  0% { offset-distance: 0%; opacity: 0; transform: scale(.8); }
+  34% { opacity: var(--po, .78); }
+  78% { opacity: calc(var(--po, .78) * .8); }
+  100% { offset-distance: 100%; opacity: 0; transform: scale(.3); }
+}
+.sidebar-ghost .sg-sweep {
+  position: absolute; inset: 0; z-index: 4; border-radius: 12px; pointer-events: none;
+  background: linear-gradient(105deg, transparent 0%, color-mix(in srgb, var(--signal) 24%, transparent) 40%, rgba(255, 255, 255, .48) 50%, color-mix(in srgb, var(--signal) 22%, transparent) 60%, transparent 100%);
+  background-size: 240% 100%;
+  mix-blend-mode: screen; opacity: 0;
+  animation: sgSweep 1s cubic-bezier(.3, .1, .2, 1) both;
+}
+@keyframes sgSweep {
+  0%, 22% { background-position: 170% 0; opacity: 0; }
+  34% { opacity: .72; }
+  60% { opacity: .38; }
+  100% { background-position: -130% 0; opacity: 0; }
+}
+.sidebar-ghost .sg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; animation: sgNodeIn .72s cubic-bezier(.2, .8, .25, 1) both; }
+.sidebar-ghost .sg-title { font: 500 12px/1.1 var(--font-display); color: var(--text); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-ghost .sg-sub { font: 400 9px/1 var(--font-mono); color: var(--signal); letter-spacing: .1em; white-space: nowrap; }
+.sidebar-ghost .sg-nodes { display: flex; align-items: center; gap: 9px; height: 12px; animation: sgNodeIn .72s cubic-bezier(.2, .8, .25, 1) .06s both; }
+.sidebar-ghost .sg-nodes i { position: relative; flex: 1; height: 1px; background: color-mix(in srgb, var(--signal) 58%, transparent); box-shadow: 0 0 8px var(--signal-dim); }
+.sidebar-ghost .sg-nodes i::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%;
+  background: var(--signal); box-shadow: 0 0 8px var(--signal-glow);
+}
+.sidebar-ghost .sg-row { display: flex; gap: 8px; animation: sgBtnIn .6s cubic-bezier(.2, .8, .25, 1) .28s both; }
+.sidebar-ghost .sg-btn {
+  flex: 1; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--signal) 46%, var(--line));
+  border-radius: 8px; background: var(--elev);
+  color: var(--text); font: 400 11px/1 var(--font-sans); cursor: pointer;
+  transition: border-color .18s, background .18s, color .18s, box-shadow .18s, filter .2s;
+}
+.sidebar-ghost .sg-btn:hover:not(:disabled) {
+  border-color: var(--signal); color: var(--signal); background: var(--signal-dim);
+  box-shadow: 0 0 12px var(--signal-dim);
+}
+.sidebar-ghost .sg-btn:disabled {
+  cursor: not-allowed; filter: grayscale(.7) brightness(.72); opacity: .55;
+}
+.sidebar-ghost .sg-foot {
+  margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font: 400 9px/1 var(--font-mono); color: var(--muted); letter-spacing: .04em;
+  animation: sgNodeIn .72s cubic-bezier(.2, .8, .25, 1) .16s both;
+}
+@keyframes sgNodeIn {
+  0% { opacity: 0; filter: blur(4px); transform: translateY(3px); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+@keyframes sgBtnIn {
+  0% { opacity: 0; filter: blur(4px) grayscale(.6); transform: translateY(4px) scale(.97); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+.sidebar-ghost .sg-lock {
+  position: absolute; inset: -4px; z-index: 6; border-radius: 15px;
+  display: block; pointer-events: auto; cursor: not-allowed;
+  background: linear-gradient(180deg, rgba(6, 12, 20, .26), rgba(6, 12, 20, .14));
+  border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent);
+  backdrop-filter: saturate(.5) brightness(.92);
+  animation: sgLockFade 1s linear both;
+}
+html[data-theme="plain"] .sidebar-ghost .sg-panel {
+  background: linear-gradient(160deg, #ffffff, #f8fafc);
+  border-color: #cbd5e1;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .14), 0 0 18px rgba(37, 99, 235, .16);
+}
+html[data-theme="plain"] .sidebar-ghost .sg-lock { background: rgba(148, 163, 184, .18); border-color: rgba(100, 116, 139, .3); backdrop-filter: saturate(.55); }
+@keyframes sgLockFade { 0% { opacity: 0; } 8% { opacity: 1; } 86% { opacity: 1; } 100% { opacity: 0; } }
+.sidebar-ghost.is-reduced,
+.sidebar-ghost.is-reduced .sg-panel,
+.sidebar-ghost.is-reduced .sg-head,
+.sidebar-ghost.is-reduced .sg-nodes,
+.sidebar-ghost.is-reduced .sg-row,
+.sidebar-ghost.is-reduced .sg-foot,
+.sidebar-ghost.is-reduced .sg-btn { animation: none !important; opacity: 1 !important; filter: none !important; transform: none !important; }
+.sidebar-ghost.is-reduced .sg-halo,
+.sidebar-ghost.is-reduced .sg-contour,
+.sidebar-ghost.is-reduced .sg-particles,
+.sidebar-ghost.is-reduced .sg-sweep { display: none !important; }
+@media (max-width: 900px) {
+  .sidebar-ghost { display: none !important; }
+}
+
+/* 引导收隐后的边缘把手：plain 主题也展示引导把手 */
+.darkroom-root.is-plain > .panel-handle.is-guide { display: flex !important; }
+.darkroom-root > .panel-handle.is-guide {
+  opacity: .82;
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 30%, var(--panel));
+  box-shadow: 0 0 14px var(--signal-dim), 0 0 28px transparent;
+  animation: handlePulse 2.4s ease-in-out infinite;
+}
+.darkroom-root > .panel-handle.is-guide::before {
+  content: ""; position: absolute; inset: -5px; border-radius: inherit;
+  border: 1px solid var(--signal); opacity: 0;
+  animation: handleRipple 2.4s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes handlePulse {
+  0%, 100% { opacity: .68; }
+  50% { opacity: 1; }
+}
+@keyframes handleRipple {
+  0% { opacity: .55; transform: scale(.85); }
+  100% { opacity: 0; transform: scale(1.65); }
+}
+
+/* ---------- 引导提示重做：赛博东方暗金流光胶囊（无长文案，可穿透） ---------- */
+.darkroom-root > .theme-hint {
+  position: fixed; left: 8px; top: 44px;
+  max-width: calc(100vw - 16px);
+  z-index: 445;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  animation: hintFloat 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, .34));
+}
+.darkroom-root > .theme-hint * { pointer-events: none; box-sizing: border-box; }
+.darkroom-root > .theme-hint .theme-hint-capsule {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 10px;
+  max-width: min(276px, calc(100vw - 48px));
+  height: 44px; padding: 0 15px 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 82%, transparent);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(135deg, rgba(30, 34, 44, .78), rgba(14, 16, 23, .84));
+  color: #f3ede0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .10),
+    inset 0 -8px 18px rgba(0, 0, 0, .35),
+    0 2px 4px rgba(0, 0, 0, .28),
+    0 10px 30px rgba(0, 0, 0, .38),
+    0 0 22px rgba(201, 168, 96, .16);
+  backdrop-filter: blur(14px) saturate(1.15);
+  overflow: hidden;
+  white-space: nowrap;
+  animation: hintBreathe 3.6s ease-in-out infinite;
+}
+.darkroom-root > .theme-hint .th-border {
+  position: absolute; inset: 0; border-radius: inherit; padding: 1px;
+  background: linear-gradient(110deg,
+    rgba(148, 178, 214, .08) 0%, rgba(168, 196, 230, .55) 18%,
+    rgba(226, 196, 128, .95) 42%, rgba(255, 240, 200, 1) 50%,
+    rgba(226, 196, 128, .95) 58%, rgba(168, 196, 230, .5) 82%, rgba(148, 178, 214, .08) 100%);
+  background-size: 260% 100%;
+  -webkit-mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: thBorderFlow 3.1s linear infinite;
+  opacity: .92;
+}
+.darkroom-root > .theme-hint .th-sheen {
+  position: absolute; top: 0; bottom: 0; width: 42%;
+  left: -50%;
+  background: linear-gradient(100deg, transparent, rgba(255, 236, 190, .26), rgba(190, 220, 255, .18), transparent);
+  transform: skewX(-18deg);
+  animation: thSheen 3.4s ease-in-out infinite;
+  mix-blend-mode: screen;
+}
+.darkroom-root > .theme-hint .th-dragon {
+  position: relative; flex: 0 0 34px; width: 34px; height: 34px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, rgba(255, 232, 176, .16), rgba(20, 24, 34, .4) 70%);
+  box-shadow: inset 0 0 0 1px rgba(222, 192, 126, .28);
+}
+.darkroom-root > .theme-hint .th-dragon svg { width: 30px; height: 22px; overflow: visible; position: relative; z-index: 1; }
+.darkroom-root > .theme-hint .th-dr-main,
+.darkroom-root > .theme-hint .th-dr-spine,
+.darkroom-root > .theme-hint .th-dr-fin {
+  stroke: url(#none);
+  stroke: #e8cf97;
+  stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round;
+  fill: none;
+  filter: drop-shadow(0 0 3px rgba(240, 206, 130, .75));
+  opacity: .92;
+}
+.darkroom-root > .theme-hint .th-dr-spine { stroke: #a9c2e0; stroke-width: .9; opacity: .75; stroke-dasharray: 14 3 6 4; animation: thDrDash 2.6s linear infinite; }
+.darkroom-root > .theme-hint .th-dr-fin { stroke: #d7b678; stroke-width: .85; opacity: .8; }
+.darkroom-root > .theme-hint .th-dr-whisker { stroke: #cdb27c; stroke-width: .7; opacity: .65; }
+.darkroom-root > .theme-hint .th-dr-star { fill: #fff2cf; filter: drop-shadow(0 0 4px rgba(255, 220, 150, .9)); animation: thStarTwinkle 1.8s ease-in-out infinite; }
+.darkroom-root > .theme-hint .th-dr-star:nth-of-type(2) { animation-delay: .7s; }
+.darkroom-root > .theme-hint .th-halo {
+  position: absolute; inset: -3px; border-radius: 50%;
+  border: 1px solid rgba(226, 196, 128, .5);
+  animation: thHalo 2.2s ease-out infinite;
+}
+.darkroom-root > .theme-hint .th-halo::after {
+  content: ""; position: absolute; inset: -1px; border-radius: 50%;
+  border: 1px solid rgba(160, 194, 232, .42);
+  animation: thHalo 2.2s ease-out .9s infinite;
+}
+.darkroom-root > .theme-hint .th-dragon::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 228, 166, .5), transparent 62%);
+  opacity: 0; animation: thBurst 3.8s ease-out infinite;
+}
+.darkroom-root > .theme-hint .theme-hint-text {
+  display: inline-flex; align-items: baseline; gap: 7px;
+  line-height: 1; position: relative; z-index: 1;
+}
+.darkroom-root > .theme-hint .theme-hint-text b {
+  font: 600 12.5px/1 var(--font-sans);
+  letter-spacing: .1em;
+  color: #f7efdd;
+  text-shadow: 0 0 12px rgba(255, 224, 160, .35);
+}
+.darkroom-root > .theme-hint .theme-hint-text em {
+  font: 400 7.5px/1 var(--font-mono);
+  font-style: normal; letter-spacing: .22em;
+  color: rgba(196, 186, 160, .58);
+}
+.darkroom-root > .theme-hint .th-dust {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit;
+}
+.darkroom-root > .theme-hint .th-dust i {
+  position: absolute; bottom: 4px;
+  left: calc(8% + var(--di) * 13%);
+  width: 2px; height: 2px; border-radius: 50%;
+  background: #ffe9b8;
+  box-shadow: 0 0 4px rgba(255, 224, 150, .9);
+  opacity: 0;
+  animation: thDust 3.2s linear infinite;
+  animation-delay: calc(var(--di) * -0.45s);
+}
+.darkroom-root > .theme-hint .theme-hint-arrow {
+  position: absolute; left: 100%; top: 50%;
+  width: 30px; height: 18px; margin-top: -9px;
+  margin-left: 4px;
+  display: block;
+  pointer-events: none;
+  transform-origin: left center;
+  animation: hintArrowSlide 1.5s ease-in-out infinite;
+}
+.darkroom-root > .theme-hint.hint-below .theme-hint-arrow {
+  left: auto; right: 12px; top: 100%;
+  margin: 0; transform: rotate(72deg);
+}
+.darkroom-root > .theme-hint .theme-hint-arrow .th-arrow-tail {
+  position: absolute; left: 0; top: 50%; width: 22px; height: 1px; margin-top: -.5px;
+  background: linear-gradient(90deg, rgba(226, 196, 128, 0), rgba(226, 196, 128, .85) 45%, #fff0c8);
+  box-shadow: 0 0 8px rgba(230, 198, 128, .75);
+}
+.darkroom-root > .theme-hint .theme-hint-arrow .th-arrow-tail::after {
+  content: ""; position: absolute; inset: -1px 0;
+  background: linear-gradient(90deg, transparent, #fff6dc, transparent);
+  background-size: 60% 100%;
+  animation: thArrowTail 1.5s linear infinite;
+  filter: blur(.4px);
+}
+.darkroom-root > .theme-hint .theme-hint-arrow .th-arrow-head {
+  position: absolute; right: 0; top: 50%; width: 7px; height: 7px;
+  border-top: 1.5px solid #ffeec4; border-right: 1.5px solid #ffeec4;
+  transform: translateY(-50%) rotate(45deg);
+  filter: drop-shadow(0 0 4px rgba(255, 224, 150, .9));
+  animation: thArrowBlink 1.5s ease-in-out infinite;
+}
+@keyframes hintFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes hintArrowSlide {
+  0%, 100% { translate: 0 0; opacity: .75; }
+  50% { translate: 4px 0; opacity: 1; }
+}
+@keyframes hintBreathe {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -8px 18px rgba(0, 0, 0, .35), 0 2px 4px rgba(0, 0, 0, .28), 0 10px 30px rgba(0, 0, 0, .38), 0 0 16px rgba(201, 168, 96, .12); }
+  50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -8px 18px rgba(0, 0, 0, .35), 0 2px 4px rgba(0, 0, 0, .28), 0 10px 30px rgba(0, 0, 0, .38), 0 0 28px rgba(218, 186, 112, .26); }
+}
+@keyframes thBorderFlow { 0% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+@keyframes thSheen { 0%, 18% { left: -55%; } 55%, 100% { left: 125%; } }
+@keyframes thDrDash { to { stroke-dashoffset: -27; } }
+@keyframes thStarTwinkle { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@keyframes thHalo {
+  0% { transform: scale(.82); opacity: .7; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+@keyframes thBurst {
+  0%, 68% { opacity: 0; transform: scale(.6); }
+  76% { opacity: .85; transform: scale(1.08); }
+  88%, 100% { opacity: 0; transform: scale(1.3); }
+}
+@keyframes thDust {
+  0% { transform: translateY(0) scale(.8); opacity: 0; }
+  15% { opacity: .9; }
+  100% { transform: translateY(-40px) scale(.3); opacity: 0; }
+}
+@keyframes thArrowTail { 0% { background-position: -80% 0; } 100% { background-position: 180% 0; } }
+@keyframes thArrowBlink { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+/* 浅色主题：引导胶囊保持低饱和深灰半透底（暗金流光质感），确保对比度 */
+html[data-theme="prism"] .darkroom-root > .theme-hint,
+html[data-theme="amber"] .darkroom-root > .theme-hint,
+html[data-theme="ocean"] .darkroom-root > .theme-hint,
+html[data-theme="forest"] .darkroom-root > .theme-hint,
+.darkroom-root.is-plain > .theme-hint { filter: drop-shadow(0 10px 22px rgba(15, 23, 42, .2)); }
+html[data-theme="plain"] .darkroom-root > .theme-hint .theme-hint-capsule { background: linear-gradient(135deg, rgba(28, 31, 40, .9), rgba(12, 14, 20, .94)); }
+
+/* ---------- 主题切换居中 Toast 重做（流光扫过 / 切割揭示 / 字距收敛 / 光晕呼吸 / 粒子 / 细线展开） ---------- */
+.darkroom-root > .theme-toast {
+  position: fixed; left: 50%; top: 50%;
+  width: max-content; max-width: calc(100vw - 28px);
+  z-index: 9980;
+  pointer-events: none; user-select: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 7px;
+  padding: clamp(18px, 3vw, 30px) clamp(24px, 6vw, 58px);
+  border: 1px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--signal) 16%, transparent), transparent 62%),
+    color-mix(in srgb, var(--panel) 68%, transparent);
+  color: var(--text);
+  box-shadow: 0 22px 70px rgba(0, 0, 0, .32), 0 0 0 1px color-mix(in srgb, var(--signal) 14%, transparent), 0 0 46px var(--signal-dim);
+  backdrop-filter: blur(18px) saturate(1.2);
+  text-align: center;
+  overflow: hidden;
+  animation: ttFrame var(--toast-total, 960ms) cubic-bezier(.22, .8, .24, 1) both;
+}
+.darkroom-root > .theme-toast .tt-aura {
+  position: absolute; left: 50%; top: 50%; width: 150%; height: 190%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--signal) 26%, transparent) 0%, transparent 58%);
+  opacity: .55; pointer-events: none;
+  animation: ttAura var(--toast-total, 960ms) ease-in-out both;
+}
+.darkroom-root > .theme-toast .tt-beam {
+  position: absolute; top: -20%; bottom: -20%; width: 38%; left: -50%;
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--signal) 34%, transparent) 36%, #fff 50%, color-mix(in srgb, var(--accent2) 40%, transparent) 64%, transparent);
+  transform: skewX(-20deg);
+  opacity: .75; pointer-events: none; mix-blend-mode: screen;
+  animation: ttBeam var(--toast-total, 960ms) cubic-bezier(.3, .1, .2, 1) both;
+}
+.darkroom-root > .theme-toast .tt-particles {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit;
+}
+.darkroom-root > .theme-toast .tt-particles i {
+  position: absolute; left: calc(6% + var(--pi) * 7.6%);
+  top: 62%; width: 3px; height: 3px; border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 8px var(--signal-glow), 0 0 16px var(--signal-dim);
+  opacity: 0;
+  animation: ttParticle calc(var(--toast-total, 960ms) * .82) cubic-bezier(.2, .7, .3, 1) both;
+  animation-delay: calc(var(--pi) * 26ms);
+}
+.darkroom-root > .theme-toast .tt-particles i:nth-child(3n) { width: 2px; height: 2px; background: var(--accent2); }
+.darkroom-root > .theme-toast .tt-particles i:nth-child(even) { top: 36%; }
+.darkroom-root > .theme-toast .tt-name {
+  position: relative; z-index: 2;
+  display: inline-flex; align-items: baseline; justify-content: center;
+  font: 700 clamp(38px, 6.4vw, 78px)/1.02 var(--font-display);
+  letter-spacing: .02em;
+  color: var(--text);
+  text-shadow: 0 0 30px var(--signal-dim), 0 0 60px color-mix(in srgb, var(--signal) 20%, transparent);
+  white-space: nowrap;
+}
+.darkroom-root > .theme-toast .tt-ch {
+  display: inline-block; font-style: normal;
+  opacity: 0;
+  transform: translateY(24px) scale(1.35) rotateX(55deg);
+  filter: blur(8px);
+  animation: ttCharIn calc(var(--toast-total, 960ms) * .46) cubic-bezier(.2, .85, .2, 1) both;
+  animation-delay: calc(var(--ci) * 46ms + 40ms);
+}
+.darkroom-root > .theme-toast .tt-rule {
+  position: relative; z-index: 2;
+  display: block; height: 1px; width: 100%;
+  background: linear-gradient(90deg, transparent, var(--signal) 28%, #fff 50%, var(--signal) 72%, transparent);
+  box-shadow: 0 0 12px var(--signal-glow);
+  transform-origin: center;
+  animation: ttRule var(--toast-total, 960ms) cubic-bezier(.2, .8, .2, 1) both;
+}
+.darkroom-root > .theme-toast .tt-sub {
+  position: relative; z-index: 2;
+  font: 400 clamp(11px, 1.2vw, 13px)/1.4 var(--font-mono);
+  color: var(--muted);
+  letter-spacing: .2em;
+  animation: ttSub var(--toast-total, 960ms) ease both;
+}
+.darkroom-root > .theme-toast .tt-kicker {
+  position: relative; z-index: 2;
+  font: 400 8.5px/1 var(--font-mono);
+  color: color-mix(in srgb, var(--signal) 76%, var(--muted));
+  letter-spacing: .42em;
+  animation: ttSub var(--toast-total, 960ms) ease both;
+}
+@keyframes ttFrame {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.88); clip-path: inset(46% 12% 46% 12% round 26px); }
+  16% { opacity: 1; transform: translate(-50%, -50%) scale(1.02); clip-path: inset(0 0 0 0 round 22px); }
+  22% { transform: translate(-50%, -50%) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -50%) scale(1); clip-path: inset(0 0 0 0 round 22px); }
+  100% { opacity: 0; transform: translate(-50%, -52%) scale(.985); clip-path: inset(0 0 0 0 round 22px); }
+}
+@keyframes ttAura {
+  0%, 100% { opacity: .15; transform: translate(-50%, -50%) scale(.8); }
+  45% { opacity: .7; transform: translate(-50%, -50%) scale(1.06); }
+}
+@keyframes ttBeam {
+  0% { left: -55%; opacity: 0; }
+  12% { opacity: .85; }
+  60% { left: 118%; opacity: .6; }
+  100% { left: 135%; opacity: 0; }
+}
+@keyframes ttCharIn {
+  0% { opacity: 0; transform: translateY(24px) scale(1.35) rotateX(55deg); filter: blur(8px); }
+  55% { opacity: 1; transform: translateY(-2px) scale(1.02) rotateX(0deg); filter: blur(0); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes ttRule {
+  0% { transform: scaleX(0); opacity: 0; }
+  34% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(.72); opacity: .55; }
+}
+@keyframes ttSub {
+  0% { opacity: 0; letter-spacing: .5em; }
+  32% { opacity: 1; }
+  78% { opacity: .95; }
+  100% { opacity: 0; letter-spacing: .28em; }
+}
+@keyframes ttParticle {
+  0% { opacity: 0; transform: translateY(12px) scale(.6); }
+  22% { opacity: .95; }
+  100% { opacity: 0; transform: translateY(calc(-56px - var(--pi) * 4px)) translateX(calc((var(--pi) - 6) * 5px)) scale(.2); }
+}
+html[data-theme="plain"] .darkroom-root > .theme-toast,
+.darkroom-root.is-plain > .theme-toast {
+  background: rgba(255, 255, 255, .9);
+  border-color: #cbd5e1;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .14);
+  backdrop-filter: blur(10px);
+}
+.darkroom-root.is-plain > .theme-toast .tt-name { color: #0f172a; text-shadow: none; }
+.darkroom-root.is-plain > .theme-toast .tt-sub { color: #475569; }
+/* reduced-motion：约 200ms 无缩放 */
+.darkroom-root > .theme-toast.is-reduced { animation: themeToastReduced var(--toast-total, 200ms) ease both; }
+.darkroom-root > .theme-toast.is-reduced .tt-aura,
+.darkroom-root > .theme-toast.is-reduced .tt-beam,
+.darkroom-root > .theme-toast.is-reduced .tt-particles,
+.darkroom-root > .theme-toast.is-reduced .tt-rule { display: none; }
+.darkroom-root > .theme-toast.is-reduced .tt-ch { animation-duration: 200ms; animation-delay: 0ms; animation-name: ttCharFade; }
+.darkroom-root > .theme-toast.is-reduced .tt-sub,
+.darkroom-root > .theme-toast.is-reduced .tt-kicker { animation-duration: 200ms; }
+@keyframes ttCharFade { 0% { opacity: 0; transform: none; filter: none; } 60% { opacity: 1; } 100% { opacity: 1; transform: none; filter: none; } }
+
+/* ---------- 菜单跳转 3D 空间脉冲 scene-pulse ---------- */
+.darkroom-root > .scene-pulse {
+  position: fixed; left: 50%; top: 50%;
+  width: 60px; height: 60px; z-index: 855;
+  pointer-events: none;
+  border: 1px solid var(--signal);
+  border-radius: 14px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 24%, transparent), transparent 68%);
+  box-shadow: 0 0 50px var(--signal-glow), inset 0 0 30px var(--signal-dim);
+  transform: translate(-50%, -50%) rotateX(60deg) rotateZ(0deg) scale(.2);
+  opacity: 0;
+}
+.darkroom-root > .scene-pulse.go { animation: pulse3d .96s var(--spring, cubic-bezier(.2, .9, .2, 1)) both; }
+@keyframes pulse3d {
+  0% { opacity: .95; transform: translate(-50%, -50%) rotateX(70deg) rotateZ(0deg) scale(.2); }
+  60% { opacity: .6; transform: translate(-50%, -50%) rotateX(15deg) rotateZ(120deg) scale(7); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotateX(0deg) rotateZ(180deg) scale(12); }
+}
+.darkroom-root.is-plain > .scene-pulse,
+.darkroom-root.is-focus > .scene-pulse { display: none !important; }
+
+/* ---------- 搜索 / 页面跳转定位高亮 ---------- */
+.is-query-hit {
+  position: relative;
+  animation: queryHitGlow 2.6s cubic-bezier(.2, .7, .2, 1) both;
+  box-shadow: 0 0 0 2px var(--signal), 0 0 22px var(--signal-dim) !important;
+  z-index: 2;
+}
+@keyframes queryHitGlow {
+  0% { box-shadow: 0 0 0 0 var(--signal), 0 0 0 0 var(--signal-dim); background-color: color-mix(in srgb, var(--signal) 32%, transparent); }
+  16% { box-shadow: 0 0 0 2px var(--signal), 0 0 26px var(--signal-dim); background-color: color-mix(in srgb, var(--signal) 22%, transparent); }
+  70% { box-shadow: 0 0 0 2px var(--signal), 0 0 20px var(--signal-dim); background-color: color-mix(in srgb, var(--signal) 14%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent, 0 0 0 transparent; background-color: transparent; }
+}
+
+/* 主题切换冷却 / 专注：新特效同步降级 */
+.darkroom-root.is-focus > .theme-crack-canvas,
+.darkroom-root.is-focus > .scene-pulse { display: none !important; }
+.darkroom-root.is-theme-switching > .theme-crack-canvas { opacity: .5; }
+@media (max-width: 900px) {
+  .darkroom-root > .theme-crack-canvas { display: none !important; }
+  .darkroom-root > .theme-hint .theme-hint-capsule { max-width: calc(100vw - 60px); height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .darkroom-root > .theme-crack-canvas,
+  .darkroom-root > .scene-pulse,
+  .darkroom-root > .theme-hint .th-border,
+  .darkroom-root > .theme-hint .th-sheen,
+  .darkroom-root > .theme-hint .th-dr-spine,
+  .darkroom-root > .theme-hint .th-dr-star,
+  .darkroom-root > .theme-hint .th-halo,
+  .darkroom-root > .theme-hint .th-halo::after,
+  .darkroom-root > .theme-hint .th-dragon::after,
+  .darkroom-root > .theme-hint .th-dust i,
+  .darkroom-root > .theme-hint .theme-hint-arrow,
+  .darkroom-root > .theme-hint .theme-hint-arrow .th-arrow-tail::after,
+  .darkroom-root > .theme-hint .theme-hint-arrow .th-arrow-head,
+  .darkroom-root > .theme-menu .tm-wormhole,
+  .darkroom-root > .theme-menu .tm-wormhole::after,
+  .darkroom-root > .theme-menu .tm-wormhole i,
+  .darkroom-root > .panel-handle.is-guide,
+  .darkroom-root > .panel-handle.is-guide::before {
+    animation: none !important;
+  }
+  .darkroom-root > .theme-hint { animation: none !important; }
+  .darkroom-root > .theme-menu .tm-wormhole { animation: none !important; }
+  .darkroom-root > .theme-toast .tt-shell { animation: none !important; }
+}
+
+/* ============================================================
+   V4 整改：3D 脉冲主题字 / 主题切换演变层 / 能量光束 / 朴素引导粒子
+   ============================================================ */
+
+/* ---------- 切换主题中心文字：3D 旋转放大脉冲（与 Toast 同时长 960ms，参考 preview .scene-pulse / pulse3d） ---------- */
+.darkroom-root > .theme-toast .tt-pulse {
+  position: absolute; left: 50%; top: 50%;
+  width: 0; height: 0; z-index: 1;
+  pointer-events: none;
+  perspective: 560px;
+}
+.darkroom-root > .theme-toast .tt-pulse i {
+  position: absolute; left: 0; top: 0;
+  width: 118px; height: 118px; margin: -59px 0 0 -59px;
+  border: 1px solid var(--signal); border-radius: 18px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 24%, transparent), transparent 68%);
+  box-shadow: 0 0 50px var(--signal-glow), inset 0 0 28px var(--signal-dim);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ttPulse3d var(--toast-total, 960ms) cubic-bezier(.16, 1, .3, 1) both;
+}
+.darkroom-root > .theme-toast .tt-pulse i:nth-child(2) {
+  width: 96px; height: 96px; margin: -48px 0 0 -48px;
+  border-color: var(--accent2); border-radius: 14px;
+  animation-delay: 70ms;
+}
+.darkroom-root > .theme-toast .tt-name {
+  animation: ttName3d var(--toast-total, 960ms) cubic-bezier(.16, 1, .3, 1) both;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+@keyframes ttPulse3d {
+  0% { opacity: .92; transform: rotateX(70deg) rotateZ(0deg) scale(.22); }
+  55% { opacity: .5; transform: rotateX(16deg) rotateZ(130deg) scale(3.4); }
+  100% { opacity: 0; transform: rotateX(0deg) rotateZ(220deg) scale(6.2); }
+}
+@keyframes ttName3d {
+  0% { opacity: .2; transform: perspective(700px) rotateX(46deg) rotateZ(-6deg) scale(.72); filter: blur(6px); }
+  46% { opacity: 1; transform: perspective(700px) rotateX(0deg) rotateZ(0deg) scale(1.08); filter: blur(0); }
+  72% { transform: perspective(700px) rotateX(0deg) rotateZ(0deg) scale(1); opacity: 1; filter: blur(0); }
+}
+html[data-theme="plain"] .darkroom-root > .theme-toast .tt-pulse i {
+  border-color: #111; background: radial-gradient(circle, rgba(17, 17, 17, .16), transparent 68%);
+  box-shadow: 0 0 30px rgba(17, 17, 17, .18), inset 0 0 20px rgba(17, 17, 17, .08);
+}
+
+/* ---------- 12. 主题切换积蓄变过渡层（颜色扩散 + 光环 + 斜向扫光，760ms） ---------- */
+.darkroom-root > .theme-shift {
+  position: fixed; inset: 0; z-index: 942;
+  pointer-events: none; overflow: hidden;
+  contain: strict;
+}
+.theme-shift > i { position: absolute; display: block; pointer-events: none; }
+.theme-shift .ts-veil {
+  left: var(--ts-x, 50%); top: var(--ts-y, 50%);
+  width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ts-color, var(--signal)) 68%, transparent) 0%, color-mix(in srgb, var(--ts-color, var(--signal)) 28%, transparent) 36%, transparent 70%);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: tsVeil 760ms cubic-bezier(.22, .8, .24, 1) both;
+}
+.theme-shift .ts-ring {
+  left: var(--ts-x, 50%); top: var(--ts-y, 50%);
+  width: 160px; height: 160px; margin: -80px 0 0 -80px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--ts-color, var(--signal)) 76%, transparent);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--ts-color, var(--signal)) 42%, transparent), inset 0 0 22px color-mix(in srgb, var(--ts-color, var(--signal)) 26%, transparent);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: tsRing 760ms cubic-bezier(.2, .8, .25, 1) both;
+}
+.theme-shift .ts-sweep {
+  left: -45%; top: -25%; width: 46%; height: 150%;
+  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--ts-color, var(--signal)) 30%, transparent) 38%, color-mix(in srgb, #ffffff 42%, transparent) 52%, color-mix(in srgb, var(--ts-color, var(--signal)) 26%, transparent) 66%, transparent 100%);
+  transform: skewX(-18deg);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: tsSweep 760ms cubic-bezier(.3, .1, .2, 1) both;
+}
+@keyframes tsVeil {
+  0% { opacity: .12; transform: scale(.4); }
+  26% { opacity: .68; }
+  100% { opacity: 0; transform: scale(230); }
+}
+@keyframes tsRing {
+  0% { opacity: 0; transform: scale(.18); }
+  24% { opacity: .95; }
+  100% { opacity: 0; transform: scale(7.5); }
+}
+@keyframes tsSweep {
+  0% { opacity: 0; transform: translateX(0) skewX(-18deg); }
+  18% { opacity: .85; }
+  100% { opacity: 0; transform: translateX(320%) skewX(-18deg); }
+}
+
+/* ---------- 8. 视图切换能量光束（参考 preview .energy-beam / beamFire，0.52s） ---------- */
+.darkroom-root > .energy-beam {
+  position: fixed; height: 3px; margin-top: -1.5px;
+  border-radius: 999px;
+  transform-origin: 0 50%;
+  z-index: 959;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--signal) 55%, transparent) 14%, var(--signal) 46%, #ffffff 56%, var(--accent2) 78%, transparent 100%);
+  box-shadow: 0 0 16px var(--signal-glow), 0 0 38px var(--signal-dim);
+  will-change: clip-path, opacity, filter;
+  animation: beamFire .52s cubic-bezier(.2, .8, .2, 1) both;
+}
+html[data-theme="plain"] .darkroom-root > .energy-beam {
+  background: linear-gradient(90deg, transparent 0%, rgba(37, 99, 235, .4) 14%, #2563eb 46%, #60a5fa 56%, #0ea5e9 78%, transparent 100%);
+  box-shadow: 0 0 12px rgba(37, 99, 235, .4);
+}
+@keyframes beamFire {
+  0% { opacity: 0; clip-path: inset(0 100% 0 0); filter: blur(2px); }
+  20% { opacity: 1; clip-path: inset(0 18% 0 0); filter: blur(0); }
+  58% { opacity: 1; clip-path: inset(0 0 0 0); filter: blur(0); }
+  100% { opacity: 0; clip-path: inset(0 0 0 100%); filter: blur(1px); }
+}
+.darkroom-root.is-focus > .energy-beam { display: none !important; }
+
+/* ---------- 9. 朴素主题首访/首登：去除旧高亮与粒子引导，改为暗房色聚光虚影呼吸闪烁 ---------- */
+.darkroom-root > .sat-dock.is-plain-guide {
+  --pg: #00f0d4;
+  overflow: visible;
+  border-color: rgba(0, 240, 212, .58);
+  animation: plainSpotBreath 2.4s ease-in-out infinite;
+}
+.darkroom-root > .sat-dock.is-plain-guide::before {
+  content: "";
+  position: absolute; inset: -16px -18px;
+  border-radius: 18px;
+  pointer-events: none; z-index: 0;
+  background: radial-gradient(closest-side, rgba(0, 240, 212, .34) 0%, rgba(0, 240, 212, .18) 42%, rgba(0, 240, 212, 0) 78%);
+  filter: blur(5px);
+  animation: plainSpotHalo 2.4s ease-in-out infinite;
+}
+.darkroom-root > .sat-dock.is-plain-guide > * { position: relative; z-index: 1; }
+.darkroom-root > .sat-dock.is-plain-guide .sat-ico#themeOrb {
+  box-shadow: 0 0 0 2px rgba(0, 240, 212, .28), 0 0 14px rgba(0, 240, 212, .62) !important;
+  animation: plainSpotOrb 2.4s ease-in-out infinite;
+}
+@keyframes plainSpotBreath {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(0, 240, 212, 0), 0 0 0 1px rgba(0, 240, 212, .1), 0 14px 44px rgba(0, 0, 0, .36);
+    border-color: rgba(0, 240, 212, .35);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(0, 240, 212, .24), 0 0 24px rgba(0, 240, 212, .5), 0 0 42px rgba(0, 240, 212, .3), 0 14px 44px rgba(0, 0, 0, .36);
+    border-color: rgba(0, 240, 212, .85);
+  }
+}
+@keyframes plainSpotHalo {
+  0%, 100% { opacity: .35; transform: scale(.92); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+@keyframes plainSpotOrb {
+  0%, 100% { filter: brightness(.94); transform: scale(.96); }
+  50% { filter: brightness(1.16); transform: scale(1.08); }
+}
+
+/* ---------- 性能档 eco / reduced-motion：新动效降级 ---------- */
+.darkroom-root[data-perf-level="eco"] > .slip-fx-layer .slip-particle.has-trail::after,
+.darkroom-root[data-perf-level="eco"] .sidebar-ghost .sg-particle.has-trail::after,
+.darkroom-root[data-perf-level="eco"] .sidebar-ghost .sg-sweep,
+.darkroom-root[data-perf-level="eco"] > .theme-menu.is-morphing::after { display: none !important; }
+.darkroom-root[data-perf-level="eco"] > .slip-fx-layer .slip-particle,
+.darkroom-root[data-perf-level="eco"] .sidebar-ghost .sg-particle { filter: none; }
+.darkroom-root[data-perf-level="eco"] .sidebar-ghost .sg-panel { animation-duration: .8s; }
+.darkroom-root[data-perf-level="eco"] > .theme-shift .ts-sweep,
+.darkroom-root[data-perf-level="eco"] > .theme-shift .ts-ring,
+.darkroom-root[data-perf-level="eco"] > .theme-toast .tt-pulse i:nth-child(2) { display: none !important; }
+.darkroom-root.is-theme-switching > .theme-shift .ts-sweep { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .darkroom-root > .theme-toast .tt-pulse { display: none !important; }
+  .darkroom-root > .theme-toast .tt-name { animation: none !important; }
+  .darkroom-root > .theme-shift,
+  .darkroom-root > .energy-beam { display: none !important; }
+  .darkroom-root > .cmdbar.is-returning,
+  .darkroom-root > .telemetry.is-returning,
+  .darkroom-root > .sat-dock.is-returning,
+  .darkroom-root > .cmdbar.is-slipping-out,
+  .darkroom-root > .telemetry.is-slipping-out,
+  .darkroom-root > .sat-dock.is-slipping-out { animation: none !important; }
+  .darkroom-root > .cmdbar.is-returning::after,
+  .darkroom-root > .telemetry.is-returning::after,
+  .darkroom-root > .sat-dock.is-returning::after,
+  .darkroom-root > .theme-menu.is-morphing::after { display: none !important; }
+  .darkroom-root > .theme-menu.is-morphing { animation: none !important; }
+  .darkroom-root > .sat-dock.is-plain-guide,
+  .darkroom-root > .sat-dock.is-plain-guide::before,
+  .darkroom-root > .sat-dock.is-plain-guide .sat-ico#themeOrb { animation: none !important; }
+  .darkroom-root > .sat-dock.is-plain-guide {
+    border-color: rgba(0, 240, 212, .7);
+    box-shadow: 0 0 0 2px rgba(0, 240, 212, .22), 0 0 18px rgba(0, 240, 212, .38), 0 14px 44px rgba(0, 0, 0, .36);
+  }
+  .darkroom-root > .slip-fx-layer { display: none !important; }
+  .darkroom-root > .slip-lock-mask { display: none !important; }
+  .sidebar-ghost,
+  .sidebar-ghost .sg-panel,
+  .sidebar-ghost .sg-head,
+  .sidebar-ghost .sg-nodes,
+  .sidebar-ghost .sg-row,
+  .sidebar-ghost .sg-foot,
+  .sidebar-ghost .sg-btn { animation: none !important; opacity: 1 !important; filter: none !important; transform: none !important; }
+  .sidebar-ghost .sg-halo,
+  .sidebar-ghost .sg-contour,
+  .sidebar-ghost .sg-particles,
+  .sidebar-ghost .sg-sweep { display: none !important; }
+}
+@media (max-width: 900px) {
+  .theme-shift .ts-sweep { display: none; }
+}

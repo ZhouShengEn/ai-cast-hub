@@ -37,9 +37,9 @@
           v-for="conv in conversations"
           :key="conv.id"
           class="group relative cursor-pointer border-l-2 transition-colors"
-          :class="String(conv.id) === String(activeId)
+          :class="[String(conv.id) === String(activeId)
             ? 'bg-primary-50 border-l-primary-600'
-            : 'border-l-transparent hover:bg-surface-50'"
+            : 'border-l-transparent hover:bg-surface-50', { 'is-query-hit': highlightId && String(conv.id) === String(highlightId) }]"
           :data-conversation-item="conv.id"
           @click="editingId === conv.id ? null : $emit('select', conv.id)"
         >
@@ -146,6 +146,8 @@ const props = defineProps({
   conversations: { type: Array, default: () => [] },
   /** 当前选中对话 ID */
   activeId: { type: String, default: null },
+  /** 从全局搜索跳转时的定位高亮对话 ID */
+  highlightId: { type: String, default: null },
 })
 
 const emit = defineEmits(['create', 'select', 'delete', 'rename', 'collapse'])

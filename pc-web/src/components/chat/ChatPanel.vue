@@ -7,6 +7,7 @@
         :mobile="isMobile"
         :conversations="store.sortedConversations"
         :active-id="store.activeConversationId"
+        :highlight-id="convHighlightId"
         @create="handleCreate"
         @select="handleSelect"
         @delete="handleDelete"
@@ -124,7 +125,7 @@
       </div>
 
       <!-- 消息列表 -->
-      <div ref="messageContainer" class="flex-1 overflow-y-auto px-4 py-4 chat-bg-layer" :style="chatBgStyle" :data-chat-dark="chatTheme?.dark ? 'true' : undefined" :data-bubble-style="bubbleStyle">
+      <div ref="messageContainer" class="flex-1 overflow-y-auto px-4 py-4 chat-bg-layer" :style="chatBgStyle" :data-chat-bg="bgId" :data-chat-dark="chatTheme?.dark ? 'true' : undefined" :data-bubble-style="bubbleStyle">
         <div v-if="store.messages.length === 0 && !store.streaming" class="flex flex-col items-center justify-center h-full" :class="chatTheme?.dark ? 'text-gray-300' : 'text-gray-400'">
           <span class="text-5xl mb-4">💬</span>
           <p class="text-lg font-medium mb-1">开始与 AI 对话</p>
@@ -167,7 +168,8 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, inject, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '../../stores/chat'
 import { useDeviceStore } from '../../stores/device'
 import { useUiStore } from '../../stores/ui'
@@ -184,7 +186,48 @@ import TokenUsage from './TokenUsage.vue'
 
 const showToast = inject('showToast', () => {})
 
+const route = useRoute()
+const router = useRouter()
 const store = useChatStore()
+const convHighlightId = ref(null)
+let convHighlightTimer = 0
+function markConvHighlight(id) {
+  clearTimeout(convHighlightTimer)
+  convHighlightId.value = String(id)
+  convHighlightTimer = setTimeout(() => { convHighlightTimer = 0; convHighlightId.value = null }, 2600)
+}
+/** 消费全局搜索的 ?conv=（可选 hl=chat）：选中对应对话、滚动并高亮，再清掉 query。
+ *  等待初始化完成（对话列表异步加载），避免首次进入 /chat 时列表尚未就绪导致定位失败。 */
+async function applyRouteQuery() {
+  const q = route.query || {}
+  const convId = q.conv != null ? String(q.conv) : ''
+  if (!convId) return
+  try {
+    try { await initPromise } catch (_) {}
+    let target = store.sortedConversations.find((c) => String(c.id) === convId) || store.conversations.find((c) => String(c.id) === convId)
+    if (!target && !store.conversations.length) {
+      try {
+        await store.fetchConversations()
+        target = store.sortedConversations.find((c) => String(c.id) === convId) || store.conversations.find((c) => String(c.id) === convId)
+      } catch (_) {}
+    }
+    if (target) {
+      if (String(store.activeConversationId) !== convId) await store.selectConversation(convId)
+      markConvHighlight(convId)
+      if (isMobile.value) showSidebar.value = false
+      await nextTick()
+      const row = document.querySelector(`[data-conversation-item="${String(convId).replace(/["\\]/g, '\\$&')}"]`)
+      row?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    } else {
+      showToast('未找到对应对话', 'info')
+    }
+  } finally {
+    if (route.query && Object.keys(route.query).length) {
+      router.replace({ path: route.path, query: {} }).catch(() => {})
+    }
+  }
+}
+watch(() => [route.query.conv, route.query.hl], () => { applyRouteQuery() })
 const deviceStore = useDeviceStore()
 
 // 窄屏（手机）初始不展开会话列表，直接进入聊天区；点左上角 ▸ 再看列表
@@ -218,8 +261,14 @@ function onBgDocClick(event) {
   if (!bgMenuOpen.value) return
   if (!event.target?.closest?.('[data-chat-bg-menu]')) bgMenuOpen.value = false
 }
-onMounted(() => document.addEventListener('click', onBgDocClick))
-onUnmounted(() => document.removeEventListener('click', onBgDocClick))
+onMounted(() => {
+  document.addEventListener('click', onBgDocClick)
+  applyRouteQuery()
+})
+onUnmounted(() => {
+  clearTimeout(convHighlightTimer)
+  document.removeEventListener('click', onBgDocClick)
+})
 
 /** 已配置 API Key 的厂商列表（模型下拉框状态点 + 配置按钮角标） */
 const configuredProviders = computed(() => {
@@ -384,8 +433,10 @@ async function initialize() {
   loadTokenStats()
   try {
     await store.fetchConversations()
+    const qConv = route.query.conv != null ? String(route.query.conv) : ''
+    const queried = qConv ? store.sortedConversations.find((c) => String(c.id) === qConv) : null
     const primary = store.conversations.find((c) => c.isPrimary || c.is_primary)
-    const first = primary || store.sortedConversations[0]
+    const first = queried || primary || store.sortedConversations[0]
     if (first) await store.selectConversation(first.id)
     const autoModel = pickDefaultModel()
     if (autoModel && store.effectiveModel !== autoModel) {
@@ -397,7 +448,7 @@ async function initialize() {
   }
 }
 
-initialize()
+const initPromise = initialize().catch(() => {})
 
 const chatInputRef = ref(null)
 
