@@ -1349,7 +1349,9 @@ function parentsOf(board) {
   return parents
 }
 
-export function layoutBoard(board) {
+export function layoutBoard(board, opts = {}) {
+  const originX = Number.isFinite(opts?.fixedOrigin?.x) ? opts.fixedOrigin.x : 24
+  const originY = Number.isFinite(opts?.fixedOrigin?.y) ? opts.fixedOrigin.y : 24
   const data = normalizeBoard(board)
   if (!data) return { nodes: [], edges: [], width: 0, height: 0 }
   const byId = new Map(data.nodes.map((n) => [n.id, n]))
@@ -1368,8 +1370,8 @@ export function layoutBoard(board) {
     })
     const minX = Math.min(...nodes.map((n) => n.x))
     const minY = Math.min(...nodes.map((n) => n.y))
-    const dx = 24 - minX
-    const dy = 24 - minY
+    const dx = originX - minX
+    const dy = originY - minY
     for (const n of nodes) {
       n.x = Math.round(n.x + dx)
       n.y = Math.round(n.y + dy)
@@ -1419,8 +1421,8 @@ export function layoutBoard(board) {
   const minX = Math.min(...nodes.map((n) => n.x))
   const minY = Math.min(...nodes.map((n) => n.y))
   for (const n of nodes) {
-    n.x = Math.round(n.x - minX + 24)
-    n.y = Math.round(n.y - minY + 24)
+    n.x = Math.round(n.x - minX + originX)
+    n.y = Math.round(n.y - minY + originY)
   }
   const width = Math.ceil(Math.max(...nodes.map((n) => n.x + n.w)) + 24)
   const height = Math.ceil(Math.max(...nodes.map((n) => n.y + n.h)) + 24)
@@ -2910,7 +2912,7 @@ function nodeDescSvg(n, style, rot, cx, cy, th) {
  */
 export function boardSvg(board, opts = {}) {
   const th = boardTheme(!!opts.themed)
-  const layout = layoutBoard(board)
+  const layout = layoutBoard(board, { fixedOrigin: opts.fixedOrigin })
   if (!layout.nodes.length) return ''
   const { nodes, edges, type } = layout
   const byId = new Map(nodes.map((n) => [n.id, n]))
@@ -3008,6 +3010,11 @@ export function boardSvg(board, opts = {}) {
     const endMarkerId = umlId || markerId
     const endAttr = edge.arrowEnd === false ? '' : ` marker-end="url(#${endMarkerId})"`
     out.push(`<path d="${geo.d}" fill="none" stroke="${esc(color)}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
+    // 文档内展示态：与画板编辑器一致的电流流线与流动信号粒子（CSS 动画 / SMIL，不占 rAF）
+    if (opts.fx) {
+      out.push(`<path class="bg-edge current" d="${geo.d}" fill="none" stroke="var(--signal)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="10 140" pointer-events="none"></path>`)
+      out.push(`<circle class="board-flow-dot" r="2.6" fill="var(--signal)" pointer-events="none"><animateMotion dur="1.8s" repeatCount="indefinite" path="${geo.d}"></animateMotion></circle>`)
+    }
     if (edge.label) {
       const w = Math.round(textWidth(edge.label) + 12)
       const off = edge.labelOffset || { x: 0, y: 0 }

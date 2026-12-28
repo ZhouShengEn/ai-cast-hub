@@ -66,10 +66,10 @@
           </button>
         </div>
 
-        <!-- 操作反馈：浮层显示，不占布局高度 -->
+        <!-- 操作反馈：右下角短暂浮层，2.4s 自动消失，不遮挡工具栏按钮 -->
         <div
           v-if="operationMessage"
-          class="absolute right-2 top-full mt-1 z-20 px-2.5 py-1 rounded-lg shadow-lg text-[11px] pointer-events-none"
+          class="fixed right-4 bottom-4 z-40 px-3 py-1.5 rounded-lg shadow-lg text-[11px] pointer-events-none"
           :class="operationMessage.type === 'error' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'"
         >
           {{ operationMessage.type === 'error' ? '✗' : '✓' }} {{ operationMessage.text }}
@@ -166,7 +166,7 @@
               </div>
               <div class="p-4 font-mono text-[13px] leading-6 text-surface-900">
                 <div
-                  v-for="row in forcedRows"
+                  v-for="row in forcedRows.slice(0, forcedLimit)"
                   :key="`fl-${row.index}`"
                   class="flex items-start"
                   :style="{ paddingLeft: (forcedView.lines[row.index].indent || 0) * 20 + 'px' }"
@@ -195,6 +195,12 @@
                     </template>
                   </span>
                 </div>
+                <button
+                  v-if="forcedRows.length > forcedLimit"
+                  type="button"
+                  class="mt-2 ml-4 text-xs text-sky-600 hover:text-sky-800"
+                  @click="forcedLimit += 300"
+                >▸ 显示更多行（剩余 {{ forcedRows.length - forcedLimit }} 行）</button>
               </div>
 
               <div v-if="forcedView.issues.length" class="mx-4 mb-4 rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden">
@@ -366,7 +372,7 @@
 </template>
 
 <script setup>
-import { computed, inject, reactive, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, reactive, ref, watch } from 'vue'
 import JsonTreeNode from './JsonTreeNode.vue'
 import { copyText } from '../../utils/clipboard'
 import {
@@ -438,6 +444,7 @@ const forcedView = computed(() => (activeParsed.value.ok ? null : forcedResult.v
 
 /** 强制格式化结果折叠信息与可见行 */
 const collapsedForced = reactive(new Set())
+const forcedLimit = ref(300)
 const forcedFoldInfo = computed(() =>
   forcedView.value ? buildForcedFoldInfo(forcedView.value.lines) : []
 )
@@ -505,6 +512,7 @@ const errorContext = computed(() => {
 watch(rawInput, () => {
   forcedResult.value = null
   collapsedForced.clear()
+  forcedLimit.value = 300
 })
 
 function forcedTokenClass(cls) {
@@ -524,15 +532,20 @@ function forcedTokenClass(cls) {
   }
 }
 
-function setOperationMessage(type, text, autoHide = true) {
+function setOperationMessage(type, text) {
   operationMessage.value = { type, text }
   if (opMessageTimer) clearTimeout(opMessageTimer)
-  if (autoHide && type === 'success') {
-    opMessageTimer = setTimeout(() => {
-      operationMessage.value = null
-    }, 4000)
-  }
+  // 所有操作提示（含「已折叠/展开全部节点」等成功提示）均为短暂浮层，绝不常驻遮挡按钮
+  opMessageTimer = setTimeout(() => {
+    opMessageTimer = null
+    operationMessage.value = null
+  }, type === 'error' ? 4000 : 2400)
 }
+onUnmounted(() => {
+  if (opMessageTimer) { clearTimeout(opMessageTimer); opMessageTimer = null }
+  if (copiedTimer) { clearTimeout(copiedTimer); copiedTimer = null }
+  operationMessage.value = null
+})
 
 function togglePath(path) {
   if (collapsed.has(path)) collapsed.delete(path)

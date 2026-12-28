@@ -1,6 +1,14 @@
 <template>
   <div class="darkroom-root" :class="{ 'is-plain': isPlain, 'is-focus': darkroom.focusMode, 'is-theme-switching': darkroom.themeSwitching }" data-darkroom-root :data-perf-level="darkroom.perfLevel">
 
+    <!-- 菜单栏隐藏态的透明扩宽悬浮热区（不改变可见侧栏宽度，悬浮即展开） -->
+    <div
+      v-if="hiddenPanels.rail && !isPlain && !darkroom.focusMode"
+      class="rail-wake"
+      data-darkroom-rail-wake
+      @pointerenter="revealRail"
+    ></div>
+
     <!-- 星尘星光菜单 / 非朴素主题下的星链导航；菜单项与顺序严格来自项目导航配置 -->
     <nav
       ref="railEl"
@@ -372,6 +380,7 @@
       class="panel-handle"
       :class="['handle-' + h.key, h.cls]"
       :data-darkroom-handle="h.key"
+      :data-handle-side="h.side"
       :style="h.style"
       :aria-label="h.label"
       :title="h.label"
@@ -379,7 +388,15 @@
       @focus="onHandleEnter(h.key)"
       @click="onHandleActivate(h.key)"
     >
-      <span class="handle-mark" aria-hidden="true"></span>
+      <span class="ph-particles" aria-hidden="true">
+        <i
+          v-for="n in 6"
+          :key="n"
+          class="ph-particle"
+          :class="'ph-tone-' + ((n - 1) % 4)"
+          :style="{ '--pi': n, '--dx': ((n - 3.5) * 7) + 'px', '--dy': ((n % 2 ? 1 : -1) * 4) + 'px' }"
+        ></i>
+      </span>
     </button>
 
     <button v-if="anyHidden" type="button" class="panel-wake on" data-darkroom-wake title="召回全部隐藏面板" @click="showAllPanels">◇</button>
@@ -468,7 +485,14 @@
       </span>
     </div>
 
-    <!-- 悬浮窗消散/聚合光粒子层：曲线路径收束至最近行程侧边栏 + 入口低亮度脉冲光环（1s） -->
+    <!-- 悬浮窗消散/聚合光粒子：单 Canvas 批量绘制贴形曲线粒子（60fps 合成，0 布局回流）+ 入口脉冲光环 -->
+    <canvas
+      v-if="slipFx.groups.length"
+      ref="slipCanvasEl"
+      class="slip-fx-canvas"
+      data-slip-fx-canvas
+      aria-hidden="true"
+    ></canvas>
     <template v-for="g in slipFx.groups" :key="g.id">
       <div
         class="slip-fx-layer"
@@ -476,15 +500,9 @@
         :data-slip-fx-mode="g.mode"
         :data-slip-fx-seq="g.id"
         :data-slip-target-side="g.side || ''"
+        :data-slip-particles="g.particles.length"
         aria-hidden="true"
       >
-        <i
-          v-for="p in g.particles"
-          :key="p.id"
-          class="slip-particle"
-          :class="['tone-' + p.tone, { 'has-trail': p.trail }]"
-          :style="particleStyle(p)"
-        ></i>
         <span
           v-if="g.pulse"
           class="slip-pulse-ring"
@@ -504,49 +522,6 @@
       :style="lk.style"
       aria-hidden="true"
     ></div>
-
-    <!-- 侧边栏区域悬停：光雾虚影在鼠标当前位置 1s 聚合成实体面板（0–0.25s 聚集 / 0.25–0.6s 清晰 / 0.6–1s 稳定） -->
-    <div
-      v-if="sidebarGhost.visible"
-      class="sidebar-ghost"
-      :class="[
-        'is-' + sidebarGhost.side,
-        'stage-' + sidebarGhost.stage,
-        { 'is-locked': sidebarGhost.locked, 'is-ready': !sidebarGhost.locked, 'is-reduced': sidebarGhost.reduced },
-      ]"
-      :style="{ left: sidebarGhost.x + 'px', top: sidebarGhost.y + 'px', '--sg-seq': sidebarGhost.seq }"
-      :data-sidebar-ghost="sidebarGhost.panelKey"
-      :data-ghost-stage="sidebarGhost.stage"
-      :data-ghost-locked="sidebarGhost.locked ? '1' : '0'"
-      :data-ghost-side="sidebarGhost.side"
-      @pointerdown.stop
-      @pointerenter="onGhostPointerEnter"
-      @pointerleave="onGhostPointerLeave"
-    >
-      <span class="sg-halo" aria-hidden="true"></span>
-      <span class="sg-contour" aria-hidden="true"></span>
-      <span class="sg-particles" aria-hidden="true">
-        <i v-for="p in sidebarGhost.particles" :key="p.id" class="sg-particle" :class="['tone-' + p.tone, { 'has-trail': p.trail }]" :style="particleStyle(p)"></i>
-      </span>
-      <span class="sg-sweep" aria-hidden="true"></span>
-      <div class="sg-panel">
-        <div class="sg-head">
-          <span class="sg-title">{{ displayedTheme.n }} · 行程面板</span>
-          <span class="sg-sub">{{ activeTitle || 'DARKROOM' }}</span>
-        </div>
-        <div class="sg-nodes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="sg-row">
-          <button type="button" class="sg-btn" data-ghost-action="theme" :disabled="sidebarGhost.locked" @click="onGhostAction('theme', $event)">主题矩阵</button>
-          <button type="button" class="sg-btn" data-ghost-action="settings" :disabled="sidebarGhost.locked" @click="onGhostAction('settings', $event)">特效设置</button>
-        </div>
-        <div class="sg-row">
-          <button type="button" class="sg-btn" data-ghost-action="search" :disabled="sidebarGhost.locked" @click="onGhostAction('search')">全局搜索</button>
-          <button type="button" class="sg-btn" data-ghost-action="focus" :disabled="sidebarGhost.locked" @click="onGhostAction('focus')">专注模式</button>
-        </div>
-        <div class="sg-foot"><span>{{ deviceStatusText }}</span><span>{{ sidebarGhost.locked ? '聚合中…' : '已就绪' }}</span></div>
-      </div>
-      <span v-if="sidebarGhost.locked" class="sg-lock" data-ghost-lock aria-disabled="true" title="虚影聚合中，暂不可交互"></span>
-    </div>
 
     <div class="stage-host" :class="{ 'focus-on': darkroom.focusMode }"><slot /></div>
   </div>
@@ -572,13 +547,12 @@ import { useSearchData, buildSearchResults, highlightSegments, extractBoardsFrom
 import { useAuthStore } from '../../stores/auth'
 import { NAV_ITEMS, filterNavItems, findActiveNav } from '../../config/nav'
 import {
-  buildSlipParticles, buildTransformParticles, buildGhostAggregateParticles,
-  particleStyle, pickNearestSidebar,
+  buildSlipParticles, buildTransformParticles,
+  pickNearestExit,
   FLOAT_HANDLE_SIZES, FLOAT_HANDLE_HIT_PAD,
   FLOAT_SLIP_OUT_MS, FLOAT_SLIP_IN_MS,
   FLOAT_PULSE_DELAY_MS, FLOAT_PULSE_MS,
-  FLOAT_GHOST_MS, FLOAT_GHOST_GATHER_MS, FLOAT_GHOST_CLARIFY_MS,
-  FLOAT_SLIP_PARTICLES, FLOAT_GHOST_PARTICLES, FLOAT_MORPH_PARTICLES,
+  FLOAT_SLIP_PARTICLES, FLOAT_MORPH_PARTICLES,
 } from '../../utils/floatSlip'
 
 const props = defineProps({
@@ -795,18 +769,20 @@ const edgeHandles = computed(() => {
     const r = shownRects[key]
     const isGuided = key === 'sat' && guidedSatOn && !normalOn
     if (!r) continue
-    if (key === 'cmd') {
+    // 把手跟随该悬浮窗消散方向对应的边界：光子往哪边收束，召回把手就在哪边出现
+    const exit = pickNearestExit(r, domSidebars(), vw, vh)
+    const side = exit?.side || 'left'
+    const nameMap = { cmd: '顶部搜索胶囊', tm: '底部遥测条', sat: '主题坞' }
+    const label = `沿 ${side} 边界召回${nameMap[key]}（点击或悬停）`
+    const clsSuffix = isGuided ? ' is-guide' : ''
+    if (side === 'top' || side === 'bottom') {
       const w = FLOAT_HANDLE_SIZES.cmd.w
       const cx = clamp(r.left + r.width / 2, w / 2 + 4, Math.max(w / 2 + 4, vw - w / 2 - 4))
-      out.push({ key, label: '召回顶部搜索胶囊（点击或悬停）', cls: '', style: { left: `${Math.round(cx)}px`, width: `${w}px` } })
-    } else if (key === 'tm') {
-      const w = FLOAT_HANDLE_SIZES.tm.w
-      const cx = clamp(r.left + r.width / 2, w / 2 + 4, Math.max(w / 2 + 4, vw - w / 2 - 4))
-      out.push({ key, label: '召回底部遥测条（点击或悬停）', style: { left: `${Math.round(cx)}px`, width: `${w}px` } })
+      out.push({ key, label, side, cls: `is-horizontal is-${side}${clsSuffix}`, style: { left: `${Math.round(cx)}px`, width: `${w}px` } })
     } else {
       const h = FLOAT_HANDLE_SIZES.sat.h
       const cy = clamp(r.top + r.height / 2, h / 2 + 4, Math.max(h / 2 + 4, vh - h / 2 - 4))
-      out.push({ key, label: '召回主题按钮（悬停/点击滑出）', cls: isGuided ? 'is-guide' : '', style: { top: `${Math.round(cy)}px`, height: `${h}px` } })
+      out.push({ key, label, side, cls: `is-vertical is-${side}${clsSuffix}`, style: { top: `${Math.round(cy)}px`, height: `${h}px` } })
     }
   }
   return out
@@ -946,7 +922,13 @@ function go(path, ev) {
   darkroom.railOpen = false
   hoverIndex.value = -1
 }
+/** 菜单栏隐藏态（含点击隐藏）的悬浮/快捷键召回：先取消隐藏，再展开星链 */
+function revealRail() {
+  if (hiddenPanels.value.rail) togglePanel('rail', false)
+  if (!isPlain.value) openRail()
+}
 function openRail() {
+  if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0 }
   if (isPlain.value || darkroom.focusMode) return
   railOpen.value = true
   darkroom.railOpen = true
@@ -1957,6 +1939,7 @@ const floatAutoKeys = () => (isPlain.value ? ['sat'] : ['cmd', 'sat', 'tm'])
 const slipFx = reactive({ seq: 0, groups: [] })
 const slipFxTimers = new Set()
 function clearSlipFx() {
+  stopSlipCanvasLoop()
   for (const id of slipFxTimers) clearTimeout(id)
   slipFxTimers.clear()
   slipFx.groups = []
@@ -2024,7 +2007,9 @@ function domSidebars() {
   return out
 }
 function slipParticleCount() {
-  return darkroom.perfLevel === 'eco' ? Math.max(16, Math.round(FLOAT_SLIP_PARTICLES * 0.5)) : FLOAT_SLIP_PARTICLES
+  if (darkroom.perfLevel === 'eco') return Math.max(24, Math.round(FLOAT_SLIP_PARTICLES * 0.5))
+  // 多窗同时消散时按总量封顶（仍高于上一轮 64 颗/窗），避免同屏数百合成层拖慢交互
+  return slipFx.groups.length > 0 ? 64 : FLOAT_SLIP_PARTICLES
 }
 function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, ttl = FLOAT_SLIP_OUT_MS + 60 }) {
   slipFx.seq += 1
@@ -2034,6 +2019,7 @@ function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, 
     key,
     mode,
     side,
+    start: typeof performance !== 'undefined' ? performance.now() : Date.now(),
     particles,
     pulse: pulse ? { x: pulse.x, y: pulse.y } : null,
     pulseStyle: pulse
@@ -2049,9 +2035,149 @@ function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, 
   const timer = setTimeout(() => {
     slipFxTimers.delete(timer)
     slipFx.groups = slipFx.groups.filter((g) => g.id !== id)
+    if (!slipFx.groups.length) stopSlipCanvasLoop()
   }, ttl)
   slipFxTimers.add(timer)
+  startSlipCanvasLoop()
   return id
+}
+
+/* ---------- 单 Canvas 批量绘制贴形光粒子（消除数百 DOM 合成层，主线程 0 布局回流） ---------- */
+const slipCanvasEl = ref(null)
+let slipRaf = 0
+let slipSprites = null
+let slipSpriteTheme = ''
+const SLIP_FALLBACK_TONES = ['#00f0d4', '#7dd3fc', '#a5b4fc', '#f6d38b']
+function hexToRgb(hex) {
+  const s = String(hex || '').trim()
+  const m = s.match(/^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i)
+  if (m) return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)]
+  const r = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)
+  if (r) return [Number(r[1]), Number(r[2]), Number(r[3])]
+  return null
+}
+function mixSlipColor(a, b, ratio) {
+  const c1 = hexToRgb(a)
+  const c2 = hexToRgb(b)
+  if (!c1 || !c2) return b
+  return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * ratio)}, ${Math.round(c1[1] + (c2[1] - c1[1]) * ratio)}, ${Math.round(c1[2] + (c2[2] - c1[2]) * ratio)})`
+}
+function rgbaSlipColor(col, alpha) {
+  const c = hexToRgb(col)
+  return c ? `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha})` : `rgba(0, 240, 212, ${alpha})`
+}
+function ensureSlipSprites() {
+  const theme = typeof document !== 'undefined' ? document.documentElement.dataset.theme || '' : ''
+  let sig = '#00f0d4'
+  let amber = '#f6d38b'
+  if (typeof document !== 'undefined') {
+    const cs = getComputedStyle(document.documentElement)
+    sig = cs.getPropertyValue('--signal').trim() || sig
+    amber = cs.getPropertyValue('--amber').trim() || amber
+  }
+  const cacheKey = `${theme}|${sig}|${amber}`
+  if (slipSprites && slipSpriteTheme === cacheKey) return slipSprites
+  const colors = [sig, mixSlipColor(sig, SLIP_FALLBACK_TONES[1], 0.45), mixSlipColor(sig, SLIP_FALLBACK_TONES[2], 0.38), amber]
+  slipSprites = colors.map((col) => {
+    const c = document.createElement('canvas')
+    c.width = 20
+    c.height = 20
+    const x = c.getContext('2d')
+    const g = x.createRadialGradient(10, 10, 0, 10, 10, 10)
+    g.addColorStop(0, 'rgba(255, 255, 255, .95)')
+    g.addColorStop(0.28, col)
+    g.addColorStop(0.58, rgbaSlipColor(col, 0.34))
+    g.addColorStop(1, rgbaSlipColor(col, 0))
+    x.fillStyle = g
+    x.fillRect(0, 0, 20, 20)
+    return c
+  })
+  slipSpriteTheme = cacheKey
+  return slipSprites
+}
+function slipBezier(t, p1, p2) {
+  const u = 1 - t
+  return 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t
+}
+function slipEase(x) {
+  let t = x
+  for (let i = 0; i < 5; i++) {
+    const e = slipBezier(t, 0.34, 0.24) - x
+    const d = 3 * (1 - t) * (1 - t) * 0.34 + 6 * (1 - t) * t * (0.24 - 0.34) + 3 * t * t * (1 - 0.24)
+    if (Math.abs(d) < 1e-5) break
+    t = Math.min(1, Math.max(0, t - e / d))
+  }
+  return slipBezier(t, 0.02, 1)
+}
+function renderSlipCanvas(now) {
+  slipRaf = 0
+  const canvas = slipCanvasEl.value
+  if (!canvas || !slipFx.groups.length) return
+  const dpr = Math.min(2, window.devicePixelRatio || 1)
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
+    canvas.width = Math.round(vw * dpr)
+    canvas.height = Math.round(vh * dpr)
+  }
+  const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true })
+  if (!ctx) return
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, vw, vh)
+  const sprites = ensureSlipSprites()
+  const eco = darkroom.perfLevel === 'eco'
+  for (const g of slipFx.groups) {
+    const elapsed = now - (g.start || now)
+    const reverse = g.mode === 'in'
+    for (const p of g.particles) {
+      const t = (elapsed - p.delay) / p.duration
+      if (t < 0 || t > 1) continue
+      const u = slipEase(t)
+      const inv = 1 - u
+      const sx = reverse ? p.ex : p.x
+      const sy = reverse ? p.ey : p.y
+      const ex = reverse ? p.x : p.ex
+      const ey = reverse ? p.y : p.ey
+      const x = inv * inv * sx + 2 * inv * u * p.cx + u * u * ex
+      const y = inv * inv * sy + 2 * inv * u * p.cy + u * u * ey
+      let alpha = p.opacity
+      if (t < 0.1) alpha *= t / 0.1
+      else if (t > 0.8) alpha *= Math.max(0, (1 - t) / 0.2) * 0.88
+      let scale = 1
+      if (t < 0.1) scale = 0.72 + 0.44 * (t / 0.1)
+      else if (t < 0.3) scale = 1.16 - 0.14 * ((t - 0.1) / 0.2)
+      else if (t < 0.8) scale = 1.02 - 0.08 * ((t - 0.3) / 0.5)
+      else scale = 0.94 - 0.74 * ((t - 0.8) / 0.2)
+      const size = Math.max(3, Math.round(p.size * scale * 2.4))
+      if (alpha < 0.02) continue
+      const px = Math.round(x - size / 2)
+      const py = Math.round(y - size / 2)
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
+      ctx.drawImage(sprites[p.tone], px, py, size, size)
+      if (p.trail && !eco && slipFx.groups.length === 1 && t > 0.12) {
+        const tu = slipEase(Math.max(0, t - 0.05))
+        const ti = 1 - tu
+        const tx = ti * ti * sx + 2 * ti * tu * p.cx + tu * tu * ex
+        const ty = ti * ti * sy + 2 * ti * tu * p.cy + tu * tu * ey
+        const ts = Math.max(2, Math.round(size * 0.84))
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.28))
+        ctx.drawImage(sprites[p.tone], Math.round(tx - ts / 2), Math.round(ty - ts / 2), ts, ts)
+      }
+    }
+  }
+  ctx.globalAlpha = 1
+  if (slipFx.groups.length) slipRaf = requestAnimationFrame(renderSlipCanvas)
+}
+function startSlipCanvasLoop() {
+  if (!slipRaf && !isReducedMotion()) slipRaf = requestAnimationFrame(renderSlipCanvas)
+}
+function stopSlipCanvasLoop() {
+  if (slipRaf) { cancelAnimationFrame(slipRaf); slipRaf = 0 }
+  const c = slipCanvasEl.value
+  if (c) {
+    const ctx = c.getContext('2d')
+    if (ctx) ctx.clearRect(0, 0, c.width, c.height)
+  }
 }
 
 function ensurePanelVisible(key, opts = {}) {
@@ -2085,8 +2211,8 @@ function ensurePanelVisible(key, opts = {}) {
             seed: 421 + (slipFx.seq + 1) * 37,
             reverse: true,
           })
-          const target = pickNearestSidebar(r, sidebars)
-          pushSlipGroup({ key, mode: 'in', particles, side: target?.side || '', pulse: null, ttl: FLOAT_SLIP_IN_MS + 120 })
+          const target = pickNearestExit(r, sidebars, vw, vh)
+          pushSlipGroup({ key, mode: 'in', particles, side: target?.side || '', pulse: null, ttl: FLOAT_SLIP_IN_MS + 100 })
         }
       }
       slipKeyTimer(key, () => { returning[key] = false }, FLOAT_SLIP_IN_MS)
@@ -2138,7 +2264,7 @@ function slipPanel(key, opts = {}) {
     count: slipParticleCount(),
     seed: 1337 + (slipFx.seq + 1) * 97,
   })
-  const target = pickNearestSidebar(rect, sidebars) || (particles[0] ? { side: '' } : null)
+  const target = pickNearestExit(rect, sidebars, vw, vh) || (particles[0] ? { side: '' } : null)
   const first = particles[0]
   const pulse = opts.noPulse || !first
     ? null
@@ -2149,7 +2275,7 @@ function slipPanel(key, opts = {}) {
     particles,
     side: target?.side || '',
     pulse,
-    ttl: FLOAT_SLIP_OUT_MS + 120,
+    ttl: FLOAT_SLIP_OUT_MS + 100,
   })
   slipped[key] = true
   returning[key] = false
@@ -2220,168 +2346,6 @@ watch(() => darkroom.hiddenPanels, () => {
   }
 }, { deep: true })
 
-/* ---------- 侧边栏区域悬停：光雾虚影 1s 聚合成实体面板（锁定至稳定后解锁） ---------- */
-const GHOST_W = 236
-const GHOST_H = 170
-const sidebarGhost = reactive({
-  visible: false,
-  locked: false,
-  stage: 0,
-  reduced: false,
-  x: 0,
-  y: 0,
-  side: 'left',
-  panelKey: 'sat',
-  seq: 0,
-  particles: [],
-})
-let ghostLastRect = { left: 0, top: 0, right: GHOST_W, bottom: GHOST_H, width: GHOST_W, height: GHOST_H }
-let ghostHideTimer = 0
-let ghostSuppressUntil = 0
-const ghostTimers = new Set()
-function clearGhostTimers() {
-  for (const id of ghostTimers) clearTimeout(id)
-  ghostTimers.clear()
-}
-function ghostTimer(fn, ms) {
-  const id = setTimeout(() => {
-    ghostTimers.delete(id)
-    try { fn() } catch (_) {}
-  }, ms)
-  ghostTimers.add(id)
-  return id
-}
-function pointInRect(r, x, y, pad = 0) {
-  return !!r && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad
-}
-function hideSidebarGhost(immediate = false) {
-  if (ghostHideTimer) { clearTimeout(ghostHideTimer); ghostHideTimer = 0 }
-  clearGhostTimers()
-  if (!sidebarGhost.visible) return
-  const finish = () => {
-    clearGhostTimers()
-    sidebarGhost.visible = false
-    sidebarGhost.locked = false
-    sidebarGhost.stage = 0
-    sidebarGhost.particles = []
-  }
-  if (immediate || sidebarGhost.reduced) finish()
-  else ghostHideTimer = setTimeout(() => { ghostHideTimer = 0; finish() }, 160)
-}
-function ghostPosFor(e, side) {
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  // 在鼠标当前位置旁侧出现（不遮住指针，避免阻断侧栏自身点击）；平滑吸附并限制在视口内
-  const x = side === 'right'
-    ? clamp(e.clientX - GHOST_W - 14, 8, Math.max(8, vw - GHOST_W - 8))
-    : clamp(e.clientX + 14, 8, Math.max(8, vw - GHOST_W - 8))
-  const y = clamp(e.clientY - 22, 8, Math.max(8, vh - GHOST_H - 8))
-  return { x, y }
-}
-function startSidebarGhost(e, sb) {
-  const reduced = isReducedMotion()
-  const pos = ghostPosFor(e, sb.side)
-  sidebarGhost.seq += 1
-  sidebarGhost.side = sb.side
-  sidebarGhost.reduced = reduced
-  sidebarGhost.locked = !reduced
-  sidebarGhost.stage = reduced ? 3 : 0
-  sidebarGhost.x = pos.x
-  sidebarGhost.y = pos.y
-  sidebarGhost.panelKey = 'sat'
-  sidebarGhost.visible = true
-  ghostLastRect = { left: pos.x, top: pos.y, right: pos.x + GHOST_W, bottom: pos.y + GHOST_H, width: GHOST_W, height: GHOST_H }
-  sidebarGhost.particles = reduced
-    ? []
-    : buildGhostAggregateParticles({
-        rect: ghostLastRect,
-        count: darkroom.perfLevel === 'eco' ? 8 : FLOAT_GHOST_PARTICLES,
-        seed: 97 + sidebarGhost.seq * 31,
-      })
-  clearGhostTimers()
-  if (!reduced) {
-    // 0–0.25s 粒子聚集/轮廓虚影 → 0.25–0.6s 清晰/流光 → 0.6–1s 稳定并解锁交互
-    ghostTimer(() => { if (sidebarGhost.visible) sidebarGhost.stage = 1 }, FLOAT_GHOST_GATHER_MS)
-    ghostTimer(() => { if (sidebarGhost.visible) sidebarGhost.stage = 2 }, FLOAT_GHOST_CLARIFY_MS)
-    ghostTimer(() => {
-      if (!sidebarGhost.visible) return
-      sidebarGhost.stage = 3
-      sidebarGhost.locked = false
-    }, FLOAT_GHOST_MS)
-  }
-}
-function updateSidebarGhostPos(e) {
-  if (!sidebarGhost.visible) return
-  const pos = ghostPosFor(e, sidebarGhost.side)
-  if (Math.abs(pos.x - sidebarGhost.x) > 0.5 || Math.abs(pos.y - sidebarGhost.y) > 0.5) {
-    sidebarGhost.x = pos.x
-    sidebarGhost.y = pos.y
-    ghostLastRect = { left: pos.x, top: pos.y, right: pos.x + GHOST_W, bottom: pos.y + GHOST_H, width: GHOST_W, height: GHOST_H }
-  }
-}
-function ghostAllowed() {
-  if (typeof window === 'undefined' || window.innerWidth <= 900) return false
-  if (darkroom.focusMode || darkroom.boardOpen) return false
-  if (themeMenuOpen.value || settingsOpen.value || userMenuOpen.value || searchOpen.value) return false
-  if (railDrag || rootDrag || dragState || themeBtnDrag) return false
-  return true
-}
-function findSidebarAt(x, y) {
-  for (const sb of domSidebars()) {
-    if (pointInRect(sb.rect, x, y, 0)) return sb
-  }
-  return null
-}
-function updateSidebarGhostFromPointer(e) {
-  if (!e || typeof e.clientX !== 'number') return
-  if (typeof performance !== 'undefined' && performance.now() < ghostSuppressUntil) {
-    if (sidebarGhost.visible) hideSidebarGhost()
-    return
-  }
-  if (!ghostAllowed()) {
-    if (sidebarGhost.visible) hideSidebarGhost()
-    return
-  }
-  const t = e.target
-  if (t && t.closest && t.closest('.sidebar-ghost')) return
-  if (t && t.closest && t.closest('[data-darkroom-cmd], [data-darkroom-sat], [data-darkroom-tm], .cmdbar, .sat-dock, .telemetry, .theme-menu, .settings-menu, .user-menu, .cmd-drop')) {
-    if (sidebarGhost.visible) hideSidebarGhost()
-    return
-  }
-  const sb = findSidebarAt(e.clientX, e.clientY)
-  if (sb) {
-    if (!sidebarGhost.visible) startSidebarGhost(e, sb)
-    else updateSidebarGhostPos(e)
-    return
-  }
-  if (sidebarGhost.visible && pointInRect(ghostLastRect, e.clientX, e.clientY, 4)) return
-  if (sidebarGhost.visible) hideSidebarGhost()
-}
-function onGhostPointerEnter() {
-  if (ghostHideTimer) { clearTimeout(ghostHideTimer); ghostHideTimer = 0 }
-}
-function onGhostPointerLeave() {}
-function onGhostAction(which, ev) {
-  if (sidebarGhost.locked) return
-  hideSidebarGhost(true)
-  if (which === 'theme') {
-    ensurePanelVisible('sat')
-    const btn = satEl.value?.querySelector?.('[data-darkroom-theme-btn]') || satEl.value
-    openThemeMenu({ fromButton: true, originEl: btn })
-  } else if (which === 'settings') {
-    ensurePanelVisible('sat')
-    openSettingsMenu()
-  } else if (which === 'search') {
-    ensurePanelVisible('cmd')
-    nextTick(() => {
-      searchInputEl.value?.focus?.()
-      onSearchFocus()
-    })
-  } else if (which === 'focus') {
-    toggleFocus()
-  }
-}
-
 /* ---------- 主题按钮点击：主题坞 ↔ 主题矩阵的光粒子转化（1s 无位移） ---------- */
 const themeMorph = reactive({ menuIn: false, menuOut: false, satHidden: false, seq: 0 })
 let themeMorphInTimer = 0
@@ -2422,10 +2386,10 @@ function playThemeMorphIn(originRect) {
     const particles = buildTransformParticles({
       fromRect: origin,
       toRect,
-      count: darkroom.perfLevel === 'eco' ? Math.max(16, Math.round(FLOAT_MORPH_PARTICLES * 0.5)) : FLOAT_MORPH_PARTICLES,
+      count: darkroom.perfLevel === 'eco' ? Math.max(24, Math.round(FLOAT_MORPH_PARTICLES * 0.5)) : FLOAT_MORPH_PARTICLES,
       seed: 311 + seq * 17,
     })
-    pushSlipGroup({ key: 'theme', mode: 'morph-in', particles, side: 'menu', pulse: null, ttl: FLOAT_SLIP_OUT_MS + 120 })
+    pushSlipGroup({ key: 'theme', mode: 'morph-in', particles, side: 'menu', pulse: null, ttl: FLOAT_SLIP_OUT_MS + 100 })
   })
 }
 /** 主题矩阵 → 光粒子 → 原悬浮窗（鼠标移出/关闭后自动浮现） */
@@ -2449,7 +2413,7 @@ function playThemeMorphOut(menuRect) {
     count: darkroom.perfLevel === 'eco' ? Math.max(16, Math.round(FLOAT_MORPH_PARTICLES * 0.5)) : FLOAT_MORPH_PARTICLES,
     seed: 733 + seq * 13,
   })
-  pushSlipGroup({ key: 'theme', mode: 'morph-out', particles, side: 'menu', pulse: null, ttl: FLOAT_SLIP_IN_MS + 120 })
+  pushSlipGroup({ key: 'theme', mode: 'morph-out', particles, side: 'menu', pulse: null, ttl: FLOAT_SLIP_IN_MS + 100 })
 }
 
 /* ---------- 全局指针事件（rAF 节流）：拖拽 / 自动隐藏 / 关闭弹层 ---------- */
@@ -2559,8 +2523,6 @@ function processGlobalPointerMove() {
       d.el.style.top = clamp(d.oy + dy, 0, Math.max(0, window.innerHeight - d.h)) + 'px'
     }
   }
-  if (!railDrag && !rootDrag && !dragState && !themeBtnDrag) updateSidebarGhostFromPointer(e)
-  else if (sidebarGhost.visible) hideSidebarGhost()
   if (themeMenuOpen.value && !themeMorph.menuIn && !isAnyDragging()) {
     if (pointerInThemeRegion(e)) {
       if (themeCloseTimer) { clearTimeout(themeCloseTimer); themeCloseTimer = 0 }
@@ -2818,6 +2780,26 @@ function onGlobalKeydown(e) {
     toggleFocus()
     return
   }
+  // Alt+Q：快速展示顶部悬浮窗并聚焦搜索框，可直接输入内容检索
+  if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'q' || e.key === 'Q' || e.code === 'KeyQ')) {
+    e.preventDefault()
+    if (darkroom.focusMode) setFocusMode(false)
+    closeThemeMenu(); closeSettingsMenu(); closeUserMenu()
+    ensurePanelVisible('cmd')
+    nextTick(() => {
+      searchInputEl.value?.focus?.()
+      onSearchFocus()
+    })
+    return
+  }
+  // Alt+M：快速展示菜单栏（暗房展开星链侧栏；朴素显示侧栏目录）
+  if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyM')) {
+    e.preventDefault()
+    if (darkroom.focusMode) setFocusMode(false)
+    closeThemeMenu(); closeSettingsMenu(); closeUserMenu()
+    revealRail()
+    return
+  }
   if (e.key !== 'Escape') return
   if (darkroom.welcomeVisible) dismissHint()
   if (searchOpen.value) { closeSearch(); return }
@@ -2835,10 +2817,7 @@ function onGlobalKeydown(e) {
 function onDocPointerDown(e) {
   const t = e.target
   if (darkroom.welcomeVisible) dismissHint()
-  if (typeof performance !== 'undefined') ghostSuppressUntil = performance.now() + 420
-  if (sidebarGhost.visible && !(t && t.closest && t.closest('.sidebar-ghost'))) hideSidebarGhost(true)
   if (!t || !t.closest) return
-  if (t.closest('.sidebar-ghost')) return
   if (t.closest('[data-darkroom-cmd]')) {
     // 点击输入框/按钮不强制关闭搜索，保持胶囊交互
   } else if (searchOpen.value) {
@@ -2937,7 +2916,6 @@ watch(() => darkroom.focusMode, (on) => {
     stopCrack(true)
     cancelGuideAssist()
     stopPlainGuide()
-    hideSidebarGhost(true)
     closeThemeMenu(); closeSettingsMenu(); closeUserMenu()
   } else {
     if (railOpen.value) startDust()
@@ -2959,7 +2937,7 @@ watch(() => railOpen.value, (open) => {
   }
 })
 watch(() => darkroom.boardOpen, (open) => {
-  if (open) { dismissHint(); hideThemeToast(); hideSidebarGhost(true); closeUserMenu() }
+  if (open) { dismissHint(); hideThemeToast(); closeUserMenu() }
 })
 watch(() => auth.isLoggedIn, () => { consumeLoginHint(); scheduleHintSettle() })
 watch(() => route.fullPath, () => {
@@ -2970,7 +2948,6 @@ watch(() => route.fullPath, () => {
   subOpen.value = false
   hoverIndex.value = -1
   clearThemeHoverTimers()
-  hideSidebarGhost(true)
   closeThemeMenu(); closeSettingsMenu(); closeUserMenu()
   if (typeof window !== 'undefined' && window.innerWidth <= 900) {
     railOpen.value = false
@@ -3057,24 +3034,11 @@ onMounted(() => {
       floatSlipInMs: FLOAT_SLIP_IN_MS,
       floatPulseDelayMs: FLOAT_PULSE_DELAY_MS,
       floatPulseMs: FLOAT_PULSE_MS,
-      floatGhostMs: FLOAT_GHOST_MS,
-      floatGhostGatherMs: FLOAT_GHOST_GATHER_MS,
-      floatGhostClarifyMs: FLOAT_GHOST_CLARIFY_MS,
       floatSlipParticles: FLOAT_SLIP_PARTICLES,
       floatHandleSizes: { ...FLOAT_HANDLE_SIZES },
       floatHandleHitPad: FLOAT_HANDLE_HIT_PAD,
       returning: { ...returning },
       slippingOut: { ...slippingOut },
-      sidebarGhost: {
-        visible: sidebarGhost.visible,
-        locked: sidebarGhost.locked,
-        stage: sidebarGhost.stage,
-        side: sidebarGhost.side,
-        x: Math.round(sidebarGhost.x),
-        y: Math.round(sidebarGhost.y),
-        particles: sidebarGhost.particles.length,
-        reduced: sidebarGhost.reduced,
-      },
       themeMorph: { ...themeMorph },
       toastTotalMs: toast.totalMs,
       toastTiming: { inMs: toast.inMs, outMs: toast.outMs },
@@ -3108,8 +3072,6 @@ onUnmounted(() => {
   hideThemeToast()
   clearThemeHoverTimers()
   clearShellTimers()
-  hideSidebarGhost(true)
-  clearGhostTimers()
   clearThemeMorphTimers()
   for (const key of ['cmd', 'sat', 'tm']) {
     clearSlipKeyTimers(key)

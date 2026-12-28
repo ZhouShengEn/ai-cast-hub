@@ -36,7 +36,7 @@
 
     <template v-if="!isCollapsed">
       <JsonTreeNode
-        v-for="entry in node.entries"
+        v-for="entry in visibleEntries"
         :key="entry.node.path"
         :node="entry.node"
         :key-text="entry.keyText"
@@ -44,6 +44,13 @@
         :collapsed="collapsed"
         @toggle="$emit('toggle', $event)"
       />
+      <button
+        v-if="hasMore"
+        type="button"
+        class="leading-6 text-[11px] text-sky-600 hover:text-sky-800 font-sans"
+        :style="{ paddingLeft: depth * 18 + 16 + 'px' }"
+        @click.stop="showMore"
+      >▸ 显示更多（剩余 {{ node.entries.length - limit }} 项）</button>
       <div
         class="leading-6 whitespace-pre text-gray-600"
         :style="{ paddingLeft: depth * 18 + 16 + 'px' }"
@@ -55,7 +62,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   node: { type: Object, required: true },
@@ -65,6 +72,13 @@ const props = defineProps({
 })
 
 defineEmits(['toggle'])
+
+const CHILD_STEP = 40
+const limit = ref(CHILD_STEP)
+const visibleEntries = computed(() => (props.node.entries || []).slice(0, limit.value))
+const hasMore = computed(() => (props.node.entries?.length || 0) > limit.value)
+function showMore() { limit.value += CHILD_STEP }
+watch(() => props.node.path, () => { limit.value = CHILD_STEP })
 
 const isArray = computed(() => props.node.kind === 'array')
 const isCollapsed = computed(() => props.collapsed.has(props.node.path))

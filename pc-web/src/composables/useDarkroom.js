@@ -35,8 +35,8 @@ export const FX_DEFAULTS = {
 }
 
 export const PERF_LEVELS = {
-  ultra: { particles: 48, radius: 130, interval: 32, idle: 560 },
-  balanced: { particles: 26, radius: 110, interval: 48, idle: 380 },
+  ultra: { particles: 40, radius: 130, interval: 72, idle: 560 },
+  balanced: { particles: 18, radius: 120, interval: 110, idle: 380 },
   eco: { particles: 0, radius: 0, interval: 200, idle: 0 },
 }
 
@@ -169,9 +169,9 @@ function writeJson(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch (_) {}
 }
 
-/** 首次访问（无主题记录）默认朴素主题；已有记录则按已选主题进入 */
+/** 首次访问（无主题记录）默认暗房主题；已有记录则按已选主题进入 */
 export function resolveInitialTheme(stored) {
-  return stored && THEMES.some((t) => t.k === stored) ? stored : 'plain'
+  return stored && THEMES.some((t) => t.k === stored) ? stored : 'darkroom'
 }
 
 /** 首次访问且尚未关闭过引导时才展示新手提示 */

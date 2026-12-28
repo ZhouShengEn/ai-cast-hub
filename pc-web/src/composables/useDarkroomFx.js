@@ -180,13 +180,13 @@ export function useDarkroomFx() {
     canvas.className = `fx-layer fx-${kind}-canvas`
     canvas.setAttribute('aria-hidden', 'true')
     canvas.setAttribute(`data-fx-${kind}`, '')
-    const dpr = getDpr()
+    const dpr = getDpr() * (kind === 'field' ? 0.6 : 1)
     canvas.width = Math.max(1, Math.round(window.innerWidth * dpr))
     canvas.height = Math.max(1, Math.round(window.innerHeight * dpr))
     canvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;display:block;'
     document.body.appendChild(canvas)
     const ctx = (() => {
-      try { return canvas.getContext('2d') } catch (_) { return null }
+      try { return canvas.getContext('2d', { alpha: true, desynchronized: true }) } catch (_) { return null }
     })()
     if (ctx) {
       try { ctx.setTransform(dpr, 0, 0, dpr, 0, 0) } catch (_) {}
@@ -230,7 +230,7 @@ export function useDarkroomFx() {
     spotlightEl.className = 'fx-layer fx-spotlight'
     spotlightEl.setAttribute('data-fx-spotlight', '')
     spotlightEl.setAttribute('aria-hidden', 'true')
-    spotlightEl.style.cssText = 'position:fixed;left:0;top:0;width:220px;height:220px;margin:-110px 0 0 -110px;pointer-events:none;z-index:9989;border-radius:50%;opacity:0;transition:opacity .16s ease;'
+    spotlightEl.style.cssText = 'position:fixed;left:0;top:0;width:132px;height:132px;pointer-events:none;z-index:9989;border-radius:50%;opacity:0;will-change:transform,opacity;transition:opacity .16s ease;transform:translate3d(-200px,-200px,0);'
     document.body.appendChild(spotlightEl)
   }
   function hideSpotlight() {
@@ -260,6 +260,7 @@ export function useDarkroomFx() {
   }
 
   function resetTilt() {
+    lastTiltKey = ''
     if (stageEl) {
       stageEl.classList.remove('fx-tilting')
       stageEl.style.removeProperty('--fx-prx')
@@ -285,13 +286,14 @@ export function useDarkroomFx() {
     W = window.innerWidth
     H = window.innerHeight
     const dpr = getDpr()
-    for (const c of [fieldCanvas, beamCanvas]) {
+    for (const [kind, c] of [['field', fieldCanvas], ['beam', beamCanvas]]) {
       if (!c) continue
-      c.width = Math.max(1, Math.round(W * dpr))
-      c.height = Math.max(1, Math.round(H * dpr))
+      const scale = kind === 'field' ? 0.6 : 1
+      c.width = Math.max(1, Math.round(W * dpr * scale))
+      c.height = Math.max(1, Math.round(H * dpr * scale))
       try {
         const cx = c.getContext('2d')
-        if (cx) cx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        if (cx) cx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0)
       } catch (_) {}
     }
     const cfg = PERF_LEVELS[darkroom.perfLevel || 'balanced'] || PERF_LEVELS.balanced
@@ -416,6 +418,8 @@ export function useDarkroomFx() {
     ctx.globalAlpha = 1
   }
 
+  let lastTiltAt = 0
+  let lastTiltKey = ''
   function applyTilt() {
     if (!stageEl || !stageEl.isConnected) {
       stageEl = document.querySelector('.darkroom-root .stage-host')
@@ -426,7 +430,24 @@ export function useDarkroomFx() {
       if (stageEl.classList.contains('fx-tilting')) resetTilt()
       return
     }
+    // 整页 3D 投影会触发大面积重栅格：balanced/eco 仅在鼠标停稳后做一次轻微倾斜，ultra 保持连续
+    const now = performance.now()
+    if (darkroom.perfLevel !== 'ultra') {
+      if (now - lastMoveAt < 160) {
+        if (stageEl.classList.contains('fx-tilting')) resetTilt()
+        return
+      }
+    } else if (trail.length > 1) {
+      const a = trail[trail.length - 2]
+      const b = trail[trail.length - 1]
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 24) return
+    }
+    if (now - lastTiltAt < 220) return
     const { rx, ry } = computeTiltAngles(mouse.x < 0 ? W / 2 : mouse.x, mouse.y < 0 ? H / 2 : mouse.y, W, H)
+    const key = `${Math.round(rx * 2)}:${Math.round(ry * 2)}`
+    if (key === lastTiltKey) return
+    lastTiltAt = now
+    lastTiltKey = key
     stageEl.classList.add('fx-tilting')
     stageEl.style.setProperty('--fx-prx', `${rx}deg`)
     stageEl.style.setProperty('--fx-pry', `${ry}deg`)
@@ -479,8 +500,7 @@ export function useDarkroomFx() {
     ensureSpotlight()
     if (!spotlightEl) return
     spotlightEl.style.display = 'block'
-    spotlightEl.style.left = `${x}px`
-    spotlightEl.style.top = `${y}px`
+    spotlightEl.style.transform = `translate3d(${Math.round(x - 66)}px, ${Math.round(y - 66)}px, 0)`
     spotlightEl.style.opacity = '1'
   }
 
@@ -530,7 +550,9 @@ export function useDarkroomFx() {
       return
     }
     const cfg = PERF_LEVELS[darkroom.perfLevel || 'balanced'] || PERF_LEVELS.balanced
-    if (t - lastDraw >= cfg.interval) {
+    // 悬浮窗贴形粒子消散期间让出主线程，避免背景场/拖尾与粒子层争抢帧预算
+    const slipBusy = !!document.querySelector('.slip-fx-canvas')
+    if (t - lastDraw >= cfg.interval && !slipBusy) {
       const t0 = performance.now()
       if (eff.field) { ensureField(); drawField(cfg) } else clearCanvas(fieldCtx, fieldCanvas)
       if (eff.trail) { ensureBeam(); drawBeam() } else clearCanvas(beamCtx, beamCanvas)
@@ -643,7 +665,9 @@ export function useDarkroomFx() {
   }
 
   /* ---------- 事件（pointermove 经 rAF 节流，回调内不做强制回流读取） ---------- */
+  let lastMoveAt = 0
   function onPointerMove(e) {
+    lastMoveAt = performance.now()
     const eff = effective()
     const spot = effectiveSpotlight()
     if (!eff.active && !spot) return

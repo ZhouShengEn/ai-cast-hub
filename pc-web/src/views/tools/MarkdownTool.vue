@@ -569,6 +569,7 @@
               style="order: 3"
               @input="onMermaidEditorInput"
               @pointerdown="onEditorPointerDown"
+              @wheel="onInlineBoardWheel"
               @keydown="handleEditorKeydown"
               @paste="handlePaste"
               @click="onEditorClick"
@@ -745,6 +746,7 @@
         <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂ 剪切</button>
         <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑 删除</button>
         <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在此行下方插入画板并打开" data-md-lead-action="insert-board" @click="onLeadAction('insert-board')">▦ 插入画板</button>
         <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
         <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
         <span v-if="rowFeedback" class="md-row-feedback" data-md-row-feedback>{{ rowFeedback }}</span>
@@ -786,6 +788,7 @@
         <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂</button>
         <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑</button>
         <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在此行下方插入画板并打开" data-md-lead-action="insert-board" @click="onLeadAction('insert-board')">▦ 插入画板</button>
         <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
         <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
       </div>
@@ -820,6 +823,7 @@
         <button type="button" class="md-row-btn" title="剪切" data-md-lead-action="cut" @click="onLeadAction('cut')">✂</button>
         <button type="button" class="md-row-btn" title="删除" data-md-lead-action="delete" @click="onLeadAction('delete')">🗑</button>
         <span class="md-row-sep"></span>
+        <button type="button" class="md-row-btn" title="在此行下方插入画板并打开" data-md-lead-action="insert-board" @click="onLeadAction('insert-board')">▦ 插入画板</button>
         <button type="button" class="md-row-btn" title="在上方插入" data-md-lead-action="insert-above" @click="onLeadAction('insert-above')">⤒ 上方插入</button>
         <button type="button" class="md-row-btn" title="在下方插入" data-md-lead-action="insert-below" @click="onLeadAction('insert-below')">⤓ 下方插入</button>
       </div>
@@ -1127,6 +1131,7 @@
       @contextmenu.prevent
     >
       <button type="button" class="md-row-btn !px-2 text-[11px]" title="进入画板编辑" data-md-board-action="enter" @click="boardMenuAction('enter')">✎ 进入画板</button>
+      <button v-if="boardMenu.nodeId" type="button" class="md-row-btn !px-2 text-[11px]" title="删除当前选中的图形" data-md-board-action="delete-node" @click="boardMenuAction('delete-node')">✕ 删除图形</button>
       <span class="md-row-sep"></span>
       <button type="button" class="md-row-btn !px-2 text-[11px]" title="复制画板（支持跨文档粘贴）" data-md-board-action="copy" @click="boardMenuAction('copy')">⧉ 复制</button>
       <button type="button" class="md-row-btn !px-2 text-[11px]" title="剪切画板" data-md-board-action="cut" @click="boardMenuAction('cut')">✂ 剪切</button>
@@ -1300,7 +1305,7 @@ import { escapeHtml, extractPastedTitleAndBody, htmlToMarkdown, normalizeImporte
 import { buildDocxBytes, DOCX_MIME, docxToMarkdown, readZipEntries, scanMarkdownImages, parseImageDataUrl } from '../../utils/docx'
 import { loadPdfFont, markdownToPdfBytes } from '../../utils/pdfExport'
 import { buildDirectoryArchive, collectExportEntries, EXPORT_KINDS, fetchImageBytes, rasterizeBoardsInMarkdown, rasterizeSvg, safeName } from '../../utils/exportDirectory'
-import { parseBoard, serializeBoard, boardSvg, normalizeTable, defaultTable, tableInsertRow, tableInsertCol, tableEqualizeCols, docTableToMarkdown, BOARD_FONT_FAMILIES } from '../../utils/board'
+import { parseBoard, serializeBoard, boardSvg, layoutBoard, createBoard, normalizeTable, defaultTable, tableInsertRow, tableInsertCol, tableEqualizeCols, docTableToMarkdown, BOARD_FONT_FAMILIES } from '../../utils/board'
 import { renderMermaidSvg } from '../../utils/mermaidLite'
 import { buildRemainingLayout, computeDropSlot, finalOrderForDrop, moveBlocksInEditor, resolveDragBlocks } from '../../utils/mdBlockDrag'
 import BoardEditor from '../../components/common/BoardEditor.vue'
@@ -1552,7 +1557,7 @@ const INSERT_PICKER_CELLS = Array.from({ length: 100 }, (_, i) => ({ r: Math.flo
 const boardEditor = reactive({ open: false, board: null, target: null, anchorAfter: null })
 /** 文档内画板块选中态与操作菜单（首次点击画板仅选中，不直接进入画板） */
 const selectedBoard = shallowRef(null)
-const boardMenu = reactive({ visible: false, top: 0, left: 0, board: null })
+const boardMenu = reactive({ visible: false, top: 0, left: 0, board: null, nodeId: '' })
 const BOARD_CLIPBOARD_PREFIX = 'AICAST_BOARD_CLIPBOARD:'
 let boardClipboard = null
 let boardClipboardArmed = false
@@ -3123,6 +3128,15 @@ function onEditorPointerDown(event) {
   if (!ed || !target) return
   // 行首悬浮图标（块类型图标 / ＋）：不打断编辑器的块级交互
   if (target.closest?.('[data-md-row-lead-icon], [data-md-row-plus]')) return
+  // 文档内画板：直接选中图形并拖拽移动，无需进入画板编辑器
+  const boardEl = target.closest?.('.md-board')
+  if (boardEl && ed.contains(boardEl)) {
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    const nodeEl = target.closest?.('.board-node')
+    if (nodeEl) startInlineBoardDrag(boardEl, nodeEl, event)
+    else startInlineBoardPan(boardEl, event)
+    return
+  }
   const wrap = target.closest?.('.md-doc-table')
   if (!wrap || !ed.contains(wrap)) return
   if (target.closest?.('[data-doc-cell-editor]')) return
@@ -4267,6 +4281,7 @@ const ROW_TAGS_SELECTOR = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,hr,table,.md-bo
 function hideBoardMenu() {
   boardMenu.visible = false
   boardMenu.board = null
+  boardMenu.nodeId = ''
 }
 
 function clearSelectedBoard() {
@@ -4274,24 +4289,214 @@ function clearSelectedBoard() {
   if (el?.classList) el.classList.remove('is-selected')
   selectedBoard.value = null
   hideBoardMenu()
+  clearInlineBoardSelection()
 }
 
-function selectBoard(boardEl, event) {
-  const ed = editorRef.value
-  if (!ed || !boardEl || !ed.contains(boardEl)) return
-  if (selectedImage.value) clearSelectedImage()
-  if (selectedBoard.value && selectedBoard.value !== boardEl) selectedBoard.value.classList.remove('is-selected')
-  selectedBoard.value = boardEl
-  boardEl.classList.add('is-selected')
-  hideRowBar()
-  hideImageMenu()
+/* ---------- 文档内画板直接操作：选中细虚线框 / 拖拽移动图形 / 右键菜单 ---------- */
+const inlineBoard = reactive({ el: null, board: null, selectedId: '', zoom: 1, pan: { x: 0, y: 0 }, markerId: '', drag: null })
+const inlineBoardTimers = new Set()
+const INLINE_BOARD_ZOOM_MIN = 0.4
+const INLINE_BOARD_ZOOM_MAX = 2.6
+let inlineBoardCleanup = null
+
+/** 为自动布局的画板补齐显式坐标，确保文档内拖动后位置可稳定持久化 */
+function positionedInlineBoard(board) {
+  if (!board?.nodes?.length) return board
+  const layout = layoutBoard(board)
+  const byId = new Map(layout.nodes.map((n) => [n.id, n]))
+  return {
+    ...board,
+    nodes: board.nodes.map((n) => {
+      const l = byId.get(n.id)
+      return l ? { ...n, x: l.x, y: l.y, w: l.w, h: l.h } : { ...n }
+    }),
+  }
+}
+
+function renderInlineBoard(boardEl, board, selectedId = '', fixedViewBox = '', fixedOrigin = null, fixedScale = 0) {
+  if (!boardEl || !board) return
+  // 拖拽/缩放锁定期间取消布局归一化位移（原点=当前最小坐标），让图形严格跟随鼠标 1:1
+  const zeroOrigin = fixedScale > 0 && board.nodes?.length
+    ? { x: Math.min(...board.nodes.map((n) => Number(n.x) || 0)), y: Math.min(...board.nodes.map((n) => Number(n.y) || 0)) }
+    : fixedOrigin || undefined
+  const svgHtml = boardSvg(board, {
+    exactSize: true,
+    scale: 1,
+    markerId: inlineBoard.markerId || `b${Math.random().toString(36).slice(2, 7)}`,
+    themed: true,
+    fx: !inlineBoard.drag,
+    selectedId: selectedId || undefined,
+    fixedOrigin: zeroOrigin,
+  })
+  if (!svgHtml) return
+  boardEl.innerHTML = svgHtml
+  const svg = boardEl.querySelector('svg')
+  if (svg) {
+    svg.style.display = 'block'
+    svg.style.maxWidth = 'none'
+    // 拖拽期间锁定 viewBox 与像素缩放比，避免包围盒变化导致图形跟不上鼠标/松手回弹
+    if (fixedViewBox) svg.setAttribute('viewBox', fixedViewBox)
+    const zoomScale = fixedScale > 0 ? fixedScale : (inlineBoard.el === boardEl ? inlineBoard.zoom : 1)
+    const vb = svg.getAttribute('viewBox')?.split(' ').map(Number)
+    if (vb && vb[2] > 0 && vb[3] > 0) {
+      const pxW = Math.round(vb[2] * zoomScale)
+      const pxH = Math.round(vb[3] * zoomScale)
+      svg.setAttribute('width', `${pxW}px`)
+      svg.setAttribute('height', `${pxH}px`)
+      svg.style.width = `${pxW}px`
+      svg.style.height = `${pxH}px`
+      const pan = inlineBoard.el === boardEl ? inlineBoard.pan : { x: 0, y: 0 }
+      svg.style.transform = pan.x || pan.y ? `translate3d(${pan.x}px, ${pan.y}px, 0)` : ''
+    }
+  }
+}
+
+function clearInlineBoardSelection() {
+  if (inlineBoard.el?.isConnected && inlineBoard.board && inlineBoard.selectedId) {
+    renderInlineBoard(inlineBoard.el, inlineBoard.board, '')
+  }
+  inlineBoard.el = null
+  inlineBoard.board = null
+  inlineBoard.selectedId = ''
+  inlineBoard.zoom = 1
+  inlineBoard.pan = { x: 0, y: 0 }
+}
+
+/** 文档内拖拽画布（按空白区域平移滚动，区别于按图形拖拽移动节点） */
+function startInlineBoardPan(boardEl, event) {
+  hideBoardMenu()
+  if (inlineBoard.el && inlineBoard.el !== boardEl) {
+    clearInlineBoardSelection()
+    inlineBoard.zoom = 1
+    inlineBoard.pan = { x: 0, y: 0 }
+  } else if (inlineBoard.el !== boardEl) {
+    inlineBoard.zoom = 1
+    inlineBoard.pan = { x: 0, y: 0 }
+  }
+  const hadSelection = !!inlineBoard.selectedId
+  inlineBoard.el = boardEl
+  inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  inlineBoard.selectedId = ''
+  if (hadSelection) renderInlineBoard(boardEl, inlineBoard.board, '')
+  event.preventDefault()
+  const start = { x: event.clientX, y: event.clientY, px: inlineBoard.pan.x, py: inlineBoard.pan.y }
+  const onMove = (e) => {
+    if (!boardEl.isConnected) return
+    inlineBoard.pan = { x: start.px + (e.clientX - start.x), y: start.py + (e.clientY - start.y) }
+    const svg = boardEl.querySelector('svg')
+    if (svg) svg.style.transform = `translate3d(${inlineBoard.pan.x}px, ${inlineBoard.pan.y}px, 0)`
+  }
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    inlineBoardCleanup = null
+  }
+  inlineBoardCleanup = onUp
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
+
+/** 选中画板后滚轮缩放画布内容（以指针位置为锚点） */
+function onInlineBoardWheel(event) {
+  const boardEl = event.target?.closest?.('.md-board')
+  if (!boardEl || !editorRef.value?.contains(boardEl) || inlineBoard.el !== boardEl || inlineBoard.drag) return
+  event.preventDefault()
+  const oldZoom = inlineBoard.zoom || 1
+  const next = Math.min(INLINE_BOARD_ZOOM_MAX, Math.max(INLINE_BOARD_ZOOM_MIN, Math.round((oldZoom + (event.deltaY < 0 ? 0.15 : -0.15)) * 100) / 100))
+  if (next === oldZoom) return
   const rect = boardEl.getBoundingClientRect()
-  const barW = 300
-  const barH = 34
-  boardMenu.visible = true
-  boardMenu.board = boardEl
-  boardMenu.left = Math.max(8, Math.min(event?.clientX ? Math.min(rect.left, event.clientX) : rect.left, window.innerWidth - barW - 8))
-  boardMenu.top = Math.max(8, Math.min(rect.top - barH - 8, window.innerHeight - barH - 8))
+  const mx = event.clientX - rect.left + boardEl.scrollLeft
+  const my = event.clientY - rect.top + boardEl.scrollTop
+  inlineBoard.zoom = next
+  if (inlineBoard.board) renderInlineBoard(boardEl, inlineBoard.board, inlineBoard.selectedId)
+  boardEl.scrollLeft = Math.max(0, Math.round(mx * (next / oldZoom) - (event.clientX - rect.left)))
+  boardEl.scrollTop = Math.max(0, Math.round(my * (next / oldZoom) - (event.clientY - rect.top)))
+}
+
+function startInlineBoardDrag(boardEl, nodeEl, event) {
+  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  if (!board) return
+  const nodeId = nodeEl?.getAttribute('data-node-id') || ''
+  const node = board.nodes.find((n) => String(n.id) === nodeId)
+  if (!node || node.locked) return
+  event.preventDefault()
+  hideBoardMenu()
+  if (inlineBoard.el && inlineBoard.el !== boardEl) clearInlineBoardSelection()
+  if (inlineBoard.el !== boardEl) {
+    inlineBoard.zoom = 1
+    inlineBoard.pan = { x: 0, y: 0 }
+    inlineBoard.markerId = `b${Math.random().toString(36).slice(2, 7)}`
+  }
+  inlineBoard.el = boardEl
+  inlineBoard.board = board
+  inlineBoard.selectedId = nodeId
+  renderInlineBoard(boardEl, board, nodeId)
+  const svg = boardEl.querySelector('svg')
+  const fixedViewBox = svg?.getAttribute('viewBox') || ''
+  const vb = fixedViewBox.split(/\s+/).map(Number)
+  const svgW = svg?.getBoundingClientRect().width || 0
+  const unitScale = vb && vb[2] > 0 && svgW > 0 ? svgW / vb[2] : 1
+  const fixedOrigin = {
+    x: Math.min(...board.nodes.map((n) => Number(n.x) || 0)),
+    y: Math.min(...board.nodes.map((n) => Number(n.y) || 0)),
+  }
+  inlineBoard.drag = {
+    id: nodeId,
+    sx: event.clientX,
+    sy: event.clientY,
+    ox: Number(node.x) || 0,
+    oy: Number(node.y) || 0,
+    scale: unitScale,
+    fixedViewBox,
+    fixedOrigin,
+    moved: false,
+  }
+  document.body.style.userSelect = 'none'
+  // 高频 pointermove 合并到每帧一次重绘（避免 20 次输入触发 20 次整棵 SVG 重建）
+  let dragRaf = 0
+  let pendingX = event.clientX
+  let pendingY = event.clientY
+  const applyDrag = () => {
+    dragRaf = 0
+    const d = inlineBoard.drag
+    if (!d || !inlineBoard.el?.isConnected) return
+    const dx = (pendingX - d.sx) / d.scale
+    const dy = (pendingY - d.sy) / d.scale
+    if (Math.hypot(dx, dy) > 2) d.moved = true
+    const n = inlineBoard.board?.nodes.find((x) => String(x.id) === d.id)
+    if (!n) return
+    n.x = Math.round(d.ox + dx)
+    n.y = Math.round(d.oy + dy)
+    renderInlineBoard(inlineBoard.el, inlineBoard.board, inlineBoard.selectedId, d.fixedViewBox, d.fixedOrigin, d.scale)
+  }
+  const onMove = (e) => {
+    const d = inlineBoard.drag
+    if (!d || !inlineBoard.el?.isConnected) return
+    pendingX = e.clientX
+    pendingY = e.clientY
+    if (!dragRaf) dragRaf = requestAnimationFrame(applyDrag)
+  }
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    if (dragRaf) { cancelAnimationFrame(dragRaf); applyDrag() }
+    document.body.style.userSelect = ''
+    const d = inlineBoard.drag
+    inlineBoard.drag = null
+    inlineBoardCleanup = null
+    if (d?.moved && inlineBoard.el?.isConnected && inlineBoard.board) {
+      inlineBoard.el.setAttribute('data-board', serializeBoard(inlineBoard.board))
+      renderInlineBoard(inlineBoard.el, inlineBoard.board, inlineBoard.selectedId, '', d.fixedOrigin, d.scale)
+      syncAfterRowChange(inlineBoard.el)
+    }
+  }
+  inlineBoardCleanup = onUp
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
 }
 
 function openBoardEditor(boardEl, anchorAfter = null) {
@@ -4390,19 +4595,49 @@ function onBoardEditorClose() {
 /** 把画板渲染为文档内的只读块（内容随 data-board 保存，编辑时再打开画板编辑器） */
 function buildBoardElement(board) {
   const el = document.createElement('div')
-  el.className = 'md-board'
+  el.className = 'md-board is-just-inserted'
   el.setAttribute('contenteditable', 'false')
   el.setAttribute('data-board', serializeBoard(board))
-  // 单一容器内渲染 SVG：显式给内层 svg 设宽高与块级显示，避免内容与容器分离/错位
-  el.innerHTML = boardSvg(board, { exactSize: true, scale: 1, markerId: `b${Math.random().toString(36).slice(2, 7)}`, themed: true })
+  // 单一容器内渲染 SVG：与画板编辑器同款电流流线，默认 1:1 尺寸（不再拉伸占满文档宽度）
+  el.innerHTML = boardSvg(board, { exactSize: true, scale: 1, markerId: `b${Math.random().toString(36).slice(2, 7)}`, themed: true, fx: true })
   const svg = el.querySelector('svg')
   if (svg) {
-    svg.setAttribute('width', '100%')
-    svg.removeAttribute('height')
+    const vb = svg.getAttribute('viewBox')?.split(' ').map(Number)
+    const w = Math.round((vb?.[2] || 300) * (inlineBoard.zoom || 1))
+    const h = Math.round((vb?.[3] || 180) * (inlineBoard.zoom || 1))
+    svg.setAttribute('width', `${w}px`)
+    svg.setAttribute('height', `${h}px`)
     svg.style.display = 'block'
-    svg.style.maxWidth = '100%'
-    svg.style.height = 'auto'
+    svg.style.maxWidth = 'none'
+    svg.style.width = `${w}px`
+    svg.style.height = `${h}px`
   }
+  const tid = setTimeout(() => { inlineBoardTimers.delete(tid); el.classList.remove('is-just-inserted') }, 650)
+  inlineBoardTimers.add(tid)
+  return el
+}
+
+/** 在指定块附近自动插入一个真实画板块（带默认中心主题，展示内容后可直接操作），并同步草稿与自动保存 */
+function insertBoardAt(anchor = null, after = true) {
+  const ed = editorRef.value
+  if (!ed) return null
+  const el = buildBoardElement(createBoard('mind', '中心主题'))
+  const base = anchor && ed.contains(anchor) ? (topLevelBlockOf(ed, anchor) || anchor) : null
+  const spacer = document.createElement('p')
+  spacer.innerHTML = '<br>'
+  if (base) {
+    if (after) {
+      base.insertAdjacentElement('afterend', el)
+      el.insertAdjacentElement('afterend', spacer)
+    } else {
+      base.insertAdjacentElement('beforebegin', el)
+      el.insertAdjacentElement('afterend', spacer)
+    }
+  } else {
+    ed.appendChild(el)
+    ed.appendChild(spacer)
+  }
+  syncAfterRowChange(el)
   return el
 }
 
@@ -4598,7 +4833,21 @@ function removeBoardEl(boardEl) {
 
 async function boardMenuAction(action) {
   const boardEl = boardMenu.board
+  const nodeId = boardMenu.nodeId
   hideBoardMenu()
+  if (action === 'delete-node') {
+    const board = inlineBoard.board
+    const el = inlineBoard.el
+    inlineBoard.selectedId = ''
+    if (!board || !el?.isConnected || !nodeId) return
+    board.nodes = (board.nodes || []).filter((n) => String(n.id) !== nodeId)
+    board.edges = (board.edges || []).filter((e) => String(e.from) !== nodeId && String(e.to) !== nodeId)
+    el.setAttribute('data-board', serializeBoard(board))
+    renderInlineBoard(el, board, '')
+    syncAfterRowChange(el)
+    flashNotice('已删除选中图形')
+    return
+  }
   if (!boardEl) return
   if (action === 'enter') {
     if (boardEl.isConnected) openBoardEditor(boardEl)
@@ -4924,6 +5173,17 @@ function onLeadTableBg(color) {
 async function onLeadAction(action) {
   const ed = editorRef.value
   if (!ed) return
+  // 行前「插入画板」在文本/标题/表格/块各模式通用：先在对应行下方自动插入真实画板，再展示画板内容
+  if (action === 'insert-board') {
+    const base = leadMenu.block && ed.contains(leadMenu.block) ? (topLevelBlockOf(ed, leadMenu.block) || leadMenu.block) : null
+    hideLeadMenu()
+    const created = insertBoardAt(base, true)
+    if (created) {
+      openBoardEditor(created)
+      flashNotice('已插入画板并打开编辑')
+    }
+    return
+  }
   const block = leadMenu.block
   if (!block || !ed.contains(block)) {
     hideLeadMenu()
@@ -5142,7 +5402,15 @@ async function onLeadAction(action) {
       case 'enter-board': {
         const el = topLevelBlockOf(ed, block) || block
         hideLeadMenu()
-        if (el.isConnected) openBoardEditor(el)
+        if (el.isConnected && el.classList.contains('md-board')) {
+          openBoardEditor(el)
+          return
+        }
+        const created = insertBoardAt(el.isConnected ? el : null, true)
+        if (created) {
+          openBoardEditor(created)
+          flashNotice('已插入画板并打开编辑')
+        }
         return
       }
       case 'edit-source': {
@@ -5848,6 +6116,30 @@ function onEditorContextMenu(event) {
     return
   }
   hideImageMenu()
+
+  // 文档内画板右键：选中图形（可选）并显示画板操作菜单，无需进入画板编辑器
+  const boardEl = target.closest?.('.md-board')
+  if (boardEl && ed.contains(boardEl)) {
+    event.preventDefault()
+    hideRowBar()
+    clearSelectedBoard()
+    const nodeEl = target.closest?.('.board-node')
+    if (nodeEl) {
+      const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+      if (board) {
+        inlineBoard.el = boardEl
+        inlineBoard.board = board
+        inlineBoard.selectedId = nodeEl.getAttribute('data-node-id') || ''
+        renderInlineBoard(boardEl, board, inlineBoard.selectedId)
+      }
+    }
+    boardMenu.board = boardEl
+    boardMenu.nodeId = inlineBoard.selectedId || ''
+    boardMenu.visible = true
+    boardMenu.top = Math.max(8, Math.min(event.clientY, window.innerHeight - 48))
+    boardMenu.left = Math.max(8, Math.min(event.clientX, window.innerWidth - 320))
+    return
+  }
 
   // 文档表格右键：选中对应单元格并显示复制 / 剪切 / 删除整表菜单
   const docTableEl = target.closest?.('.md-doc-table')
@@ -7282,12 +7574,19 @@ function buildParagraphLink(block) {
 async function rowAction(action) {
   const ed = editorRef.value
   if (!ed) return
-  // 画板：右键点在画板上 → 编辑该画板；否则在当前行之后插入新画板
+  // 画板：在画板上 → 直接编辑该画板；否则在当前行之后自动插入画板并展示内容
   if (action === 'board') {
     const anchor = rowBlock.value && ed.contains(rowBlock.value) ? rowBlock.value : null
     hideRowBar()
-    if (anchor?.classList?.contains('md-board')) openBoardEditor(anchor)
-    else openBoardEditor(null, anchor)
+    if (anchor?.classList?.contains('md-board')) {
+      openBoardEditor(anchor)
+      return
+    }
+    const created = insertBoardAt(anchor, true)
+    if (created) {
+      openBoardEditor(created)
+      flashNotice('已插入画板并打开编辑')
+    }
     return
   }
   if (action === 'table') {
@@ -7570,11 +7869,10 @@ function onEditorClick(event) {
     }
     return
   }
-  // 首次点击画板：仅选中并显示操作菜单（进入画板 / 复制 / 剪切 / 删除），双击或菜单进入编辑
+  // 文档展示态点击画板：选中由 pointerdown 处理（支持直接拖拽）；双击仍可进入完整画板编辑器
   const boardEl = target.closest?.('.md-board')
   if (boardEl && ed.contains(boardEl)) {
     event.preventDefault()
-    selectBoard(boardEl, event)
     return
   }
   if (selectedBoard.value) clearSelectedBoard()
@@ -8363,7 +8661,11 @@ function onGlobalMouseDown(event) {
   }
   if (!target?.closest?.('[data-md-table-ctx]')) tableCellMenu.visible = false
   if (!target?.closest?.('[data-md-image-menu]')) hideImageMenu()
-  if (!target?.closest?.('[data-md-board-menu]') && !target?.closest?.('.md-board')) clearSelectedBoard()
+  if (!target?.closest?.('[data-md-board-menu]')) {
+    // 点击画布其它位置自动关闭右键菜单；点击画布外部再清空图形选中态
+    if (target?.closest?.('.md-board')) hideBoardMenu()
+    else clearSelectedBoard()
+  }
   if (!target?.closest?.('[data-md-import]')) importMenuOpen.value = false
   if (!target?.closest?.('[data-md-tree-import]')) treeImportMenuOpen.value = false
   if (!target?.closest?.('[data-md-export]')) exportMenuOpen.value = false
@@ -8420,6 +8722,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (inlineBoardCleanup) inlineBoardCleanup()
+  for (const id of inlineBoardTimers) clearTimeout(id)
+  inlineBoardTimers.clear()
   stopResize()
   stopCropDrag()
   endLeadDragCleanup()
@@ -9382,7 +9687,7 @@ onUnmounted(() => {
   transition: outline-color 0.15s ease, box-shadow 0.15s ease;
 }
 .md-doc-editor :deep(img.is-selected),
-/* 画板块：不可编辑的只读块，点击进入画板编辑 */
+/* 画板块：文档内可直接选中图形（细虚线框）/ 拖拽移动 / 右键菜单，双击进入完整画板编辑 */
 .md-doc-editor :deep(.md-board) {
   margin: 14px 0 18px;
   padding: 8px;
@@ -9398,7 +9703,15 @@ onUnmounted(() => {
   box-shadow: 0 0 0 3px var(--signal-dim);
 }
 .md-doc-editor :deep(.md-board .board-node) {
-  cursor: pointer;
+  cursor: grab;
+}
+.md-doc-editor :deep(.md-board .board-node.is-selected) {
+  cursor: move;
+}
+.md-doc-editor :deep(.md-board .board-node.is-selected > rect[stroke-dasharray]) {
+  stroke-width: 1;
+  stroke-dasharray: 8 4;
+  filter: none;
 }
 /* 文本绘图 / Mermaid 图块（不可编辑，点击放大预览，双击编辑源码） */
 .md-doc-editor :deep(.md-mermaid) {

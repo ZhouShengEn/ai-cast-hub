@@ -32,11 +32,11 @@ describe('DARKROOM 主题首访 / 预览 / 设置持久化（新增逻辑）', (
     darkroom.panelPositions = {}
   })
 
-  it('首次访问（无主题记录）默认 plain；有记录按已选进入', () => {
-    expect(resolveInitialTheme(null)).toBe('plain')
-    expect(resolveInitialTheme(undefined)).toBe('plain')
-    expect(resolveInitialTheme('')).toBe('plain')
-    expect(resolveInitialTheme('not-a-theme')).toBe('plain')
+  it('首次访问（无主题记录）默认暗房主题；有记录按已选进入', () => {
+    expect(resolveInitialTheme(null)).toBe('darkroom')
+    expect(resolveInitialTheme(undefined)).toBe('darkroom')
+    expect(resolveInitialTheme('')).toBe('darkroom')
+    expect(resolveInitialTheme('not-a-theme')).toBe('darkroom')
     for (const t of THEMES) expect(resolveInitialTheme(t.k)).toBe(t.k)
     expect(shouldShowWelcome(null, false)).toBe(true)
     expect(shouldShowWelcome('darkroom', false)).toBe(false)

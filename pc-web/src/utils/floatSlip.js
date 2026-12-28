@@ -1,51 +1,52 @@
 /**
- * 悬浮窗特效纯逻辑（浮窗消散 / 侧边栏回收 / 虚影聚合 / 主题矩阵转化）。
+ * 悬浮窗特效纯逻辑（贴形光粒子消散 / 四方向收束 / 聚合展示 / 主题矩阵转化）。
  *
- * 第六轮规范：
- * - 悬浮窗不再位移动画：面板本体/边框/文字/按钮/装饰线拆解为光粒子烟雾（1s）。
- *   0–0.3s 分解为粒子云（轻微扩散 + 烟雾翻滚）；0.3–0.8s 沿曲线路径高速流向最近的侧边栏；
- *   0.8–1s 在侧边栏入口坍缩消失，落点出现低亮度主题色脉冲光环。
- * - 侧边栏悬停虚影 1s 聚合成实体：0–0.25s 粒子聚集 + 呼吸光晕；0.25–0.6s 由虚到实 + 折叠流光；
- *   0.6–1s 稳定，交互解锁。
- * - 主题按钮点击后：光粒子从主题坞转化为主题矩阵列表，反向同理。
- *
- * 本文件只包含可单测的常量与确定性纯函数，无 DOM 依赖。
+ * 第七轮规范：
+ * - 悬浮窗无位移动画：面板本体/边框/文字/按钮/装饰线拆解为贴合自身轮廓与内部结构的密集光粒子；
+ * - 根据悬浮窗位置选择最近方向（真实侧边栏 + 视口四边），向该方向曲线收束，0.8s 完成；
+ * - 散出与聚集严格沿同一贴形轮廓点位与曲线反向进行；
+ * - 纯函数无 DOM 依赖，可完整单测。
  */
 
-/** 浮窗消散收束总时长（1s） */
-export const FLOAT_SLIP_OUT_MS = 1000
-/** 浮窗由光粒子聚合展示时长（1s） */
-export const FLOAT_SLIP_IN_MS = 1000
-export const FLOAT_SLIP_MS = 1000
-/** 消散三段：分解 0.3s / 流动 0.5s / 坍缩 0.2s */
-export const FLOAT_DISSOLVE_DECOMPOSE_MS = 300
-export const FLOAT_DISSOLVE_FLOW_MS = 500
-export const FLOAT_DISSOLVE_COLLAPSE_MS = 200
-/** 侧边栏入口脉冲光环（粒子进入时出现，由内向外扩散后消失，约 0.76–1.04s） */
-export const FLOAT_PULSE_DELAY_MS = 760
-export const FLOAT_PULSE_MS = 280
-/** 侧边栏悬停虚影聚合 1s 及阶段节点（0.25s / 0.6s / 1s） */
-export const FLOAT_GHOST_MS = 1000
-export const FLOAT_GHOST_GATHER_MS = 250
-export const FLOAT_GHOST_CLARIFY_MS = 600
-/** 粒子数量（大量但不遮挡；eco 档位在组件内减半） */
-export const FLOAT_SLIP_PARTICLES = 64
-/** 侧边栏悬停虚影粒子数 */
-export const FLOAT_GHOST_PARTICLES = 20
+/** 浮窗消散 / 聚合总时长（0.8s，较上一轮 1s 略加快） */
+export const FLOAT_SLIP_OUT_MS = 800
+export const FLOAT_SLIP_IN_MS = 800
+export const FLOAT_SLIP_MS = 800
+/** 消散三段：分解 0.24s / 流动 0.4s / 坍缩 0.16s */
+export const FLOAT_DISSOLVE_DECOMPOSE_MS = 240
+export const FLOAT_DISSOLVE_FLOW_MS = 400
+export const FLOAT_DISSOLVE_COLLAPSE_MS = 160
+/** 侧边栏/边缘入口脉冲光环（0.6–0.84s） */
+export const FLOAT_PULSE_DELAY_MS = 600
+export const FLOAT_PULSE_MS = 240
+/** 贴形粒子数量（增多；eco 在组件内减半） */
+export const FLOAT_SLIP_PARTICLES = 96
 /** 主题坞 → 主题矩阵转化粒子数 */
-export const FLOAT_MORPH_PARTICLES = 46
+export const FLOAT_MORPH_PARTICLES = 64
 /** 悬浮窗隐藏后，鼠标悬停边缘把手的命中热区外扩像素 */
-export const FLOAT_HANDLE_HIT_PAD = 12
-/** 边缘把手的可视尺寸 */
+export const FLOAT_HANDLE_HIT_PAD = 20
+/** 边缘把手的可视尺寸（配合 CSS ::before 外扩 10px 命中热区） */
 export const FLOAT_HANDLE_SIZES = {
-  cmd: { w: 46, h: 10 },
-  tm: { w: 52, h: 10 },
-  sat: { w: 10, h: 48 },
+  cmd: { w: 64, h: 14 },
+  tm: { w: 70, h: 14 },
+  sat: { w: 14, h: 60 },
 }
 /** 点击外部收起判定延迟（保留常量兼容；当前无悬停/移出自动隐藏） */
 export const FLOAT_AUTO_SLIP_DELAY = 280
 /** 极淡的落点光环亮度（低亮度主题色） */
 export const FLOAT_PULSE_LOW_ALPHA = 0.34
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+const round1 = (v) => Math.round(Number(v) * 10) / 10
+const validRect = (r) => !!r && Number.isFinite(r.left) && Number.isFinite(r.top) && Number.isFinite(r.width) && Number.isFinite(r.height) && r.width > 0 && r.height > 0
+const normRect = (r) => ({
+  left: Number(r.left),
+  top: Number(r.top),
+  width: Number(r.width),
+  height: Number(r.height),
+  right: Number(r.right != null ? r.right : Number(r.left) + Number(r.width)),
+  bottom: Number(r.bottom != null ? r.bottom : Number(r.top) + Number(r.height)),
+})
 
 /** 可复现的伪随机数（mulberry32），用于生成稳定的光粒子分布 */
 function createRng(seed) {
@@ -59,38 +60,6 @@ function createRng(seed) {
   }
 }
 
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v))
-}
-
-function round1(n) {
-  return Math.round(n * 10) / 10
-}
-
-function validRect(r) {
-  return !!(r && Number.isFinite(r.left) && Number.isFinite(r.top) && r.width > 0 && r.height > 0)
-}
-
-function normRect(r) {
-  const left = Number(r.left) || 0
-  const top = Number(r.top) || 0
-  const width = Math.max(0, Number(r.width) || 0)
-  const height = Math.max(0, Number(r.height) || 0)
-  return {
-    left,
-    top,
-    width,
-    height,
-    right: Number.isFinite(r.right) ? r.right : left + width,
-    bottom: Number.isFinite(r.bottom) ? r.bottom : top + height,
-  }
-}
-
-/**
- * 计算面板到某个侧边栏的欧氏距离（面板中心到侧边栏矩形最近点）。
- * @param {{left:number,top:number,width:number,height:number}} panelRect
- * @param {{left:number,top:number,width:number,height:number}} sideRect
- */
 export function rectDistance(panelRect, sideRect) {
   if (!validRect(panelRect) || !validRect(sideRect)) return Infinity
   const p = normRect(panelRect)
@@ -102,17 +71,11 @@ export function rectDistance(panelRect, sideRect) {
   return Math.hypot(cx - nx, cy - ny)
 }
 
-/**
- * 在候选侧边栏中选距离最近的一个；左右都存在时取欧氏距离最近的一侧。
- * @param {object} panelRect
- * @param {Array<{id?:string, side:'left'|'right', rect:object}>} sidebars
- * @returns {{id:string, side:'left'|'right', rect:object, distance:number} | null}
- */
+/** 在候选侧边栏中选距离最近的一个（保留兼容导出） */
 export function pickNearestSidebar(panelRect, sidebars = []) {
   if (!validRect(panelRect)) return null
   const list = (Array.isArray(sidebars) ? sidebars : [])
     .filter((s) => s && (s.side === 'left' || s.side === 'right') && validRect(s.rect))
-  if (!list.length) return null
   let best = null
   for (const s of list) {
     const d = rectDistance(panelRect, s.rect)
@@ -123,45 +86,129 @@ export function pickNearestSidebar(panelRect, sidebars = []) {
   return best
 }
 
-/** 无侧边栏可用时的兜底收束边（最靠近面板的左右视口边缘） */
-function fallbackSidebar(rect, vw, vh) {
-  const cx = rect.left + rect.width / 2
-  const leftSide = cx <= vw / 2
-  const strip = 22
-  if (leftSide) {
-    return {
-      id: 'viewport-left',
-      side: 'left',
-      rect: { left: -8, top: 0, right: strip, bottom: vh, width: strip + 8, height: vh },
-      distance: 0,
-    }
-  }
-  return {
-    id: 'viewport-right',
-    side: 'right',
-    rect: { left: vw - strip, top: 0, right: vw + 8, bottom: vh, width: strip + 8, height: vh },
-    distance: 0,
-  }
+/** 视口四边入口候选（薄条，用于「靠近哪个方向往哪个方向消散」） */
+export function viewportCandidates(vw = 1600, vh = 900, strip = 18) {
+  const w = Math.max(100, Number(vw) || 1600)
+  const h = Math.max(100, Number(vh) || 900)
+  const t = Math.max(6, Number(strip) || 18)
+  return [
+    { id: 'viewport-left', side: 'left', rect: { left: 0, top: 0, right: t, bottom: h, width: t, height: h } },
+    { id: 'viewport-right', side: 'right', rect: { left: w - t, top: 0, right: w, bottom: h, width: t, height: h } },
+    { id: 'viewport-top', side: 'top', rect: { left: 0, top: 0, right: w, bottom: t, width: w, height: t } },
+    { id: 'viewport-bottom', side: 'bottom', rect: { left: 0, top: h - t, right: w, bottom: h, width: w, height: t } },
+  ]
 }
 
-/** 面板在指定侧边栏上的入口落点（面向面板一侧的边缘、面板纵向中心附近） */
+/**
+ * 选择最近消散方向：真实左/右行程侧边栏 + 视口四边共同参选，取欧氏距离最近者。
+ * 同距离时优先真实侧边栏（保证有行程侧栏时优先被系统节点回收）。
+ */
+export function pickNearestExit(panelRect, sidebars = [], vw = 1600, vh = 900) {
+  if (!validRect(panelRect)) return null
+  const reals = (Array.isArray(sidebars) ? sidebars : [])
+    .filter((s) => s && ['left', 'right', 'top', 'bottom'].includes(s.side) && validRect(s.rect))
+    .map((s) => ({ id: s.id || s.side, side: s.side, rect: normRect(s.rect), real: true, distance: rectDistance(panelRect, s.rect) }))
+  const edges = viewportCandidates(vw, vh).map((s) => ({ ...s, real: false, distance: rectDistance(panelRect, s.rect) }))
+  let best = null
+  for (const s of [...reals, ...edges]) {
+    if (!best || s.distance < best.distance - 0.5 || (Math.abs(s.distance - best.distance) <= 0.5 && s.real && !best.real)) {
+      best = s
+    }
+  }
+  return best ? { id: best.id, side: best.side, rect: best.rect, distance: best.distance } : null
+}
+
+/** 按方向计算入口落点（旧签名兼容：仅左右时按侧栏左右边，四方向时按所在边） */
 export function sidebarEntryPoint(panelRect, sidebar, vy = null) {
   if (!validRect(panelRect) || !sidebar || !validRect(sidebar.rect)) return { x: 0, y: 0 }
   const p = normRect(panelRect)
   const s = normRect(sidebar.rect)
+  const cx = vy == null ? p.left + p.width / 2 : vy
   const cy = vy == null ? p.top + p.height / 2 : vy
-  const y = clamp(cy, s.top + 6, Math.max(s.top + 6, s.bottom - 6))
-  const x = sidebar.side === 'right' ? s.left + 2 : s.right - 2
-  return { x, y }
+  if (sidebar.side === 'top') return { x: clamp(cx, s.left + 6, Math.max(s.left + 6, s.right - 6)), y: s.bottom - 2 }
+  if (sidebar.side === 'bottom') return { x: clamp(cx, s.left + 6, Math.max(s.left + 6, s.right - 6)), y: s.top + 2 }
+  return { x: sidebar.side === 'right' ? s.left + 2 : s.right - 2, y: clamp(cy, s.top + 6, Math.max(s.top + 6, s.bottom - 6)) }
 }
 
 /**
- * 生成浮窗消散粒子（mode='out'）或聚合展示粒子（reverse=true）。
- * - 起点贴合悬浮窗轮廓与内部结构（边框/文字行/按钮区）
- * - 终点收束到最近侧边栏入口（sidebars 缺省时兜底到最近视口边缘）
- * - 曲线路径：贝塞尔控制点带烟雾扩散与轻微向上翻滚
- * - 速度差：中心粒子快（duration 短）、边缘粒子慢（duration 长）；delay + duration <= 1000ms
- * - 返回可直接驱动 CSS offset-path 的粒子模型
+ * 严格贴合悬浮窗形状的点位采样：
+ * 55% 沿真实圆角矩形外轮廓（按边长比例分布）、30% 沿内部 UI 骨架（输入框/按钮/分隔线）、15% 均匀分布内部。
+ * 保证粒子散出与聚集都能还原面板轮廓、边框、文字行与按钮区。
+ */
+export function shapePoints(panelRect, key = 'sat', count = 96, rnd = createRng(1)) {
+  if (!validRect(panelRect)) return []
+  const p = normRect(panelRect)
+  const n = clamp(Math.round(count), 1, 160)
+  const radius = Math.min(12, p.height / 3, p.width / 8)
+  const perim = 2 * (p.width + p.height)
+  const wTop = p.width / perim
+  const wSide = p.height / perim
+  const out = []
+  for (let i = 0; i < n; i++) {
+    let x
+    let y
+    let kind = 'body'
+    const r = i / n
+    if (r < 0.55) {
+      kind = 'border'
+      const u = rnd()
+      if (u < wTop) {
+        x = p.left + (u / wTop) * p.width
+        y = rnd() < 0.5 ? p.top : p.bottom
+      } else if (u < wTop + wSide) {
+        x = rnd() < 0.5 ? p.left : p.right
+        y = p.top + ((u - wTop) / wSide) * p.height
+      } else if (u < 2 * wTop + wSide) {
+        x = p.left + ((u - wTop - wSide) / wTop) * p.width
+        y = rnd() < 0.5 ? p.top : p.bottom
+      } else {
+        x = rnd() < 0.5 ? p.left : p.right
+        y = p.top + ((u - 2 * wTop - wSide) / wSide) * p.height
+      }
+      // 圆角收束：角落附近的点位向内收至圆角弧上
+      const nearLeft = x < p.left + radius
+      const nearRight = x > p.right - radius
+      const nearTop = y < p.top + radius
+      const nearBottom = y > p.bottom - radius
+      if ((nearLeft || nearRight) && (nearTop || nearBottom)) {
+        const ccx = nearLeft ? p.left + radius : p.right - radius
+        const ccy = nearTop ? p.top + radius : p.bottom - radius
+        const ang = (rnd() * (Math.PI / 2)) + (nearRight ? (nearBottom ? 0 : -Math.PI / 2) : (nearBottom ? Math.PI / 2 : Math.PI))
+        x = ccx + Math.cos(ang) * radius
+        y = ccy + Math.sin(ang) * radius
+      }
+    } else if (r < 0.85) {
+      kind = 'structure'
+      const rows = key === 'tm' ? [0.5] : key === 'cmd' ? [0.24, 0.5, 0.78] : [0.22, 0.5, 0.78]
+      const row = rows[Math.floor(rnd() * rows.length)]
+      if (key === 'sat' && rnd() < 0.34) {
+        // 主题坞三枚按钮的列骨架
+        x = p.left + p.width * [0.22, 0.52, 0.82][Math.floor(rnd() * 3)] + (rnd() - 0.5) * 4
+        y = p.top + p.height * row + (rnd() - 0.5) * 3
+      } else if (key === 'cmd' && rnd() < 0.28) {
+        // 顶部胶囊：搜索图标、输入行、专注按钮
+        x = p.left + p.width * [0.08, 0.42, 0.86][Math.floor(rnd() * 3)] + (rnd() - 0.5) * 8
+        y = p.top + p.height * 0.5 + (rnd() - 0.5) * 5
+      } else {
+        x = p.left + p.width * (0.06 + rnd() * 0.88)
+        y = p.top + p.height * row + (rnd() - 0.5) * 2.5
+      }
+    } else {
+      x = p.left + p.width * (0.04 + rnd() * 0.92)
+      y = p.top + p.height * (0.08 + rnd() * 0.84)
+    }
+    out.push({
+      x: round1(clamp(x, p.left, p.right)),
+      y: round1(clamp(y, p.top, p.bottom)),
+      kind,
+    })
+  }
+  return out
+}
+
+/**
+ * 生成浮窗消散粒子（reverse=false）或聚合展示粒子（reverse=true）：
+ * 起点/终点严格取自 shapePoints，沿唯一贝塞尔曲线双向运动，速度中心快边缘慢。
  */
 export function buildSlipParticles({
   key = 'sat',
@@ -175,122 +222,98 @@ export function buildSlipParticles({
 } = {}) {
   if (!validRect(rect)) return []
   const p = normRect(rect)
-  const n = clamp(Math.round(Number(count) || FLOAT_SLIP_PARTICLES), 1, 120)
+  const n = clamp(Math.round(Number(count) || FLOAT_SLIP_PARTICLES), 1, 160)
   const rnd = createRng(seed)
-  const target = pickNearestSidebar(p, sidebars) || fallbackSidebar(p, vw, vh)
-  const side = target.side
-  const baseY = clamp(p.top + p.height / 2, target.rect.top + 6, Math.max(target.rect.top + 6, target.rect.bottom - 6))
-  const spreadY = Math.min(78, Math.max(22, target.rect.height * 0.16))
+  const points = shapePoints(p, key, n, rnd)
+  const target = pickNearestExit(p, sidebars, vw, vh)
+  const side = target ? target.side : 'left'
   const cx = p.left + p.width / 2
   const cy = p.top + p.height / 2
   const rx = Math.max(1, p.width / 2)
   const ry = Math.max(1, p.height / 2)
   const out = []
 
-  for (let i = 0; i < n; i++) {
-    // 1) 起点：贴近面板轮廓与内部结构
-    const r = rnd()
-    let x
-    let y
-    let kind = 'body'
-    if (r < 0.42) {
-      kind = 'border'
-      const sidePick = rnd()
-      if (sidePick < 0.42) {
-        x = p.left + rnd() * p.width
-        y = (rnd() < 0.5 ? p.top : p.top + p.height)
-      } else if (sidePick < 0.72) {
-        x = (rnd() < 0.5 ? p.left : p.left + p.width)
-        y = p.top + rnd() * p.height
-      } else {
-        // 内部结构线：标题行 / 分隔线 / 按钮行
-        x = p.left + p.width * (0.05 + rnd() * 0.9)
-        y = p.top + p.height * [0.18, 0.5, 0.82][Math.floor(rnd() * 3)]
-      }
-    } else if (r < 0.72) {
-      kind = 'structure'
-      x = p.left + p.width * (0.04 + rnd() * 0.92)
-      y = p.top + p.height * (0.1 + rnd() * 0.8)
+  for (let i = 0; i < points.length; i++) {
+    const { x, y, kind } = points[i]
+    // 1) 终点：最近方向入口，入口沿线按面板所在轴向自然铺开
+    const horizontal = side === 'left' || side === 'right'
+    const base = horizontal ? cy : cx
+    const span = horizontal ? p.height : p.width
+    const spread = Math.min(78, Math.max(18, span * 0.32, (horizontal ? target?.rect.height : target?.rect.width || 0) * 0.14))
+    const along = clamp(base + (rnd() - 0.5) * 2 * spread,
+      horizontal ? (target?.rect.top ?? 0) + 2 : (target?.rect.left ?? 0) + 2,
+      horizontal ? Math.max((target?.rect.top ?? 0) + 2, (target?.rect.bottom ?? vh) - 2) : Math.max((target?.rect.left ?? 0) + 2, (target?.rect.right ?? vw) - 2))
+    let tx
+    let ty
+    if (side === 'left') {
+      tx = (target?.rect.right ?? 0) - 2 + (rnd() - 0.5) * 4
+      ty = along
+    } else if (side === 'right') {
+      tx = (target?.rect.left ?? vw) + 2 + (rnd() - 0.5) * 4
+      ty = along
+    } else if (side === 'top') {
+      tx = along
+      ty = (target?.rect.bottom ?? 0) - 2 + (rnd() - 0.5) * 4
     } else {
-      x = p.left + rnd() * p.width
-      y = p.top + rnd() * p.height
+      tx = along
+      ty = (target?.rect.top ?? vh) + 2 + (rnd() - 0.5) * 4
     }
-    x = clamp(x, p.left, p.left + p.width)
-    y = clamp(y, p.top, p.top + p.height)
+    tx = round1(clamp(tx, -8, vw + 8))
+    ty = round1(clamp(ty, -8, vh + 8))
 
-    // 2) 终点：最近侧边栏入口（沿侧边栏纵向有小幅分布）
-    const jitterY = (rnd() - 0.5) * 2 * spreadY
-    const ex = target.rect[side === 'right' ? 'left' : 'right'] + (side === 'right' ? 3 : -3) + (rnd() - 0.5) * 4
-    const ey = clamp(baseY + jitterY, target.rect.top + 2, Math.max(target.rect.top + 2, target.rect.bottom - 2))
-
-    // 3) 速度差：中心粒子快、边缘粒子慢（归一化径向距离）
+    // 2) 速度差：中心粒子快、边缘粒子慢；delay + duration <= FLOAT_SLIP_MS
     const radial = clamp(Math.hypot((x - cx) / rx, (y - cy) / ry), 0, 1.45)
     const edge = Math.min(1, radial)
-    let duration = Math.round(FLOAT_SLIP_OUT_MS * (0.86 + 0.14 * edge) - rnd() * 26)
-    duration = clamp(duration, 840, FLOAT_SLIP_OUT_MS)
-    let delay = Math.round(rnd() * 26 + edge * 28)
-    if (delay + duration > FLOAT_SLIP_OUT_MS) {
-      if (delay > FLOAT_SLIP_OUT_MS - 840) delay = Math.max(0, FLOAT_SLIP_OUT_MS - 840)
-      duration = Math.max(840, FLOAT_SLIP_OUT_MS - delay)
-    }
+    let duration = Math.round(FLOAT_SLIP_MS * (0.82 + 0.18 * edge) - rnd() * 12)
+    duration = clamp(duration, 656, FLOAT_SLIP_MS - 16)
+    let delay = Math.round(rnd() * 14 + edge * 10)
+    if (delay + duration > FLOAT_SLIP_MS) delay = Math.max(0, FLOAT_SLIP_MS - duration)
 
-    // 4) 曲线路径：先轻微扩散 + 烟雾翻滚，再被牵引进侧边栏
-    const sx = x
-    const sy = y
-    const tx = clamp(ex, -20, vw + 20)
-    const ty = clamp(ey, -20, vh + 20)
-    const dx = tx - sx
-    const dy = ty - sy
-    const len = Math.max(24, Math.hypot(dx, dy))
+    // 3) 曲线路径：先轻微扩散烟雾翻滚，再沿侧向偏转被牵引进最近入口
+    const dx = tx - x
+    const dy = ty - y
+    const len = Math.max(20, Math.hypot(dx, dy))
     const nx = -dy / len
     const ny = dx / len
-    const swirlDir = rnd() < 0.5 ? -1 : 1
-    const swirl = swirlDir * (18 + rnd() * 68) * (0.4 + edge * 0.8)
-    const puff = 10 + rnd() * 30
-    const ctrlX = sx + dx * (0.32 + rnd() * 0.14) + nx * swirl + (rnd() - 0.5) * 18
-    const ctrlY = sy + dy * (0.32 + rnd() * 0.14) + ny * swirl - puff
-    const cpx = clamp(ctrlX, -60, vw + 60)
-    const cpy = clamp(ctrlY, -60, vh + 60)
+    const swirl = (rnd() < 0.5 ? -1 : 1) * (12 + rnd() * 46) * (0.4 + edge * 0.8)
+    const puff = 8 + rnd() * 22
+    const cpx = round1(clamp(x + dx * (0.3 + rnd() * 0.14) + nx * swirl + (rnd() - 0.5) * 12, -40, vw + 40))
+    const cpy = round1(clamp(y + dy * (0.3 + rnd() * 0.14) + ny * swirl - puff, -40, vh + 40))
 
-    const startX = reverse ? tx : sx
-    const startY = reverse ? ty : sy
-    const endX = reverse ? sx : tx
-    const endY = reverse ? sy : ty
-    const path = `M ${round1(startX)} ${round1(startY)} Q ${round1(cpx)} ${round1(cpy)} ${round1(endX)} ${round1(endY)}`
+    const startX = reverse ? tx : x
+    const startY = reverse ? ty : y
+    const endX = reverse ? x : tx
+    const endY = reverse ? y : ty
+    const path = `M ${round1(startX)} ${round1(startY)} Q ${cpx} ${cpy} ${round1(endX)} ${round1(endY)}`
 
-    // 5) 配色：0 主题冷青蓝 / 1 冰蓝 / 2 淡紫蓝 / 3 少量鎏金
     const tr = rnd()
     const tone = tr < 0.075 ? 3 : tr < 0.34 ? 2 : tr < 0.62 ? 1 : 0
-    const size = tone === 3 ? 1.8 + rnd() * 2 : 2 + rnd() * 3.4 + (rnd() < 0.12 ? 3.2 : 0)
-    const opacity = round1(0.42 + rnd() * 0.5)
-
+    const size = tone === 3 ? 1.6 + rnd() * 1.8 : 1.8 + rnd() * 3 + (kind === 'border' && rnd() < 0.1 ? 2.4 : 0)
     out.push({
-      id: `${key}-${reverse ? 'in' : 'out'}-${i}-${Math.round(sx * 10)}-${Math.round(sy * 10)}`,
+      id: `${key}-${reverse ? 'in' : 'out'}-${i}-${Math.round(x * 10)}-${Math.round(y * 10)}`,
       kind,
       tone,
-      x: round1(sx),
-      y: round1(sy),
+      x: round1(x),
+      y: round1(y),
       ex: round1(tx),
       ey: round1(ty),
-      dx: round1(tx - sx),
-      dy: round1(ty - sy),
-      cx: round1(cpx),
-      cy: round1(cpy),
+      dx: round1(tx - x),
+      dy: round1(ty - y),
+      cx: cpx,
+      cy: cpy,
       path,
       size: round1(size),
       delay,
       duration,
-      opacity,
-      trail: tone === 3 || rnd() < 0.22,
+      opacity: round1(0.44 + rnd() * 0.48),
+      trail: tone === 3 || rnd() < 0.06,
       edge: round1(edge),
     })
   }
   return out
 }
 
-/**
- * 主题坞 → 主题矩阵列表转化粒子：从 fromRect 表面出发，沿曲线汇入 toRect 轮廓内。
- */
+/** 主题坞 ↔ 主题矩阵光粒子转化：两端均贴合各自面板轮廓与内部骨架 */
 export function buildTransformParticles({
   fromRect,
   toRect,
@@ -300,38 +323,26 @@ export function buildTransformParticles({
   if (!validRect(fromRect) || !validRect(toRect)) return []
   const f = normRect(fromRect)
   const t = normRect(toRect)
-  const n = clamp(Math.round(Number(count) || FLOAT_MORPH_PARTICLES), 1, 100)
+  const n = clamp(Math.round(Number(count) || FLOAT_MORPH_PARTICLES), 1, 120)
   const rnd = createRng(seed)
+  const fromPoints = shapePoints(f, 'sat', n, rnd)
+  const toPoints = shapePoints(t, 'menu', n, rnd)
   const out = []
   for (let i = 0; i < n; i++) {
-    const sx = f.left + rnd() * f.width
-    const sy = f.top + rnd() * f.height
-    let tx
-    let ty
-    const a = rnd()
-    if (a < 0.55) {
-      // 汇入矩阵轮廓
-      const side = rnd()
-      if (side < 0.3) { tx = t.left + rnd() * t.width; ty = t.top }
-      else if (side < 0.6) { tx = t.left + rnd() * t.width; ty = t.top + t.height }
-      else if (side < 0.8) { tx = t.left; ty = t.top + rnd() * t.height }
-      else { tx = t.left + t.width; ty = t.top + rnd() * t.height }
-    } else {
-      tx = t.left + rnd() * t.width
-      ty = t.top + rnd() * t.height
-    }
+    const { x: sx, y: sy } = fromPoints[i]
+    const { x: tx, y: ty } = toPoints[Math.floor(rnd() * n)]
     const dx = tx - sx
     const dy = ty - sy
     const len = Math.max(20, Math.hypot(dx, dy))
     const nx = -dy / len
     const ny = dx / len
-    const swirl = (rnd() - 0.5) * Math.min(120, len * 0.3)
-    const cpx = sx + dx * (0.36 + rnd() * 0.1) + nx * swirl
-    const cpy = sy + dy * (0.36 + rnd() * 0.1) + ny * swirl - (8 + rnd() * 22)
+    const swirl = (rnd() - 0.5) * Math.min(100, len * 0.28)
+    const cpx = sx + dx * (0.34 + rnd() * 0.1) + nx * swirl
+    const cpy = sy + dy * (0.34 + rnd() * 0.1) + ny * swirl - (6 + rnd() * 18)
     const tr = rnd()
     const tone = tr < 0.09 ? 3 : tr < 0.36 ? 2 : tr < 0.64 ? 1 : 0
-    const delay = Math.round(rnd() * 46)
-    const duration = clamp(Math.round(920 - rnd() * 70), 840, FLOAT_SLIP_OUT_MS - delay)
+    const delay = Math.round(rnd() * 30)
+    const duration = clamp(Math.round(740 - rnd() * 50), 640, FLOAT_SLIP_MS - delay)
     out.push({
       id: `morph-${i}-${Math.round(sx)}-${Math.round(sy)}`,
       tone,
@@ -342,89 +353,17 @@ export function buildTransformParticles({
       dx: round1(tx - sx),
       dy: round1(ty - sy),
       path: `M ${round1(sx)} ${round1(sy)} Q ${round1(cpx)} ${round1(cpy)} ${round1(tx)} ${round1(ty)}`,
-      size: round1(tone === 3 ? 1.8 + rnd() * 1.8 : 1.8 + rnd() * 3.2),
+      size: round1(tone === 3 ? 1.6 + rnd() * 1.6 : 1.8 + rnd() * 3),
       delay,
       duration,
-      opacity: round1(0.4 + rnd() * 0.5),
-      trail: tone === 3 || rnd() < 0.2,
+      opacity: round1(0.42 + rnd() * 0.5),
+      trail: tone === 3 || rnd() < 0.06,
     })
   }
   return out
 }
 
-/**
- * 侧边栏悬停虚影聚合粒子：从轮廓外光雾向面板轮廓收束（0–0.25s）。
- */
-export function buildGhostAggregateParticles({
-  rect,
-  count = FLOAT_GHOST_PARTICLES,
-  seed = 5,
-  pad = 30,
-} = {}) {
-  if (!validRect(rect)) return []
-  const r = normRect(rect)
-  const n = clamp(Math.round(Number(count) || FLOAT_GHOST_PARTICLES), 1, 48)
-  const rnd = createRng(seed)
-  const out = []
-  for (let i = 0; i < n; i++) {
-    // 外圈起点（模糊光雾）
-    const ang = (i / n) * Math.PI * 2 + rnd() * 0.6
-    const dist = pad + rnd() * Math.max(18, Math.min(64, Math.max(r.width, r.height) * 0.22))
-    const sx = r.left + r.width / 2 + Math.cos(ang) * (r.width / 2 + dist)
-    const sy = r.top + r.height / 2 + Math.sin(ang) * (r.height / 2 + dist * 0.7)
-    // 终点：面板轮廓
-    const edge = rnd()
-    let tx
-    let ty
-    if (edge < 0.45) {
-      tx = r.left + rnd() * r.width
-      ty = rnd() < 0.5 ? r.top : r.top + r.height
-    } else if (edge < 0.8) {
-      tx = rnd() < 0.5 ? r.left : r.left + r.width
-      ty = r.top + rnd() * r.height
-    } else {
-      tx = r.left + rnd() * r.width
-      ty = r.top + rnd() * r.height
-    }
-    const mx = (sx + tx) / 2 + (rnd() - 0.5) * 26
-    const my = (sy + ty) / 2 + (rnd() - 0.5) * 20
-    const tr = rnd()
-    const tone = tr < 0.1 ? 3 : tr < 0.38 ? 2 : tr < 0.66 ? 1 : 0
-    const delay = Math.round(rnd() * 40)
-    const duration = clamp(Math.round(FLOAT_GHOST_GATHER_MS - rnd() * 30), 180, FLOAT_GHOST_GATHER_MS - delay)
-    out.push({
-      id: `ghost-${i}-${Math.round(sx)}-${Math.round(sy)}`,
-      tone,
-      x: round1(sx),
-      y: round1(sy),
-      ex: round1(tx),
-      ey: round1(ty),
-      dx: round1(tx - sx),
-      dy: round1(ty - sy),
-      path: `M ${round1(sx)} ${round1(sy)} Q ${round1(mx)} ${round1(my)} ${round1(tx)} ${round1(ty)}`,
-      size: round1(1.8 + rnd() * 3),
-      delay,
-      duration,
-      opacity: round1(0.4 + rnd() * 0.5),
-      trail: tone === 3 || rnd() < 0.25,
-    })
-  }
-  return out
-}
-
-/**
- * 侧边栏虚影聚合阶段：0 聚集(0–250ms) / 1 清晰(250–600ms) / 2 固化(600–1000ms) / 3 稳定解锁
- */
-export function ghostStageAt(elapsed = 0) {
-  const t = Number(elapsed) || 0
-  if (t < 0) return 0
-  if (t < FLOAT_GHOST_GATHER_MS) return 0
-  if (t < FLOAT_GHOST_CLARIFY_MS) return 1
-  if (t < FLOAT_GHOST_MS) return 2
-  return 3
-}
-
-/** 将粒子模型转换为 Vue 内联样式（CSS offset-path + 关键帧驱动） */
+/** 将粒子模型转换为 Vue 内联样式（CSS offset-path + 关键帧驱动，transform/opacity 合成） */
 export function particleStyle(p) {
   return {
     width: `${p.size}px`,
