@@ -249,7 +249,7 @@ describe('画板：独立连接线图形（kind: line）', () => {
     expect(svg).toContain(`d="${svgGeo.d}"`)
     expect((svg.match(/marker-start="url\(#board-arrow-m-/g) || []).length).toBe(1)
     expect((svg.match(/marker-end="url\(#board-arrow-m-/g) || []).length).toBe(1)
-    const edgeTag = svg.match(/<path d="M124 54 [^>]+>/)?.[0] || ''
+    const edgeTag = svg.match(/<path[^>]* d="M124 54 [^>]+>/)?.[0] || ''
     expect(edgeTag).toContain('marker-start=')
     expect(edgeTag).toContain('marker-end=')
   })

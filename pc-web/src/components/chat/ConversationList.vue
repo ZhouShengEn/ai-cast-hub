@@ -39,9 +39,11 @@
           class="group relative cursor-pointer border-l-2 transition-colors"
           :class="[String(conv.id) === String(activeId)
             ? 'bg-primary-50 border-l-primary-600'
-            : 'border-l-transparent hover:bg-surface-50', { 'is-query-hit': highlightId && String(conv.id) === String(highlightId) }]"
+            : 'border-l-transparent hover:bg-surface-50', { 'is-query-hit': highlightId && String(conv.id) === String(highlightId), 'is-dragging': String(dragId) === String(conv.id), 'is-drop-target': String(dropId) === String(conv.id), 'is-primary-conv': isPrimary(conv) }]"
           :data-conversation-item="conv.id"
-          @click="editingId === conv.id ? null : $emit('select', conv.id)"
+          :data-primary="isPrimary(conv) ? '1' : '0'"
+          @pointerdown="onDragStart($event, conv)"
+          @click="suppressClick || editingId === conv.id ? null : $emit('select', conv.id)"
         >
           <div class="px-4 py-3 pr-14">
             <!-- 标题：双击或点击 ✎ 进入内联编辑 -->
@@ -150,7 +152,57 @@ const props = defineProps({
   highlightId: { type: String, default: null },
 })
 
-const emit = defineEmits(['create', 'select', 'delete', 'rename', 'collapse'])
+const emit = defineEmits(['create', 'select', 'delete', 'rename', 'collapse', 'reorder'])
+
+/** 拖拽调整会话位置（主对话固定首位、不参与拖拽） */
+const dragId = ref(null)
+const dropId = ref(null)
+const suppressClick = ref(false)
+let convDrag = null
+let suppressTimer = 0
+const isPrimary = (conv) => !!(conv?.isPrimary || conv?.is_primary)
+
+function cleanupDrag() {
+  window.removeEventListener('pointermove', onDragMove)
+  window.removeEventListener('pointerup', onDragEnd)
+  convDrag = null
+  clearTimeout(suppressTimer)
+}
+function onDragStart(event, conv) {
+  if (isPrimary(conv) || event.button !== 0 || editingId.value === conv.id) return
+  if (event.target?.closest?.('button, input')) return
+  convDrag = { id: String(conv.id), sx: event.clientX, sy: event.clientY, active: false }
+  window.addEventListener('pointermove', onDragMove)
+  window.addEventListener('pointerup', onDragEnd)
+}
+function onDragMove(event) {
+  if (!convDrag) return
+  if (!convDrag.active) {
+    if (Math.hypot(event.clientX - convDrag.sx, event.clientY - convDrag.sy) < 5) return
+    convDrag.active = true
+    dragId.value = convDrag.id
+    suppressClick.value = true
+  }
+  const el = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-conversation-item]')
+  const overId = el?.getAttribute('data-conversation-item')
+  dropId.value = overId || null
+  if (!overId || overId === convDrag.id) return
+  const target = props.conversations.find((c) => String(c.id) === String(overId))
+  if (!target || isPrimary(target)) return
+  const ids = props.conversations.map((c) => String(c.id))
+  const from = ids.indexOf(convDrag.id)
+  const to = ids.indexOf(String(overId))
+  if (from < 0 || to < 0 || from === to) return
+  const [moved] = ids.splice(from, 1)
+  ids.splice(to, 0, moved)
+  emit('reorder', ids)
+}
+function onDragEnd() {
+  cleanupDrag()
+  dragId.value = null
+  dropId.value = null
+  if (suppressClick.value) suppressTimer = setTimeout(() => { suppressClick.value = false }, 160)
+}
 
 const DEFAULT_WIDTH = 280
 const width = ref(DEFAULT_WIDTH)
@@ -175,7 +227,7 @@ function stopResize() {
   window.removeEventListener('mousemove', onResizeMove)
   window.removeEventListener('mouseup', stopResize)
 }
-onUnmounted(stopResize)
+onUnmounted(() => { stopResize(); cleanupDrag() })
 
 /** 朝内联编辑对话标题 */
 const editingId = ref(null)
@@ -238,3 +290,10 @@ function formatTime(dateStr) {
   return new Date(dateStr).toLocaleDateString('zh-CN')
 }
 </script>
+
+<style scoped>
+[data-conversation-item] { user-select: none; touch-action: manipulation; }
+[data-conversation-item].is-primary-conv { cursor: default; }
+[data-conversation-item].is-dragging { opacity: .55; box-shadow: inset 0 0 0 1px #3b82f6; z-index: 2; }
+[data-conversation-item].is-drop-target { box-shadow: inset 0 2px 0 #3b82f6; }
+</style>

@@ -74,9 +74,11 @@
             v-for="conv in conversations"
             :key="conv.id"
             class="group flex items-center gap-1 px-2 py-2 rounded-lg cursor-pointer transition-colors"
-            :class="[String(conv.id) === String(activeId) ? 'bg-primary-50 ring-1 ring-primary-500' : 'hover:bg-surface-50', { 'is-query-hit': String(convHighlightId) === String(conv.id) }]"
+            :class="[String(conv.id) === String(activeId) ? 'bg-primary-50 ring-1 ring-primary-500' : 'hover:bg-surface-50', { 'is-query-hit': String(convHighlightId) === String(conv.id), 'is-dragging': String(convDragId) === String(conv.id), 'is-drop-target': String(convDropId) === String(conv.id) }]"
             :data-conversation-id="conv.id"
-            @click="editingConvId === conv.id ? null : openConversation(conv.id)"
+            @pointerdown="onConvPointerDown($event, conv)"
+            @contextmenu.prevent="openConvMenu($event, conv)"
+            @click="editingConvId === conv.id || convSuppressClick ? null : openConversation(conv.id)"
           >
             <div class="flex-1 min-w-0">
               <template v-if="editingConvId === conv.id">
@@ -93,7 +95,10 @@
                 />
               </template>
               <template v-else>
-                <div class="text-sm text-gray-800 truncate" :title="conv.title" @dblclick.stop="startConvRename(conv)">{{ conv.title }}</div>
+                <div class="text-sm text-gray-800 truncate flex items-center gap-1" :title="conv.title" @dblclick.stop="startConvRename(conv)">
+                  <span v-if="conv.pinned" class="text-[10px] text-primary-600 shrink-0" title="已置顶" data-conv-pinned>★</span>
+                  <span class="truncate">{{ conv.title }}</span>
+                </div>
                 <div class="text-[10px] text-gray-400">{{ formatTime(conv.updatedAt) }}</div>
               </template>
             </div>
@@ -331,8 +336,10 @@
                       :key="f.id"
                       type="button"
                       class="archive-image"
+                      :class="{ 'is-disabled': f.cleared }"
                       :disabled="f.cleared"
-                      :title="f.cleared ? '文件已清除' : f.fileName"
+                      :title="f.cleared ? '文件已删除' : f.fileName"
+                      :aria-label="f.cleared ? f.fileName + '（已删除）' : f.fileName"
                       @click.stop="f.cleared ? null : openImagePreview(msg, f)"
                     >
                       <img
@@ -343,7 +350,7 @@
                         data-archive-image-preview
                       />
                       <span v-else-if="!f.cleared" class="archive-image-skeleton" data-archive-image-loading></span>
-                      <span v-else class="archive-image-cleared">已清除</span>
+                      <span v-else class="archive-image-cleared" data-file-cleared>已删除</span>
                     </button>
                   </div>
 
@@ -361,7 +368,9 @@
                       v-else
                       type="button"
                       class="archive-file is-video"
+                      :class="{ 'is-disabled': f.cleared }"
                       :disabled="f.cleared"
+                      :title="f.cleared ? '文件已删除' : f.fileName"
                       @click.stop="playVideo(f)"
                     >
                       <span class="archive-play">
@@ -369,8 +378,9 @@
                       </span>
                       <span class="archive-file-main">
                         <span class="archive-file-name">{{ f.fileName }}</span>
-                        <span class="archive-file-meta">{{ f.cleared ? '文件已清除' : formatSize(f.size) + ' · 点击播放' }}</span>
+                        <span class="archive-file-meta">{{ f.cleared ? '文件已删除' : formatSize(f.size) + ' · 点击播放' }}</span>
                       </span>
+                      <span v-if="f.cleared" class="archive-chip is-deleted" data-file-cleared>已删除</span>
                     </button>
                   </div>
 
@@ -381,26 +391,29 @@
                     class="archive-file"
                     :class="{ 'is-disabled': f.cleared }"
                     :data-file-bubble="f.id"
-                    :title="f.cleared ? '文件已清除' : fileActionLabel(f)"
+                    :title="f.cleared ? '文件已删除' : fileActionLabel(f)"
+                    :aria-disabled="f.cleared ? 'true' : null"
                     role="button"
-                    tabindex="0"
+                    :tabindex="f.cleared ? -1 : 0"
                     @click.stop="f.cleared ? null : openFile(f)"
                     @keydown.enter.stop.prevent="f.cleared ? null : openFile(f)"
                   >
                     <FileTypeIcon :name="f.fileName" :mime-type="f.mimeType" size="sm" />
                     <span class="archive-file-main">
                       <span class="archive-file-name">{{ f.fileName }}</span>
-                      <span class="archive-file-meta">{{ formatSize(f.size) }}</span>
+                      <span class="archive-file-meta">{{ f.cleared ? '文件已删除' : formatSize(f.size) }}</span>
                     </span>
-                    <button
-                      v-if="!f.cleared"
-                      type="button"
-                      class="archive-chip"
-                      title="下载"
-                      :data-download-file="f.id"
-                      @click.stop="download(f.id)"
-                    >下载</button>
-                    <span v-if="!f.cleared" class="archive-chip is-ghost">{{ fileActionLabel(f) }}</span>
+                    <span v-if="f.cleared" class="archive-chip is-deleted" data-file-cleared>已删除</span>
+                    <template v-else>
+                      <button
+                        type="button"
+                        class="archive-chip"
+                        title="下载"
+                        :data-download-file="f.id"
+                        @click.stop="download(f.id)"
+                      >下载</button>
+                      <span class="archive-chip is-ghost">{{ fileActionLabel(f) }}</span>
+                    </template>
                   </div>
 
                   <!-- 文字内容 -->
@@ -477,8 +490,8 @@
                 <template v-if="group.state === 'failed'">
                   <span class="archive-state-icon is-error" aria-hidden="true">!</span>
                   <span class="archive-state-text">{{ group.error || '发送失败' }}</span>
-                  <button type="button" class="archive-state-btn" data-upload-retry @click.stop="retryGroup(group)">重试</button>
-                  <button type="button" class="archive-state-btn is-ghost" data-upload-discard @click.stop="discardGroup(group)">移除</button>
+                  <button type="button" class="archive-state-btn" data-upload-retry @click.stop="retryUploadGroup(group)">重试</button>
+                  <button type="button" class="archive-state-btn is-ghost" data-upload-discard @click.stop="discardUploadGroup(group)">移除</button>
                 </template>
                 <template v-else>
                   <span class="archive-spinner" aria-hidden="true"></span>
@@ -713,6 +726,35 @@
       @close="closeImagePreview"
     />
 
+    <!-- 会话列表右键菜单：置顶 / 重命名 / 删除 -->
+    <div
+      v-if="convMenu.visible"
+      class="fixed z-[95] w-36 py-1 rounded-lg border border-surface-200 bg-white shadow-xl text-xs text-gray-700"
+      :style="{ left: convMenu.left + 'px', top: convMenu.top + 'px' }"
+      data-archive-conv-menu
+      @click.stop
+      @contextmenu.prevent
+    >
+      <button
+        type="button"
+        class="w-full px-3 py-2 text-left hover:bg-surface-100 flex items-center gap-2"
+        data-conv-menu-pin
+        @click="toggleConvPinned(convMenu.conv)"
+      >{{ convMenu.conv?.pinned ? '☆ 取消置顶' : '★ 置顶会话' }}</button>
+      <button
+        type="button"
+        class="w-full px-3 py-2 text-left hover:bg-surface-100 flex items-center gap-2"
+        data-conv-menu-rename
+        @click="startConvRename(convMenu.conv)"
+      >✎ 重命名</button>
+      <button
+        type="button"
+        class="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+        data-conv-menu-delete
+        @click="removeConversation(convMenu.conv?.id)"
+      >✕ 删除</button>
+    </div>
+
     <!-- 文件在线预览：txt / pdf / 音频等 -->
     <FilePreviewModal
       :open="filePreview.open"
@@ -734,7 +776,12 @@ import ImagePreviewModal from '../components/common/ImagePreviewModal.vue'
 import FilePreviewModal from '../components/common/FilePreviewModal.vue'
 import UploadButton from '../components/common/UploadButton.vue'
 import { getFileTypeInfo, isImageFile } from '../utils/fileType'
+import {
+  getOutgoingGroups, getUploadRevision, configureArchiveUploadHooks,
+  enqueueUploadGroup, retryUploadGroup, discardUploadGroup,
+} from '../composables/useArchiveUploads'
 import { linkifyText } from '../utils/linkify'
+import { applyFilesCleared } from '../utils/archiveFiles'
 import { useUiStore } from '../stores/ui'
 
 const ui = useUiStore()
@@ -816,6 +863,7 @@ function pickBubbleStyle(style) {
   setArchiveBubbleStyle(style)
 }
 function onBgDocClick(event) {
+  if (convMenu.visible && !event.target?.closest?.('[data-archive-conv-menu]')) closeConvMenu()
   if (!bgMenuOpen.value) return
   if (!event.target?.closest?.('[data-chat-bg-menu]')) bgMenuOpen.value = false
 }
@@ -828,6 +876,14 @@ const resizing = ref(null)
 const editingConvId = ref(null)
 const convTitleDraft = ref('')
 const convInputEl = ref(null)
+
+/** 会话列表拖拽排序与右键菜单状态 */
+const convDragId = ref(null)
+const convDropId = ref(null)
+const convSuppressClick = ref(false)
+const convMenu = reactive({ visible: false, conv: null, left: 0, top: 0 })
+let convDrag = null
+let convSuppressTimer = 0
 
 let statusTimer = null
 function flash(text, error = false) {
@@ -856,6 +912,18 @@ function msgFiles(msg) {
   }
   return []
 }
+/** 文件从右侧文件列表删除后，同步消息气泡内对应文件为「已删除」并关闭其预览 */
+function markMessageFilesCleared(ids) {
+  const wanted = new Set(Array.from(ids || [], String))
+  if (!wanted.size) return
+  applyFilesCleared(messages.value, wanted)
+  applyFilesCleared(searchResults.value, wanted)
+  if (previewModal.open && wanted.has(String(previewModal.fileId))) closeImagePreview()
+  if (filePreview.open && wanted.has(String(filePreview.file?.id))) {
+    filePreview.open = false
+    filePreview.file = null
+  }
+}
 function fileKind(f) {
   return getFileTypeInfo(f?.fileName, f?.mimeType).key
 }
@@ -867,7 +935,7 @@ const hasText = (msg) => !!msg && msg.type !== 'file' && !!msg.content
 /** 文件点击行为：能预览的预览，其余下载 */
 function fileActionLabel(f) {
   const key = fileKind(f)
-  return key === 'pdf' || key === 'text' || key === 'audio' ? '预览' : '下载'
+  return ['pdf', 'text', 'audio', 'word', 'excel', 'markdown', 'json', 'config', 'code'].includes(key) ? '预览' : '下载'
 }
 function msgFileName(msg) {
   return msg?.files?.[0]?.fileName || msg?.fileName || fileById(msg?.fileId)?.name || '文件'
@@ -879,7 +947,8 @@ function msgFileMime(msg) {
   return msg?.files?.[0]?.mimeType || msg?.fileMimeType || fileById(msg?.fileId)?.mimeType || ''
 }
 /** 发送中的消息：先以本地内容上屏，文件并发上传并显示实时进度，完成后替换为已保存的消息 */
-const outgoing = ref([])
+/** 与页面生命周期解耦的全局上传队列（切换页面后继续上传、返回仍可见） */
+const outgoing = getOutgoingGroups()
 const groupPercent = (group) => (group.items.length ? Math.round(group.items.reduce((sum, t) => sum + t.shown, 0) / group.items.length) : 100)
 const imageItems = (group) => group.items.filter((t) => isImageFile(t.file.name, t.file.type))
 const fileItems = (group) => group.items.filter((t) => !isImageFile(t.file.name, t.file.type))
@@ -990,7 +1059,7 @@ function openFile(f) {
     ensureImagePreview(f.id, f.fileName, f.mimeType).then(() => openImagePreview(null, item))
     return
   }
-  if (key === 'video' || key === 'pdf' || key === 'text' || key === 'audio') {
+  if (['video', 'pdf', 'text', 'audio', 'word', 'excel', 'markdown', 'json', 'config', 'code'].includes(key)) {
     filePreview.file = { id: f.id, name: f.fileName, mimeType: f.mimeType, size: f.size }
     filePreview.open = true
     return
@@ -1040,6 +1109,7 @@ async function clearSelectedFiles() {
         delete videoUrls[id]
       }
     }
+    markMessageFilesCleared(clearedSet)
     selectedFileIds.value = []
     flash(`已清除 ${clearedSet.size} 个文件`)
     if (fileScope.value === 'all') await loadFiles()
@@ -1137,6 +1207,7 @@ async function createConversation() {
 }
 
 async function removeConversation(id) {
+  closeConvMenu()
   try {
     await archiveApi.deleteConversation(id)
     conversations.value = conversations.value.filter((c) => String(c.id) !== String(id))
@@ -1157,7 +1228,85 @@ async function removeConversation(id) {
   }
 }
 
+function sortPinnedFirst(list) {
+  return [...list.filter((c) => c.pinned), ...list.filter((c) => !c.pinned)]
+}
+function closeConvMenu() {
+  convMenu.visible = false
+  convMenu.conv = null
+}
+function openConvMenu(ev, conv) {
+  convMenu.conv = conv
+  convMenu.left = Math.max(8, Math.min(ev.clientX || 0, window.innerWidth - 160))
+  convMenu.top = Math.max(8, Math.min(ev.clientY || 0, window.innerHeight - 130))
+  convMenu.visible = true
+}
+async function toggleConvPinned(conv) {
+  closeConvMenu()
+  if (!conv) return
+  try {
+    const next = !conv.pinned
+    const data = await archiveApi.setConversationPinned(conv.id, next)
+    const idx = conversations.value.findIndex((c) => String(c.id) === String(conv.id))
+    if (idx !== -1) conversations.value.splice(idx, 1, data?.conversation || { ...conv, pinned: next })
+    conversations.value = sortPinnedFirst(conversations.value)
+    try { await archiveApi.reorderConversations(conversations.value.map((c) => c.id)) } catch (_) {}
+    flash(next ? '会话已置顶' : '已取消置顶')
+  } catch (err) {
+    flash('操作失败：' + err.message, true)
+  }
+}
+function onConvPointerDown(ev, conv) {
+  closeConvMenu()
+  if (ev.button !== 0 || editingConvId.value === conv.id) return
+  if (ev.target?.closest?.('button, input')) return
+  convDrag = { id: conv.id, sx: ev.clientX, sy: ev.clientY, active: false }
+  window.addEventListener('pointermove', onConvPointerMove)
+  window.addEventListener('pointerup', onConvPointerUp)
+}
+function onConvPointerMove(ev) {
+  if (!convDrag) return
+  if (!convDrag.active) {
+    if (Math.hypot(ev.clientX - convDrag.sx, ev.clientY - convDrag.sy) < 5) return
+    convDrag.active = true
+    convDragId.value = convDrag.id
+    convSuppressClick.value = true
+  }
+  const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('[data-conversation-id]')
+  const overId = el?.getAttribute('data-conversation-id')
+  convDropId.value = overId || null
+  if (!overId || String(overId) === String(convDrag.id)) return
+  const from = conversations.value.findIndex((c) => String(c.id) === String(convDrag.id))
+  const to = conversations.value.findIndex((c) => String(c.id) === String(overId))
+  if (from < 0 || to < 0 || from === to) return
+  // 置顶会话始终在普通会话之前
+  if (!!conversations.value[from].pinned !== !!conversations.value[to].pinned) return
+  const list = conversations.value.slice()
+  const [moved] = list.splice(from, 1)
+  list.splice(to, 0, moved)
+  conversations.value = list
+}
+async function onConvPointerUp() {
+  window.removeEventListener('pointermove', onConvPointerMove)
+  window.removeEventListener('pointerup', onConvPointerUp)
+  const drag = convDrag
+  convDrag = null
+  convDragId.value = null
+  convDropId.value = null
+  if (!drag?.active) return
+  clearTimeout(convSuppressTimer)
+  convSuppressTimer = setTimeout(() => { convSuppressClick.value = false }, 160)
+  try { await archiveApi.reorderConversations(conversations.value.map((c) => c.id)) } catch (_) {}
+}
+function cleanupConvDrag() {
+  window.removeEventListener('pointermove', onConvPointerMove)
+  window.removeEventListener('pointerup', onConvPointerUp)
+  convDrag = null
+  clearTimeout(convSuppressTimer)
+}
+
 function startConvRename(conv) {
+  closeConvMenu()
   editingConvId.value = conv.id
   convTitleDraft.value = conv.title || ''
   nextTick(() => {
@@ -1375,194 +1524,28 @@ function scrollToBottom(smooth = false) {
   })
 }
 
-/* 进度动画：显示值 shown 平滑追赶真实进度 percent；
-   文件传完后显示值停在 99%，等动画走满再把消息落库，避免进度条瞬间跳到 100% 又卡住 */
-const MAX_CONCURRENT_UPLOADS = 3
-let progressRaf = 0
-function scheduleProgress() {
-  if (!progressRaf) progressRaf = requestAnimationFrame(tickProgress)
-}
-function tickProgress() {
-  progressRaf = 0
-  let animating = false
-  let waiting = false
-  for (const group of outgoing.value) {
-    if (group.state !== 'uploading') continue
+/* 全局上传管理器回调：页面卸载后上传仍继续，回调在页面存在时接管本地状态刷新 */
+configureArchiveUploadHooks({
+  onCommit: (group, message) => {
     for (const item of group.items) {
-      const target = item.state === 'done' ? 100 : item.state === 'error' ? item.shown : Math.min(item.percent, 99)
-      if (item.shown === target) continue
-      const next = item.shown + (target - item.shown) * 0.2
-      item.shown = Math.abs(target - next) < 0.3 ? target : next
-      if (item.shown !== target) animating = true
-    }
-    if (group.items.length && group.items.every((t) => t.state === 'done' || t.state === 'error')) {
-      if (group.items.every((t) => t.shown >= 99.5)) {
-        group.ready = true
-        group.resolveReady?.()
-      } else {
-        waiting = true
+      if (item.previewUrl && item.fileId) {
+        if (previewUrls[item.fileId]) revokePreview(item.fileId)
+        previewUrls[item.fileId] = item.previewUrl
+        delete previewFailed[item.fileId]
+        item.previewUrl = ''
       }
-    } else {
-      waiting = true
     }
-  }
-  if (animating || waiting) progressRaf = requestAnimationFrame(tickProgress)
-}
-
-/** 上传单个文件，实时更新进度 / 速度 / 剩余时间 */
-function uploadItem(item, convId) {
-  return new Promise((resolve) => {
-    const request = archiveApi.uploadFileStream(item.file, {
-      conversationId: convId,
-      onProgress: (percent, loaded, total) => {
-        if (item.aborted) return
-        const now = performance.now()
-        const dt = (now - item.lastT) / 1000
-        if (!item.lastT) {
-          item.lastT = now
-          item.lastLoaded = loaded
-        } else if (dt > 0.08) {
-          const instant = (loaded - item.lastLoaded) / dt
-          item.speed = item.speed ? item.speed * 0.65 + instant * 0.35 : instant
-          item.eta = item.speed > 0 ? ((total || item.file.size) - loaded) / item.speed : 0
-          item.lastT = now
-          item.lastLoaded = loaded
-        }
-        item.percent = percent
-        item.loaded = loaded
-        item.total = total || item.file.size
-        scheduleProgress()
-      },
-    })
-    item.xhr = request.xhr
-    request
-      .then((uploaded) => {
-        item.fileId = uploaded.file.id
-        item.state = 'done'
-        item.percent = 100
-        item.speed = 0
-        item.eta = 0
-        scheduleProgress()
-        resolve(true)
-      })
-      .catch((err) => {
-        if (item.aborted) return resolve(false)
-        item.state = 'error'
-        item.error = '上传失败：' + err.message
-        scheduleProgress()
-        resolve(false)
-      })
-  })
-}
-
-/** 并发上传分组内尚未完成的文件（最多 3 个同时进行） */
-async function uploadGroupFiles(group, convId) {
-  const queue = group.items.filter((t) => t.state !== 'done')
-  const workers = Array.from({ length: Math.min(MAX_CONCURRENT_UPLOADS, queue.length) }, async () => {
-    while (queue.length) {
-      const item = queue.shift()
-      item.state = 'uploading'
-      await uploadItem(item, convId)
+    if (String(activeId.value) === String(group.convId)) {
+      messages.value.push(message)
+      markEntering(message.id)
+      scrollToBottom(true)
     }
-  })
-  await Promise.all(workers)
-}
-
-function waitGroupReady(group) {
-  if (group.ready) return Promise.resolve()
-  return new Promise((resolve) => {
-    group.resolveReady = resolve
-    scheduleProgress()
-  })
-}
-
-/** 发送一条：上传 → 等进度动画走满 → 创建消息 → 替换为服务端返回的消息 */
-async function runGroup(group) {
-  const convId = group.convId
-  group.state = 'uploading'
-  group.error = ''
-  if (group.items.some((t) => t.state !== 'done')) {
-    scheduleProgress()
-    await uploadGroupFiles(group, convId)
-  }
-  if (group.discarded) return
-  if (group.items.some((t) => t.state === 'error')) {
-    group.state = 'failed'
-    group.error = '部分文件上传失败，已发送的文字会一并重试'
-    return
-  }
-  if (group.items.length) await waitGroupReady(group)
-  if (group.discarded) return
-  group.state = 'sending'
-  try {
-    const data = await archiveApi.sendMessage({
-      conversationId: convId,
-      content: group.content,
-      type: group.items.length ? undefined : 'text',
-      fileIds: group.items.length ? group.items.map((t) => t.fileId) : undefined,
-      quote: group.quote,
-    })
-    commitGroup(group, data.message)
-  } catch (err) {
-    group.state = 'failed'
-    group.error = '发送失败：' + err.message
-  }
-}
-
-/** 发送成功：本地图片预览直接移交给消息，避免再从服务器下载一次 */
-function commitGroup(group, message) {
-  for (const item of group.items) {
-    if (item.previewUrl && item.fileId) {
-      if (previewUrls[item.fileId]) revokePreview(item.fileId)
-      previewUrls[item.fileId] = item.previewUrl
-      delete previewFailed[item.fileId]
-      item.previewUrl = ''
-    }
-  }
-  removeGroup(group)
-  if (String(activeId.value) === String(group.convId)) {
-    messages.value.push(message)
-    markEntering(message.id)
-    scrollToBottom(true)
-  }
-  // 刷新会话标题与文件列表在后台进行，不阻塞界面
-  loadConversations().catch(() => {})
-  loadFiles().catch(() => {})
-}
-
-function removeGroup(group) {
-  group.discarded = true
-  group.resolveReady?.()
-  const idx = outgoing.value.findIndex((g) => g.id === group.id)
-  if (idx !== -1) outgoing.value.splice(idx, 1)
-  for (const item of group.items) {
-    item.aborted = true
-    try { item.xhr?.abort?.() } catch (_) {}
-    if (item.previewUrl) {
-      try { URL.revokeObjectURL(item.previewUrl) } catch (_) {}
-    }
-  }
-}
-
-function retryGroup(group) {
-  if (group.state !== 'failed') return
-  for (const item of group.items) {
-    if (item.state === 'error') {
-      item.state = 'queued'
-      item.percent = 0
-      item.shown = 0
-      item.loaded = 0
-      item.error = ''
-    }
-  }
-  group.ready = false
-  runGroup(group)
-}
-
-function discardGroup(group) {
-  removeGroup(group)
-  flash('已移除未发送的消息')
-}
+  },
+  onRefresh: () => {
+    loadConversations().catch(() => {})
+    loadFiles().catch(() => {})
+  },
+})
 
 /**
  * 发送：输入框文字 + 待发送文件（多个文件合并为一条消息）+ 引用。
@@ -1608,9 +1591,8 @@ function sendAll() {
       xhr: null,
     })),
   })
-  outgoing.value.push(group)
   scrollToBottom(true)
-  runGroup(group)
+  enqueueUploadGroup(group)
 }
 
 /** 新消息进入时的轻量上浮动画 */
@@ -1831,7 +1813,7 @@ function dayLabel(iso) {
 const TIME_GAP_MS = 5 * 60 * 1000
 /** 与上一条间隔超过 5 分钟、或是最后一条时显示时间；其余时间悬停显示 */
 function showTime(idx) {
-  if (idx === messages.value.length - 1 && !outgoing.value.length) return true
+  if (idx === messages.value.length - 1 && !outgoing.length) return true
   if (idx === 0) return true
   const cur = new Date(messages.value[idx].createdAt).getTime()
   const prev = new Date(messages.value[idx - 1].createdAt).getTime()
@@ -1928,6 +1910,8 @@ onUnmounted(() => {
   clearTimeout(convHighlightTimer)
   clearTimeout(fileHighlightTimer)
   stopResize()
+  cleanupConvDrag()
+  closeConvMenu()
   window.removeEventListener('mousedown', onGlobalDown)
   document.removeEventListener('click', onBgDocClick)
   window.removeEventListener('keydown', onGlobalKeydown)
@@ -1941,16 +1925,8 @@ onUnmounted(() => {
       try { URL.revokeObjectURL(pf.previewUrl) } catch (_) {}
     }
   }
-  cancelAnimationFrame(progressRaf)
-  for (const group of outgoing.value) {
-    for (const item of group.items) {
-      item.aborted = true
-      try { item.xhr?.abort?.() } catch (_) {}
-      if (item.previewUrl) {
-        try { URL.revokeObjectURL(item.previewUrl) } catch (_) {}
-      }
-    }
-  }
+  // 不中断正在进行的上传，也不停止全局进度循环；仅解除当前页面回调
+  configureArchiveUploadHooks({ onCommit: null, onRefresh: null })
 })
 </script>
 
@@ -2198,8 +2174,13 @@ onUnmounted(() => {
   justify-content: center;
   aspect-ratio: 4 / 3;
   font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   color: var(--muted);
+  background: rgba(100, 116, 139, 0.1);
 }
+.archive-image.is-disabled { cursor: default; }
+.archive-image.is-disabled:hover { transform: none; }
 .archive-video { max-width: 100%; }
 
 /* 文件卡片：气泡内的白色卡片 */
@@ -2226,7 +2207,10 @@ onUnmounted(() => {
 .archive-images + .archive-text,
 .archive-video + .archive-text { margin-top: 6px; }
 .archive-file:hover { transform: translateY(-1px); box-shadow: 0 8px 16px -10px rgba(20, 30, 70, 0.4); }
-.archive-file.is-disabled { cursor: default; opacity: 0.6; }
+.archive-file.is-disabled { cursor: default; opacity: 0.72; }
+.archive-file.is-disabled:hover { transform: none; box-shadow: 0 1px 2px rgba(20, 30, 70, 0.08); }
+.archive-file.is-disabled .archive-file-name { color: var(--muted); text-decoration: line-through; }
+.archive-file.is-disabled .archive-file-meta { color: var(--muted); }
 .archive-file-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .archive-file-name {
   font-size: 13px;
@@ -2253,6 +2237,13 @@ onUnmounted(() => {
 }
 .archive-chip:hover { background: var(--dr-accent-soft); }
 .archive-chip.is-ghost { background: transparent; color: var(--faint); }
+.archive-chip.is-deleted {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger);
+  cursor: default;
+  font-weight: 600;
+}
+.archive-chip.is-deleted:hover { background: rgba(239, 68, 68, 0.12); }
 .archive-play {
   flex-shrink: 0;
   width: 40px;
@@ -2392,6 +2383,11 @@ onUnmounted(() => {
   stroke-dasharray: 113.1;
   transition: stroke-dashoffset 0.15s linear;
 }
+
+/* 会话列表拖拽排序视觉反馈 */
+[data-conversation-id].is-dragging { opacity: .55; box-shadow: 0 0 0 1px var(--primary-500, #3b82f6); z-index: 2; }
+[data-conversation-id].is-drop-target { box-shadow: inset 0 2px 0 var(--primary-500, #3b82f6); }
+[data-conversation-id] { touch-action: manipulation; user-select: none; }
 
 /* 点击引用 / 搜索结果后原消息的高亮：金色光圈扩散 + 轻微放大 */
 .archive-row.is-highlight .archive-bubble { animation: archive-flash 1.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }

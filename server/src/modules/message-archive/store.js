@@ -55,7 +55,14 @@ function ensureDir() {
 }
 
 function publicConv(c) {
-  return { id: c.id, title: c.title, createdAt: c.created_at, updatedAt: c.updated_at };
+  return {
+    id: c.id,
+    title: c.title,
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+    pinned: c.pinned === true,
+    sortOrder: Number.isFinite(c.sort_order) ? c.sort_order : 0,
+  };
 }
 function buildFileMap() {
   const map = new Map();
@@ -117,13 +124,34 @@ function publicFile(f) {
 
 // ---- 会话 ----
 function listConversations() {
-  return read(KEY_CONV).slice().sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).map(publicConv);
+  const list = read(KEY_CONV).slice();
+  const hasOrder = list.some((c) => Number.isFinite(c.sort_order));
+  return list.sort((a, b) => {
+    // 置顶会话永远在最前
+    const pa = a.pinned === true ? 1 : 0;
+    const pb = b.pinned === true ? 1 : 0;
+    if (pa !== pb) return pb - pa;
+    // 手动拖拽过顺序后按 sort_order 升序，否则保持原有按更新时间倒序
+    if (hasOrder) {
+      const oa = Number.isFinite(a.sort_order) ? a.sort_order : 999999;
+      const ob = Number.isFinite(b.sort_order) ? b.sort_order : 999999;
+      if (oa !== ob) return oa - ob;
+    }
+    return String(b.updated_at).localeCompare(String(a.updated_at));
+  }).map(publicConv);
 }
 function createConversation(title = '') {
   const list = read(KEY_CONV);
   if (list.length >= MAX_CONVERSATIONS) return null;
   const now = new Date().toISOString();
-  const conv = { id: nextId(list), title: String(title || '').trim().slice(0, 80) || '新会话', created_at: now, updated_at: now };
+  const minOrder = list.reduce((m, c) => (Number.isFinite(c.sort_order) ? Math.min(m, c.sort_order) : m), 1);
+  const conv = {
+    id: nextId(list),
+    title: String(title || '').trim().slice(0, 80) || '新会话',
+    created_at: now,
+    updated_at: now,
+    sort_order: minOrder - 1,
+  };
   list.unshift(conv);
   write(KEY_CONV, list);
   return publicConv(conv);
@@ -152,17 +180,38 @@ function deleteConversation(id) {
   } catch (_) {}
   return true;
 }
-/** 修改会话名称 */
-function updateConversation(id, title) {
+/** 修改会话名称 / 置顶状态（兼容旧版传入字符串 title） */
+function updateConversation(id, patch) {
   const list = read(KEY_CONV);
   const conv = list.find((c) => Number(c.id) === Number(id));
   if (!conv) return null;
-  const name = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  if (!name) return { error: '会话名称不能为空' };
-  conv.title = name;
+  const data = typeof patch === 'string' ? { title: patch } : (patch || {});
+  if (data.title !== undefined) {
+    const name = String(data.title).replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!name) return { error: '会话名称不能为空' };
+    conv.title = name;
+  }
+  if (data.pinned !== undefined) conv.pinned = !!data.pinned;
+  if (Number.isFinite(data.sortOrder)) conv.sort_order = data.sortOrder;
   conv.updated_at = new Date().toISOString();
   write(KEY_CONV, list);
   return publicConv(conv);
+}
+/** 按传入顺序持久化会话排序 */
+function reorderConversations(ids) {
+  if (!Array.isArray(ids)) return null;
+  const list = read(KEY_CONV);
+  const order = new Map(ids.map((id, i) => [String(id), i]));
+  let changed = false;
+  for (const c of list) {
+    const idx = order.get(String(c.id));
+    if (idx !== undefined && c.sort_order !== idx) {
+      c.sort_order = idx;
+      changed = true;
+    }
+  }
+  if (changed) write(KEY_CONV, list);
+  return listConversations();
 }
 /** 默认标题（尚未根据首条消息生成标题）：空 / 新会话 / 会话 N */
 function isDefaultTitle(title) {
@@ -522,7 +571,7 @@ function cleanupOwnerFiles(owner) {
 module.exports = {
   adoptLegacyFiles,
   cleanupOwnerFiles,
-  listConversations, createConversation, deleteConversation, updateConversation,
+  listConversations, createConversation, deleteConversation, updateConversation, reorderConversations,
   listMessages, searchMessages, createMessage, updateMessage, deleteMessage,
   saveFile, listFiles, findFile, getFilePath, publicFile,
   openUploadStream, commitUpload, discardUpload, clearFiles, cleanupOrphanFiles,

@@ -12,6 +12,7 @@
         @select="handleSelect"
         @delete="handleDelete"
         @rename="handleRename"
+        @reorder="handleReorder"
         @collapse="showSidebar = false"
       />
     </Transition>
@@ -488,6 +489,11 @@ async function handleRename(convId, title) {
   } catch (err) {
     showToast('修改标题失败: ' + (err.message || err), 'error')
   }
+}
+
+/** 拖拽调整会话顺序（主对话始终第一个，store 内保证并持久化） */
+function handleReorder(ids) {
+  store.reorderConversations(ids)
 }
 
 /** 选择对话 */

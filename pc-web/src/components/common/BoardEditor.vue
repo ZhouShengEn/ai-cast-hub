@@ -602,10 +602,11 @@
                       :marker-end="ev.arrowEnd ? `url(#${ev.umlMarker || 'board-editor-arrow'})` : undefined"
                       :data-board-edge="ev.idx"
                     />
-                    <!-- 选中连线电流流线（叠加在实线之上；不替代实线本身，参考 preview .bg-edge.current / flow） -->
+                    <!-- 画板内电流连线：仅横线状电流（去掉点状电流），非朴素主题全部连线生效、选中态增强 -->
                     <path
-                      v-if="ev.selected && ev.geo?.d && !ev.lineStyle?.hand"
+                      v-if="!isPlain && ev.geo?.d && !ev.lineStyle?.hand"
                       class="bg-edge current"
+                      :class="{ 'is-sel': ev.selected }"
                       :d="ev.geo.d"
                       fill="none"
                       stroke="var(--signal)"
@@ -620,16 +621,6 @@
                       @pointerdown.stop="onEdgeHitPointerDown(ev.idx, $event)"
                       @dblclick.stop="startEdgeLabelEditAt(ev.idx, $event)"
                     />
-                    <!-- DARKROOM 画板：沿连线流动的信号粒子（仅非朴素主题渲染） -->
-                    <circle
-                      v-if="!isPlain && ev.geo?.d && !ev.lineStyle?.hand"
-                      class="board-flow-dot"
-                      :class="{ 'is-sel': ev.selected }"
-                      :r="ev.selected ? 3 : 1.9"
-                      fill="var(--signal)"
-                    >
-                      <animateMotion :dur="ev.selected ? '1.35s' : '2.8s'" repeatCount="indefinite" :path="ev.geo.d" />
-                    </circle>
                     <g
                       v-if="ev.edge.label && !(edgeLabelEdit.active && edgeLabelEdit.edgeIdx === ev.idx)"
                       class="board-edge-label-g"
@@ -678,10 +669,11 @@
                       :class="{ 'is-sel': lv.selected }"
                       :data-board-line-link-path="lv.id"
                     />
-                    <!-- 独立连接线选中：电流流线叠加（实线保持可见） -->
+                    <!-- 独立连接线：横线状电流（与画板内其它连线一致，选中态增强） -->
                     <path
-                      v-if="lv.selected && lv.geo?.d"
+                      v-if="!isPlain && lv.geo?.d"
                       class="bg-edge current"
+                      :class="{ 'is-sel': lv.selected }"
                       :d="lv.geo.d"
                       fill="none"
                       stroke="var(--signal)"

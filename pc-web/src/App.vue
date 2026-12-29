@@ -32,6 +32,9 @@
       <span class="leading-relaxed break-words">{{ toast.message }}</span>
     </div>
   </TransitionGroup>
+
+  <!-- 全局一次性服务端不可用提示（主题化 HUD 告警，所有页面通用） -->
+  <ServerDownNotice />
 </template>
 
 <script setup>
@@ -45,6 +48,7 @@ import { useUiStore } from './stores/ui'
 import { useAuthStore } from './stores/auth'
 import { useAntiTheft } from './composables/useAntiTheft'
 import MainLayout from './layout/MainLayout.vue'
+import ServerDownNotice from './components/common/ServerDownNotice.vue'
 
 const route = useRoute()
 // 这些页面会消费 route.query（搜索/外部链接定位）并在消费后清理 query，按 path 复用实例避免重建丢失状态

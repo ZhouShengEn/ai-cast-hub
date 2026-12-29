@@ -150,6 +150,7 @@ describe('清除文件（同步删除服务器文件并保留「已清除」标�
     messages = store.listMessages(conv.id)
     const cleared = messages.find((m) => m.id === message.id)
     expect(cleared.fileCleared).toBe(true)
+    expect(cleared.files[0].cleared).toBe(true)
     expect(cleared.fileName).toBe('待清除.txt')
 
     // 重复清除幂等
@@ -166,6 +167,27 @@ describe('清除文件（同步删除服务器文件并保留「已清除」标�
     expect(result.ids).toEqual([a.file.id])
     expect(fs.existsSync(path.join(DATA_DIR, a.file.id))).toBe(false)
     expect(fs.existsSync(path.join(DATA_DIR, b.file.id))).toBe(true)
+  })
+
+  it('多文件消息只清除部分文件时仅对应文件标记 cleared，全部清除后 fileCleared 才为 true', () => {
+    const conv = store.createConversation('多文件清除测试')
+    const a = store.saveFile({ name: 'multi-a.txt', mimeType: 'text/plain', base64: Buffer.from('a').toString('base64'), conversationId: conv.id })
+    const b = store.saveFile({ name: 'multi-b.txt', mimeType: 'text/plain', base64: Buffer.from('b').toString('base64'), conversationId: conv.id })
+    createdIds.push(a.file.id, b.file.id)
+    const message = store.createMessage(conv.id, { content: '两个文件', fileIds: [a.file.id, b.file.id] })
+    expect(message.type).toBe('mixed')
+    expect(message.fileCleared).toBe(false)
+    expect(message.files.map((f) => f.cleared)).toEqual([false, false])
+
+    expect(store.clearFiles([a.file.id]).cleared).toBe(1)
+    let msg = store.listMessages(conv.id).find((m) => m.id === message.id)
+    expect(msg.files.map((f) => f.cleared)).toEqual([true, false])
+    expect(msg.fileCleared).toBe(false)
+
+    expect(store.clearFiles([b.file.id]).cleared).toBe(1)
+    msg = store.listMessages(conv.id).find((m) => m.id === message.id)
+    expect(msg.files.map((f) => f.cleared)).toEqual([true, true])
+    expect(msg.fileCleared).toBe(true)
   })
 })
 
@@ -241,5 +263,19 @@ describe('合并消息 / 引用 / 会话搜索', () => {
     expect(fs.existsSync(path.join(DATA_DIR, shared.id))).toBe(true)
     expect(store.deleteMessage(second.id)).toBe(true)
     expect(fs.existsSync(path.join(DATA_DIR, shared.id))).toBe(false)
+  })
+
+  it('会话拖拽排序与置顶状态持久化', () => {
+    const a = store.createConversation('甲')
+    const b = store.createConversation('乙')
+    const c = store.createConversation('丙')
+    store.reorderConversations([c.id, a.id, b.id])
+    expect(store.listConversations().map((x) => x.id)).toEqual([c.id, a.id, b.id])
+    expect(store.updateConversation(b.id, { pinned: true }).pinned).toBe(true)
+    expect(store.listConversations().map((x) => x.id)).toEqual([b.id, c.id, a.id])
+    expect(store.updateConversation(b.id, { pinned: false }).pinned).toBe(false)
+    expect(store.listConversations().map((x) => x.id)).toEqual([c.id, a.id, b.id])
+    // 兼容旧版字符串标题参数
+    expect(store.updateConversation(a.id, '甲改名').title).toBe('甲改名')
   })
 })

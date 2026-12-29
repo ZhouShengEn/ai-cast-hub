@@ -60,12 +60,13 @@
             </div>
             <p v-if="pdfTruncated" class="text-center text-xs text-gray-400">仅展示前 {{ pdfPages.length }} 页</p>
           </div>
-          <pre v-else-if="kind === 'text'" class="w-full max-w-4xl p-4 rounded-xl bg-white text-surface-800 text-[13px] leading-6 whitespace-pre-wrap break-words shadow-lg overflow-hidden" data-file-preview-text>{{ text }}</pre>
+          <pre v-else-if="isTextLike" class="w-full max-w-4xl p-4 rounded-xl bg-white text-surface-800 text-[13px] leading-6 whitespace-pre-wrap break-words shadow-lg overflow-hidden" data-file-preview-text>{{ text || officeText }}</pre>
           <div v-else class="m-auto text-center text-gray-200 text-sm">
             <p class="mb-3">该类型暂不支持在线预览</p>
             <button type="button" class="px-4 py-2 rounded-lg bg-white text-surface-800 text-sm" @click="$emit('download', file)">下载文件</button>
           </div>
           <p v-if="textTruncated" class="mt-2 text-[11px] text-gray-400">文件较大，仅展示前 2MB 内容</p>
+          <p v-if="officeTruncated" class="mt-2 text-[11px] text-gray-400">内容较多，仅展示前部分文字</p>
         </div>
       </div>
     </Transition>
@@ -75,7 +76,8 @@
 <script setup>
 import { computed, ref, watch, nextTick, onUnmounted } from 'vue'
 import FileTypeIcon from './FileTypeIcon.vue'
-import { getFileTypeInfo } from '../../utils/fileType'
+import { getFileTypeInfo, getExtension } from '../../utils/fileType'
+import { extractOfficeText } from '../../utils/officePreview'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -94,11 +96,15 @@ const loading = ref(false)
 const error = ref('')
 const url = ref('')
 const text = ref('')
+const officeText = ref('')
+const officeTruncated = ref(false)
 const textTruncated = ref(false)
 const pdfPages = ref(0)
 const pdfTruncated = ref(false)
 
 const kind = computed(() => (props.file ? getFileTypeInfo(props.file.name, props.file.mimeType).key : 'file'))
+const TEXT_KINDS = new Set(['text', 'markdown', 'json', 'config', 'code'])
+const isTextLike = computed(() => TEXT_KINDS.has(kind.value) || kind.value === 'word' || kind.value === 'excel')
 const sizeLabel = computed(() => {
   const n = Number(props.file?.size) || 0
   if (n < 1024) return `${n} B`
@@ -113,6 +119,8 @@ function release() {
   }
   url.value = ''
   text.value = ''
+  officeText.value = ''
+  officeTruncated.value = false
   textTruncated.value = false
   pdfPages.value = 0
   pdfTruncated.value = false
@@ -123,8 +131,9 @@ let loadSeq = 0
 /** 用 pdf.js 逐页渲染为 canvas（手机浏览器普遍没有内置 PDF 查看器） */
 async function renderPdf(blob) {
   const pdfjs = await import('pdfjs-dist')
-  const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+  // 使用固定路径的本地 worker（开发态由 Vite 中间件提供，生产态随 dist/pdfjs 发布），
+  // 避免打包后的哈希 .mjs 动态导入在部署域名下 404 导致 "Setting up fake worker failed"
+  pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js'
   const doc = await pdfjs.getDocument({
     data: new Uint8Array(await blob.arrayBuffer()),
     standardFontDataUrl: '/pdfjs/standard_fonts/',
@@ -158,7 +167,18 @@ async function load() {
   try {
     const blob = await props.loadFile(file.id)
     if (seq !== loadSeq) return
-    if (kind.value === 'text') {
+    if (kind.value === 'word' || kind.value === 'excel') {
+      const buf = await blob.arrayBuffer()
+      if (seq !== loadSeq) return
+      try {
+        const result = await extractOfficeText(buf, { name: file.name, ext: getExtension(file.name) })
+        if (seq !== loadSeq) return
+        officeText.value = result.text || '（未解析到可显示的文字内容）'
+        officeTruncated.value = !!result.truncated
+      } catch (err) {
+        if (seq === loadSeq) error.value = '解析文档失败：' + (err?.message || '未知错误')
+      }
+    } else if (TEXT_KINDS.has(kind.value)) {
       const buf = await blob.arrayBuffer()
       if (seq !== loadSeq) return
       textTruncated.value = buf.byteLength > TEXT_LIMIT

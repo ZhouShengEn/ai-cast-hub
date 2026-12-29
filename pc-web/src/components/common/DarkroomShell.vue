@@ -20,8 +20,8 @@
         'rail-floating': railFloating,
       }"
       data-darkroom-rail
-      @pointerenter="openRail"
-      @pointerleave="scheduleCloseRail"
+      @pointerenter="onRailPointerEnter"
+      @pointerleave="onRailPointerLeave"
       @pointerdown="onRailPointerDown"
       @click.capture="onRailClickCapture"
     >
@@ -87,8 +87,8 @@
           :data-view="item.short.toLowerCase()"
           :title="item.label"
           :style="btnPosStyle(i)"
-          @pointerenter="onModuleEnter(item, i)"
-          @pointerleave="onModuleLeave(i)"
+          @pointerenter="onModuleEnter(item, i, $event)"
+          @pointerleave="onModuleLeave(i, $event)"
           @click="onModuleClick(item, $event)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -255,7 +255,7 @@
       @pointerleave="onThemeMenuLeave"
     >
       <div class="tm-head"><span>主题矩阵 / THEME MATRIX</span><span>悬停 1s 蓄力预览 · 单击应用</span></div>
-      <div class="tm-plain" :class="{ sel: darkroom.themeKey === 'plain', 'is-preview': darkroom.previewKey === 'plain' }" data-ti="1" @mouseenter="onThemeCardEnter('plain')" @mouseleave="onThemeCardLeave('plain')" @click="chooseTheme('plain', $event)">
+      <div class="tm-plain" :class="{ sel: darkroom.themeKey === 'plain', 'is-preview': darkroom.previewKey === 'plain' }" data-ti="1" @pointerenter="onThemeCardEnter('plain', $event)" @pointerleave="onThemeCardLeave('plain', $event)" @click="chooseTheme('plain', $event)">
         <div class="tm-mini"><span></span><i></i><i></i></div>
         <div style="flex:1;min-width:0"><div class="tm-name">朴素</div><div class="tm-desc">纯白零装饰 / 目录树菜单</div></div>
         <span class="tm-tag">静默</span>
@@ -273,8 +273,8 @@
             :style="{ '--tc': t.c[2], '--tone': t.tone }"
             :data-ti="THEMES.indexOf(t)"
             :data-theme-key="t.k"
-            @mouseenter="onThemeCardEnter(t.k)"
-            @mouseleave="onThemeCardLeave(t.k)"
+            @pointerenter="onThemeCardEnter(t.k, $event)"
+            @pointerleave="onThemeCardLeave(t.k, $event)"
             @click="chooseTheme(t.k, $event)"
           >
             <div class="tm-preview" :style="{ background: t.c[0] }">
@@ -300,21 +300,124 @@
       v-if="themeMenuOpen"
       class="theme-menu-bridge"
       aria-hidden="true"
-      @pointerenter="onThemeMenuEnter"
-      @pointermove="onThemeMenuEnter"
-      @pointerleave="onThemeMenuLeave"
+      @pointerenter="onThemeMenuEnter($event)"
+      @pointermove="onThemeMenuEnter($event)"
+      @pointerleave="onThemeMenuLeave($event)"
     ></div>
 
     <!-- 特效与性能设置 -->
     <div v-if="settingsOpen" class="settings-menu on" data-darkroom-settings @pointerdown.stop>
       <div class="tm-head"><span>特效设置 / FX CONTROLS</span><span>即时生效 · 自动保存</span></div>
-      <div v-for="row in fxRows" :key="row.key" class="set-row">
-        <div><div class="set-name">{{ row.name }}</div><div class="set-desc">{{ row.desc }}</div></div>
-        <button type="button" class="toggle" :class="{ on: darkroom.fx[row.key] }" :data-fx="row.key" @click="toggleFx(row.key)"></button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-name">悬浮窗自动隐藏滑出</div><div class="set-desc">顶部胶囊 / 底部遥测 / 右上角坞，移开自动滑出，靠近边缘滑入（首页 HOME 固定展示）</div></div>
-        <button type="button" class="toggle" :class="{ on: darkroom.floatAutoHide }" data-float-auto @click="toggleFloatAutoHide"></button>
+      <div v-for="row in fxRows" :key="row.key" class="set-row fx-set" :class="{ 'is-off': !rowOn(row), 'is-open': !!fxExpanded[row.key] }">
+        <div class="fx-set-main">
+          <div class="fx-set-info">
+            <div class="set-name">{{ row.name }}</div>
+            <div class="set-desc">{{ row.desc }}</div>
+          </div>
+          <div class="fx-set-actions">
+            <button
+              type="button"
+              class="fx-expand"
+              :class="{ on: !!fxExpanded[row.key] }"
+              :data-fx-expand="row.key"
+              :aria-expanded="fxExpanded[row.key] ? 'true' : 'false'"
+              :title="fxExpanded[row.key] ? '收起参数' : '展开参数'"
+              @click="toggleFxExpand(row.key)"
+            ><span aria-hidden="true">▾</span></button>
+            <button
+              type="button"
+              class="toggle"
+              :class="{ on: rowOn(row) }"
+              :data-fx="row.key"
+              :data-float-auto="row.toggleKey ? '' : null"
+              @click="toggleFxRow(row)"
+            ></button>
+          </div>
+        </div>
+        <div v-if="fxExpanded[row.key]" class="fx-params" :class="{ 'is-off': !rowOn(row) }" :data-fx-params="row.key">
+          <div class="fx-params-head">
+            <span>{{ row.name }} · 参数</span>
+            <button type="button" class="fx-reset" :data-fx-reset="row.key" @click="resetFxEffect(row.key)">恢复默认</button>
+          </div>
+          <div v-for="param in row.params" :key="param.key" class="fx-param" :data-fx-param-row="row.key + ':' + param.key">
+            <div class="fx-param-label">{{ param.label }}</div>
+            <template v-if="param.type === 'range'">
+              <div class="fx-param-body">
+                <input
+                  type="range"
+                  class="fx-range"
+                  :min="param.min"
+                  :max="param.max"
+                  :step="param.step"
+                  :value="fxParamValue(row.key, param.key)"
+                  :disabled="!rowOn(row)"
+                  :data-fx-param="row.key + ':' + param.key"
+                  :aria-label="row.name + ' - ' + param.label"
+                  @input="onFxParamRange(row.key, param, $event.target.value)"
+                />
+                <input
+                  type="number"
+                  class="fx-num"
+                  :min="param.min"
+                  :max="param.max"
+                  :step="param.step"
+                  :value="fxParamValue(row.key, param.key)"
+                  :disabled="!rowOn(row)"
+                  :data-fx-number="row.key + ':' + param.key"
+                  :aria-label="row.name + ' - ' + param.label + ' 数值'"
+                  @change="onFxParamNumber(row.key, param, $event.target.value)"
+                />
+                <span class="fx-unit">{{ param.unit }}</span>
+              </div>
+            </template>
+            <template v-else-if="param.type === 'select'">
+              <select
+                class="fx-select"
+                :value="fxParamValue(row.key, param.key)"
+                :disabled="!rowOn(row)"
+                :data-fx-select="row.key + ':' + param.key"
+                :aria-label="row.name + ' - ' + param.label"
+                @change="onFxParamSelect(row.key, param, $event.target.value)"
+              >
+                <option v-for="opt in param.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+            </template>
+            <template v-else-if="param.type === 'multi'">
+              <div class="fx-chips">
+                <button
+                  v-for="opt in param.options"
+                  :key="opt.value"
+                  type="button"
+                  class="fx-chip"
+                  :class="{ on: isFxMultiOn(row.key, param.key, opt.value) }"
+                  :disabled="!rowOn(row)"
+                  :data-fx-chip="row.key + ':' + param.key + ':' + opt.value"
+                  @click="toggleFxMulti(row.key, param, opt.value)"
+                >{{ opt.label }}</button>
+              </div>
+            </template>
+            <template v-else-if="param.type === 'switch'">
+              <button
+                type="button"
+                class="toggle"
+                :class="{ on: !!fxParamValue(row.key, param.key) }"
+                :disabled="!rowOn(row)"
+                :data-fx-param="row.key + ':' + param.key"
+                @click="onFxParamSwitch(row.key, param, !fxParamValue(row.key, param.key))"
+              ></button>
+            </template>
+            <template v-else-if="param.type === 'color'">
+              <input
+                type="color"
+                class="fx-color"
+                :value="fxParamValue(row.key, param.key)"
+                :disabled="!rowOn(row)"
+                :data-fx-color="row.key + ':' + param.key"
+                @input="onFxParamColor(row.key, param, $event.target.value)"
+              />
+            </template>
+          </div>
+        </div>
       </div>
       <div class="set-foot">关闭后保留全部功能，仅停用装饰性反馈；画板编辑时自动暂停</div>
       <div class="tm-head" style="margin:16px 0 8px"><span>性能模式 / PERFORMANCE</span><span>静止 0 rAF</span></div>
@@ -500,6 +603,7 @@
         :data-slip-fx-mode="g.mode"
         :data-slip-fx-seq="g.id"
         :data-slip-target-side="g.side || ''"
+        :data-slip-fx-style="g.style || ''"
         :data-slip-particles="g.particles.length"
         aria-hidden="true"
       >
@@ -533,16 +637,17 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   useDarkroom, THEMES, PERF_LEVELS,
   applyTheme, previewTheme as previewThemeKey, cancelThemePreview,
-  toggleFx, setPerfMode, togglePanelHidden, savePanelPosition,
+  toggleFx, setFxParam, resetFxEffect, setPerfMode, togglePanelHidden, savePanelPosition,
   toggleFloatAutoHide, dismissWelcome, setFocusMode, initDarkroom,
   shouldTriggerFocusShortcut, themeToastTimeline, THEME_HOVER,
   shouldOpenThemeMenuOnHover, shouldCloseThemeMenuAfterLeave, shouldShowEdgeHandle,
   shouldShowLoginHint, getLoginHintState, markLoginHintShown,
   getThemeGroups, THEME_WORMHOLE_MS, CRACK_HOVER_MS, GUIDE_BUTTON_HOLD_MS, HINT_DURATION_MS,
   THEME_PULSE_MS, THEME_SHIFT_MS,
-  shouldPreviewThemeOnHover, wormholeProgress, crackGrowProgress,
+  shouldPreviewThemeOnHover, wormholeProgress, crackGrowProgress, STORAGE_KEYS,
 } from '../../composables/useDarkroom'
 import { useDarkroomFx } from '../../composables/useDarkroomFx'
+import { FX_EFFECTS, FLOAT_PANEL_STYLES } from '../../utils/fxParams'
 import { useSearchData, buildSearchResults, highlightSegments, extractBoardsFromContent } from '../../composables/useGlobalSearch'
 import { useAuthStore } from '../../stores/auth'
 import { NAV_ITEMS, filterNavItems, findActiveNav } from '../../config/nav'
@@ -553,6 +658,7 @@ import {
   FLOAT_SLIP_OUT_MS, FLOAT_SLIP_IN_MS,
   FLOAT_PULSE_DELAY_MS, FLOAT_PULSE_MS,
   FLOAT_SLIP_PARTICLES, FLOAT_MORPH_PARTICLES,
+  FLOAT_STYLE_IDS,
 } from '../../utils/floatSlip'
 
 const props = defineProps({
@@ -894,14 +1000,56 @@ function scheduleMeasure(delay = 0) {
   })
 }
 
-const fxRows = [
-  { key: 'trail', name: '鼠标拖尾光束', desc: '指针后方的渐隐光带' },
-  { key: 'spotlight', name: '悬停聚光虚影', desc: '卡片跟随鼠标的径向光斑' },
-  { key: 'click', name: '点击效果', desc: '光圈、冲击波与粒子爆闪' },
-  { key: 'field', name: '粒子信号场', desc: '背景星图与连线' },
-  { key: 'tilt', name: '3D 视差倾斜', desc: '舞台随指针微幅透视' },
-  { key: 'decode', name: '进入解码动效', desc: '切换模块时文字收敛' },
-]
+/* 六类特效设置：名称 / 说明 / 总开关 / 可展开参数（参数默认收起，关闭总开关时收起并置灰） */
+const fxRows = FX_EFFECTS
+const fxExpanded = reactive({})
+function rowOn(row) {
+  return row?.toggleKey ? !!darkroom[row.toggleKey] : !!(darkroom.fx && darkroom.fx[row.key])
+}
+function toggleFxRow(row) {
+  if (!row) return
+  if (row.toggleKey === 'floatAutoHide') toggleFloatAutoHide()
+  else toggleFx(row.key)
+  const on = rowOn(row)
+  fxExpanded[row.key] = on
+}
+function toggleFxExpand(key) {
+  if (!key) return
+  fxExpanded[key] = !fxExpanded[key]
+}
+function fxParamValue(effect, key) {
+  return darkroom.fxParams?.[effect]?.[key]
+}
+function onFxParamRange(effect, param, value) {
+  const n = Number(value)
+  if (Number.isFinite(n)) setFxParam(effect, param.key, n)
+}
+function onFxParamNumber(effect, param, value) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return
+  setFxParam(effect, param.key, n)
+}
+function onFxParamSelect(effect, param, value) {
+  setFxParam(effect, param.key, value)
+}
+function isFxMultiOn(effect, key, value) {
+  const list = darkroom.fxParams?.[effect]?.[key]
+  return Array.isArray(list) && list.includes(value)
+}
+function toggleFxMulti(effect, param, value) {
+  const cur = darkroom.fxParams?.[effect]?.[param.key]
+  const list = Array.isArray(cur) ? cur.slice() : []
+  const idx = list.indexOf(value)
+  if (idx >= 0) list.splice(idx, 1)
+  else list.push(value)
+  setFxParam(effect, param.key, list)
+}
+function onFxParamSwitch(effect, param, value) {
+  setFxParam(effect, param.key, !!value)
+}
+function onFxParamColor(effect, param, value) {
+  setFxParam(effect, param.key, value)
+}
 const perfNames = { auto: '自动', ultra: '极致', balanced: '均衡', eco: '省电' }
 /* 可隐藏/召回的外壳面板 */
 const PANEL_KEYS = ['rail', 'cmd', 'tm', 'sat']
@@ -921,6 +1069,31 @@ function go(path, ev) {
   subOpen.value = false
   darkroom.railOpen = false
   hoverIndex.value = -1
+}
+/** 触摸指针（触屏）不触发悬停展开/收起逻辑，避免抬起手指 / 滑动后被误关闭 */
+function isTouchEvent(e) {
+  return !!e && (e.pointerType === 'touch' || e.pointerType === 'pen')
+}
+function isMobileViewport() {
+  return typeof window !== 'undefined' && window.innerWidth <= 900
+}
+function onRailPointerEnter(e) {
+  if (isTouchEvent(e)) return
+  openRail()
+}
+function onRailPointerLeave(e) {
+  if (isTouchEvent(e)) return
+  scheduleCloseRail()
+}
+function closeMobileRail() {
+  if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0 }
+  if (railOpen.value) railStardustFx(true)
+  railOpen.value = false
+  subOpen.value = false
+  hoverIndex.value = -1
+  darkroom.railOpen = false
+  activeModule.value = activeNavItem.value?.path || ''
+  scheduleMeasure(320)
 }
 /** 菜单栏隐藏态（含点击隐藏）的悬浮/快捷键召回：先取消隐藏，再展开星链 */
 function revealRail() {
@@ -947,7 +1120,7 @@ function scheduleCloseRail() {
     scheduleMeasure(320)
   }, 180)
 }
-function onModuleEnter(item, i) {
+function onModuleEnter(item, i, event) {
   activeModule.value = item.path
   hoverIndex.value = i
   measureDecor()
@@ -964,19 +1137,52 @@ function onModuleEnter(item, i) {
     subOpen.value = false
   }
 }
-function onModuleLeave(i) {
+function onModuleLeave(i, event) {
+  if (isTouchEvent(event)) return
   if (hoverIndex.value === i) hoverIndex.value = -1
 }
-function onModuleClick(item, ev) {
-  if (item && item.path && route.path !== item.path) triggerScenePulse(ev)
-  subOpen.value = false
-  if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-    railOpen.value = false
-    hoverIndex.value = -1
-    darkroom.railOpen = false
-    activeModule.value = activeNavItem.value?.path || ''
-    scheduleMeasure(320)
+function openMobileSubMenu(item, ev) {
+  if (item?.path && route.path !== item.path) triggerScenePulse(ev)
+  railOpen.value = true
+  darkroom.railOpen = true
+  activeModule.value = item.path
+  const idx = railItems.value.findIndex((m) => m.path === item.path)
+  if (idx >= 0) {
+    hoverIndex.value = idx
+    measureDecor()
+    updateSubY(idx)
+    nextTick(() => {
+      measureDecor()
+      updateSubY(idx)
+      subOpen.value = true
+    })
   }
+  subOpen.value = true
+  startDust()
+  scheduleMeasure(360)
+}
+function onModuleClick(item, ev) {
+  const kids = item?.children || []
+  // 非朴素主题：带二级菜单的一级菜单默认进入其首个二级菜单（如「消息」→「消息留存」）
+  if (!isPlain.value && kids.length && kids[0]?.path) {
+    if (ev?.preventDefault) ev.preventDefault()
+    go(kids[0].path, ev)
+    return
+  }
+  const narrow = isMobileViewport()
+  if (!narrow) {
+    if (item && item.path && route.path !== item.path) triggerScenePulse(ev)
+    subOpen.value = false
+    return
+  }
+  // 小屏：无二级菜单的一级菜单正常跳转（router-link 默认导航），跳转后收起侧栏
+  if (item?.path && route.path !== item.path) triggerScenePulse(ev)
+  subOpen.value = false
+  railOpen.value = false
+  hoverIndex.value = -1
+  darkroom.railOpen = false
+  activeModule.value = activeNavItem.value?.path || ''
+  scheduleMeasure(320)
 }
 function runSub(item, ev) { if (item?.path) go(item.path, ev); subOpen.value = false }
 function togglePlainExpand() {
@@ -985,10 +1191,15 @@ function togglePlainExpand() {
 }
 function runPlainTool(kind) { emit('plain-tool', kind) }
 function toggleMobileRail() {
-  railOpen.value = !railOpen.value
+  const willOpen = !railOpen.value
+  if (!willOpen) railStardustFx(true)
+  railOpen.value = willOpen
   darkroom.railOpen = railOpen.value
-  if (railOpen.value) { startDust(); scheduleMeasure(360) }
-  else {
+  if (railOpen.value) {
+    startDust()
+    scheduleMeasure(360)
+    nextTick(() => railStardustFx(false))
+  } else {
     subOpen.value = false
     hoverIndex.value = -1
     activeModule.value = activeNavItem.value?.path || ''
@@ -1050,7 +1261,8 @@ function wormholeTick() {
     wormholeRaf = requestAnimationFrame(wormholeTick)
   }
 }
-function onThemeCardEnter(key) {
+function onThemeCardEnter(key, event) {
+  if (isTouchEvent(event)) return
   if (!key || isAnyDragging() || !themeMenuOpen.value) return
   if (hoveredThemeKey.value === key) return
   // 直接切到新卡蓄力：不在此处恢复原主题（保留上一预览），蓄满后再从上一预览直接演变到目标主题
@@ -1078,14 +1290,15 @@ function onThemeCardEnter(key) {
     wormholePreviewed = true
     hoverThemeProgress.value = 1
     const prevKey = darkroom.previewKey
+    // 关键：先量取卡片位置再做预览换肤；换肤后再读 getBoundingClientRect 会强制同步样式重算（长文档可达数百毫秒）
+    const cardEl = document.querySelector(`[data-theme-key="${key}"]`) || document.querySelector('.theme-menu .tm-plain')
+    const cardRect = cardEl ? rectSnapshot(cardEl.getBoundingClientRect()) : null
     previewThemeKey(key)
-    if (prevKey !== key) {
-      const cardEl = document.querySelector(`[data-theme-key="${key}"]`) || document.querySelector('.theme-menu .tm-plain')
-      playThemeShift(key, cardEl)
-    }
+    if (prevKey !== key) playThemeShift(key, cardRect)
   }, THEME_WORMHOLE_MS + 24)
 }
-function onThemeCardLeave(key) {
+function onThemeCardLeave(key, event) {
+  if (isTouchEvent(event)) return
   if (hoveredThemeKey.value !== key) return
   stopWormholeCharge()
   hoveredThemeKey.value = ''
@@ -1094,12 +1307,15 @@ function onThemeCardLeave(key) {
   scheduleWormholeRestore(480)
 }
 const onThemeEnter = onThemeCardEnter
-function onThemeMenuEnter() {
+function onThemeMenuEnter(event) {
+  if (isTouchEvent(event)) return
   clearThemeHoverTimers()
   cancelWormholeRestore()
   if (!themeMenuOpen.value) openThemeMenu()
 }
-function onThemeMenuLeave() {
+function onThemeMenuLeave(event) {
+  // 触屏：滑动 / 抬指产生的 pointerleave 不关闭主题矩阵，改为点击外部或再次点击主题按钮关闭
+  if (isTouchEvent(event)) return
   if (themeMenuOpen.value) scheduleThemeMenuClose()
 }
 function scheduleThemeMenuOpen() {
@@ -1377,7 +1593,8 @@ function closeThemeMenu(opts = {}) {
 }
 function chooseTheme(key, ev) {
   // 应用并持久化（applyTheme 同时清除预览态与原虫洞）；菜单保持打开直到移出 / 点击外部 / Esc
-  const origin = ev?.currentTarget && typeof ev.currentTarget.getBoundingClientRect === 'function' ? ev.currentTarget : null
+  // 关键：换肤前先量取卡片位置快照，避免 applyTheme 之后再读布局触发一次同步全量样式重算
+  const origin = ev?.currentTarget && typeof ev.currentTarget.getBoundingClientRect === 'function' ? rectSnapshot(ev.currentTarget.getBoundingClientRect()) : null
   clearWormhole(false)
   stopCrack(true)
   cancelGuideAssist()
@@ -1555,8 +1772,64 @@ function triggerScenePulse(ev) {
   scenePulseOn.value = false
   nextTick(() => { fireEnergyBeam(origin) })
 }
-function togglePanel(key, force) { togglePanelHidden(key, force) }
-function showAllPanels() { PANEL_KEYS.forEach((k) => togglePanelHidden(k, false)) }
+/** 菜单（左侧星链导航）展示/隐藏：星尘坍缩粒子沿曲线收束进侧边栏，展示时由侧边栏星尘反向聚合成菜单 */
+function railStardustFx(hidden) {
+  if (isPlain.value || darkroom.focusMode || isReducedMotion()) return
+  const el = panelEl('rail')
+  if (!el) return
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const sidebars = domSidebars()
+  let r
+  if (hidden) {
+    r = rectSnapshot(el.getBoundingClientRect())
+    if (r && r.width > 4 && r.height > 4) shownRects.rail = r
+  } else {
+    r = shownRects.rail
+    if (!r || r.width < 4 || r.height < 4) {
+      const cr = rectSnapshot(el.getBoundingClientRect())
+      r = cr && cr.width > 4
+        ? { left: Math.max(0, cr.left), top: cr.top, width: cr.width, height: cr.height, right: Math.max(0, cr.left) + cr.width, bottom: cr.top + cr.height }
+        : null
+    }
+  }
+  if (!r || r.width < 4 || r.height < 4) return
+  const dur = Math.max(360, Math.min(1200, Math.round((hidden ? floatOutMs() : floatInMs()) * 0.9)))
+  const count = Math.min(slipParticleCount(), darkroom.perfLevel === 'eco' ? 64 : 220)
+  const particles = buildSlipParticles({
+    key: 'rail',
+    rect: r,
+    vw,
+    vh,
+    sidebars,
+    count,
+    seed: 9001 + (slipFx.seq + 1) * 53,
+    reverse: !hidden,
+    style: 'stardust',
+    size: Number(floatParams().size) || 2.5,
+    durationMs: dur,
+  })
+  if (!particles.length) return
+  const target = pickNearestExit(r, sidebars, vw, vh)
+  pushSlipGroup({
+    key: 'rail',
+    mode: hidden ? 'out' : 'in',
+    particles,
+    side: target?.side || '',
+    pulse: null,
+    ttl: dur + 80,
+    rect: r,
+    style: 'stardust',
+  })
+}
+function togglePanel(key, force) {
+  const wasHidden = !!darkroom.hiddenPanels[key]
+  const nextHidden = force !== undefined ? !!force : !wasHidden
+  if (key === 'rail' && nextHidden !== wasHidden && nextHidden) railStardustFx(true)
+  togglePanelHidden(key, force)
+  if (key === 'rail' && nextHidden !== wasHidden && !nextHidden) nextTick(() => railStardustFx(false))
+}
+function showAllPanels() { PANEL_KEYS.forEach((k) => togglePanel(k, false)) }
 function toggleFocus() {
   const next = !darkroom.focusMode
   setFocusMode(next)
@@ -1812,10 +2085,30 @@ function onRailPointerDown(e) {
   railDrag = { sx: e.clientX, sy: e.clientY, moved: false, el: railEl.value }
 }
 function onRailClickCapture(e) {
-  if (!suppressNavClick) return
+  if (suppressNavClick) {
+    e.preventDefault()
+    e.stopPropagation()
+    suppressNavClick = false
+    return
+  }
+  if (isPlain.value) return
+  const btn = e.target?.closest?.('.spine-btn')
+  if (!btn) return
+  const view = btn.getAttribute('data-view')
+  const item = railItems.value.find((m) => String(m.short || '').toLowerCase() === view)
+  const kids = item?.children || []
+  if (!item || !kids.length) return
+  const firstPath = kids[0]?.path
+  if (!firstPath) return
+  // 非朴素主题下点击带二级菜单的一级菜单，默认进入首个二级菜单（消息 → 消息留存）
   e.preventDefault()
   e.stopPropagation()
-  suppressNavClick = false
+  // 小屏已处于默认二级菜单页时再次点击：展开二级菜单便于切换到其它子项
+  if (isMobileViewport() && route.path === firstPath && railOpen.value) {
+    openMobileSubMenu(item, e)
+    return
+  }
+  go(firstPath, e)
 }
 
 /* ---------- 面板位置恢复 / 限制视口内 / resize 收敛 ---------- */
@@ -2006,12 +2299,47 @@ function domSidebars() {
   }
   return out
 }
-function slipParticleCount() {
-  if (darkroom.perfLevel === 'eco') return Math.max(24, Math.round(FLOAT_SLIP_PARTICLES * 0.5))
-  // 多窗同时消散时按总量封顶（仍高于上一轮 64 颗/窗），避免同屏数百合成层拖慢交互
-  return slipFx.groups.length > 0 ? 64 : FLOAT_SLIP_PARTICLES
+function floatParams() {
+  const p = darkroom.fxParams && darkroom.fxParams.float
+  return p && typeof p === 'object' ? p : { dissolve: 0.8, gather: 0.8, particles: 144, size: 2.5, style: 'stardust' }
 }
-function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, ttl = FLOAT_SLIP_OUT_MS + 60 }) {
+/** 悬浮窗消散 / 聚合时长（毫秒，来自特效参数） */
+function floatOutMs() {
+  return Math.max(300, Math.min(4000, Math.round((Number(floatParams().dissolve) || 0.8) * 1000)))
+}
+function floatInMs() {
+  return Math.max(300, Math.min(4000, Math.round((Number(floatParams().gather) || 0.8) * 1000)))
+}
+/** 按悬浮窗解析聚合消散样式：默认三窗各用专属样式，设置面板全局样式被显式修改时统一覆写 */
+function floatStyleFor(key) {
+  let overridden = false
+  try { overridden = localStorage.getItem(STORAGE_KEYS.floatStyleOverride) === '1' } catch (_) {}
+  const global = floatParams().style
+  if (overridden && global && FLOAT_STYLE_IDS.includes(global)) return global
+  return FLOAT_PANEL_STYLES[key] || 'stardust'
+}
+function slipParticleCount() {
+  const base = Math.max(100, Math.min(2000, Math.round(Number(floatParams().particles) || FLOAT_SLIP_PARTICLES)))
+  // 性能护栏：默认 144 不受影响；同时最多 3 个悬浮窗，按档位限定单窗与总粒子预算，避免高滑块值时首帧生成/绘制卡死
+  const eco = darkroom.perfLevel === 'eco'
+  const perGroupCap = eco ? 48 : darkroom.perfLevel === 'balanced' ? 180 : 260
+  const totalBudget = eco ? 120 : darkroom.perfLevel === 'balanced' ? 540 : 780
+  const active = slipFx.groups.reduce((s, g) => s + g.particles.length, 0)
+  let n = Math.min(base, perGroupCap, Math.max(48, totalBudget - active))
+  if (eco) n = Math.round(n * 0.5)
+  return Math.max(32, n)
+}
+/** 传入 buildSlipParticles 的参数（样式 / 大小 / 时长） */
+function slipBuildOptions(durationMs) {
+  const p = floatParams()
+  const style = p.style || 'stardust'
+  return {
+    style: p.style || 'stardust',
+    size: Number(p.size) || 2.5,
+    durationMs: durationMs || floatOutMs(),
+  }
+}
+function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, ttl = floatOutMs() + 60, rect = null, style = '' }) {
   slipFx.seq += 1
   const id = slipFx.seq
   const group = {
@@ -2021,6 +2349,10 @@ function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, 
     side,
     start: typeof performance !== 'undefined' ? performance.now() : Date.now(),
     particles,
+    rect: rect
+      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height, right: rect.left + rect.width, bottom: rect.top + rect.height }
+      : null,
+    style: style || '',
     pulse: pulse ? { x: pulse.x, y: pulse.y } : null,
     pulseStyle: pulse
       ? {
@@ -2046,6 +2378,7 @@ function pushSlipGroup({ key, mode = 'out', particles, side = '', pulse = null, 
 const slipCanvasEl = ref(null)
 let slipRaf = 0
 let slipSprites = null
+let slipSpriteColors = []
 let slipSpriteTheme = ''
 const SLIP_FALLBACK_TONES = ['#00f0d4', '#7dd3fc', '#a5b4fc', '#f6d38b']
 function hexToRgb(hex) {
@@ -2093,6 +2426,7 @@ function ensureSlipSprites() {
     return c
   })
   slipSpriteTheme = cacheKey
+  slipSpriteColors = colors.map((c) => hexToRgb(c) || [0, 240, 212])
   return slipSprites
 }
 function slipBezier(t, p1, p2) {
@@ -2109,11 +2443,775 @@ function slipEase(x) {
   }
   return slipBezier(t, 0.02, 1)
 }
+function slipClamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+function slipQuadPoint(p, u, reverse) {
+  const inv = 1 - u
+  const sx = reverse ? p.ex : p.x
+  const sy = reverse ? p.ey : p.y
+  const ex = reverse ? p.x : p.ex
+  const ey = reverse ? p.y : p.ey
+  return {
+    x: inv * inv * sx + 2 * inv * u * p.cx + u * u * ex,
+    y: inv * inv * sy + 2 * inv * u * p.cy + u * u * ey,
+    sx, sy, ex, ey,
+  }
+}
+function slipToneColor(tone) {
+  return slipSpriteColors[tone] || [0, 240, 212]
+}
+function slipStyleOf(g) {
+  if (g.style && FLOAT_STYLE_IDS.includes(g.style)) return g.style
+  const parts = g.particles
+  if (parts && parts.length && parts[0].style && FLOAT_STYLE_IDS.includes(parts[0].style)) return parts[0].style
+  return 'stardust'
+}
+function slipGroupTotal(parts) {
+  let total = 1
+  for (let i = 0; i < parts.length; i++) {
+    const end = (parts[i].delay || 0) + (parts[i].duration || 1)
+    if (end > total) total = end
+  }
+  return total
+}
+function slipGroupExit(parts, sample = 32) {
+  let tx = 0
+  let ty = 0
+  let n = 0
+  for (let i = 0; i < parts.length && i < sample; i++) {
+    tx += parts[i].ex
+    ty += parts[i].ey
+    n += 1
+  }
+  return n ? { x: tx / n, y: ty / n } : { x: 0, y: 0 }
+}
+function slipRectOf(g, parts) {
+  if (g.rect) return g.rect
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const p of parts) {
+    minX = Math.min(minX, p.x)
+    minY = Math.min(minY, p.y)
+    maxX = Math.max(maxX, p.x)
+    maxY = Math.max(maxY, p.y)
+  }
+  if (!Number.isFinite(minX) || maxX - minX < 1 || maxY - minY < 1) return null
+  return { left: minX, top: minY, width: maxX - minX, height: maxY - minY, right: maxX, bottom: maxY }
+}
+function slipParticleFade(t) {
+  let alpha = 1
+  let scale = 1
+  if (t < 0.1) {
+    alpha *= t / 0.1
+    scale = 0.72 + 0.44 * (t / 0.1)
+  } else if (t < 0.3) {
+    scale = 1.16 - 0.14 * ((t - 0.1) / 0.2)
+  } else if (t < 0.8) {
+    scale = 1.02 - 0.08 * ((t - 0.3) / 0.5)
+  } else {
+    alpha *= Math.max(0, (1 - t) / 0.2) * 0.88
+    scale = 0.94 - 0.74 * ((t - 0.8) / 0.2)
+  }
+  return { alpha, scale }
+}
+
+/* ---------- 样式专属面板级覆盖层（雾化 / 数据碎片 / 像素扫描 / 空间折叠 / 光束 / 全息） ---------- */
+function slipRgb(col, alpha) {
+  return `rgba(${col[0]},${col[1]},${col[2]},${alpha})`
+}
+/** 短拖尾用纯色近似渐变（视觉一致，省去每粒子 createLinearGradient 分配） */
+function slipTrailStroke(ctx, x1, y1, x2, y2, col, alpha, width) {
+  ctx.globalAlpha = slipClamp01(alpha)
+  ctx.lineWidth = width
+  if (Math.hypot(x2 - x1, y2 - y1) < 26) {
+    ctx.strokeStyle = slipRgb(col, 0.32)
+  } else {
+    const g = ctx.createLinearGradient(x1, y1, x2, y2)
+    g.addColorStop(0, slipRgb(col, 0))
+    g.addColorStop(1, slipRgb(col, 0.6))
+    ctx.strokeStyle = g
+  }
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x2, y2)
+  ctx.stroke()
+}
+function slipRing(ctx, x, y, r, alpha, col, width) {
+  if (alpha <= 0.01 || r <= 0.5) return
+  ctx.save()
+  ctx.globalAlpha = slipClamp01(alpha)
+  ctx.strokeStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+  ctx.lineWidth = width || 1.2
+  ctx.beginPath()
+  ctx.arc(x, y, Math.max(0.5, r), 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+}
+/** 侧边栏吸附点的环形气流波纹 + 短暂辉光：k 0→1（消散向内收缩吸入 / 聚合向外释放） */
+function slipExitPulse(ctx, exit, k, col, acc, reverse) {
+  const kk = slipClamp01(k)
+  if (kk <= 0.001 || kk >= 0.999) return
+  const fade = Math.sin(kk * Math.PI)
+  ctx.save()
+  for (let i = 0; i < 3; i++) {
+    const local = slipClamp01(kk * 1.25 - i * 0.16)
+    if (local <= 0.01) continue
+    const r = reverse ? 6 + local * 34 : 40 - local * 32
+    slipRing(ctx, exit.x, exit.y, r, fade * (0.55 - i * 0.12), i % 2 ? acc : col, 1.3)
+  }
+  const glow = ctx.createRadialGradient(exit.x, exit.y, 0, exit.x, exit.y, 28)
+  glow.addColorStop(0, `rgba(255,255,255,${(0.5 * fade).toFixed(3)})`)
+  glow.addColorStop(0.4, slipRgb(col, (0.36 * fade).toFixed(3)))
+  glow.addColorStop(1, slipRgb(col, 0))
+  ctx.globalAlpha = 1
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.arc(exit.x, exit.y, 28, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+/** 多层能量核心：径向光晕 + 两圈旋转光环 + 环绕粒子 + 内层强光 + 中心白点 */
+function slipEnergyCore(ctx, x, y, radius, alpha, col, acc, elapsed, spin) {
+  if (alpha <= 0.02 || radius <= 0.5) return
+  const r = Math.max(2, radius)
+  ctx.save()
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4)
+  halo.addColorStop(0, slipRgb(col, (0.55 * alpha).toFixed(3)))
+  halo.addColorStop(0.45, slipRgb(col, (0.2 * alpha).toFixed(3)))
+  halo.addColorStop(1, slipRgb(col, 0))
+  ctx.fillStyle = halo
+  ctx.beginPath()
+  ctx.arc(x, y, r * 2.4, 0, Math.PI * 2)
+  ctx.fill()
+  for (let i = 0; i < 2; i++) {
+    const rr = r * (1.15 + i * 0.45)
+    const rot = (elapsed * 0.004 + i * 0.9) * (spin || 1)
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(rot)
+    ctx.scale(1, 0.45 + i * 0.12)
+    ctx.globalAlpha = slipClamp01(alpha * (0.75 - i * 0.2))
+    ctx.strokeStyle = i ? `rgb(${acc[0]},${acc[1]},${acc[2]})` : `rgb(${col[0]},${col[1]},${col[2]})`
+    ctx.lineWidth = Math.max(1, r * 0.09)
+    ctx.beginPath()
+    ctx.arc(0, 0, rr, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+  ctx.fillStyle = `rgb(${acc[0]},${acc[1]},${acc[2]})`
+  for (let i = 0; i < 6; i++) {
+    const a = elapsed * 0.006 * (i % 2 ? -1 : 1) + i * 1.05
+    const rr = r * (1.05 + (i % 3) * 0.28)
+    ctx.globalAlpha = slipClamp01(alpha * 0.8)
+    ctx.beginPath()
+    ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.55, Math.max(1, r * 0.1), 0, Math.PI * 2)
+    ctx.fill()
+  }
+  const inner = ctx.createRadialGradient(x, y, 0, x, y, r)
+  inner.addColorStop(0, `rgba(255,255,255,${(0.95 * alpha).toFixed(3)})`)
+  inner.addColorStop(0.32, slipRgb(col, (0.8 * alpha).toFixed(3)))
+  inner.addColorStop(1, slipRgb(col, 0))
+  ctx.globalAlpha = 1
+  ctx.fillStyle = inner
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = `rgba(255,255,255,${(0.9 * alpha).toFixed(3)})`
+  ctx.beginPath()
+  ctx.arc(x, y, Math.max(1, r * 0.22), 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+/** 面板残影：半透明实体 + 主题描边 + 可选高光流动虚线边 */
+function slipPanelGhost(ctx, rect, alpha, col, acc, opts = {}) {
+  if (alpha <= 0.02 || !rect) return
+  ctx.save()
+  ctx.globalAlpha = slipClamp01(alpha)
+  ctx.fillStyle = slipRgb(col, 0.42)
+  ctx.fillRect(rect.left, rect.top, rect.width, rect.height)
+  ctx.globalAlpha = slipClamp01(alpha * 1.5)
+  ctx.strokeStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+  ctx.lineWidth = 1.1
+  ctx.strokeRect(rect.left + 0.5, rect.top + 0.5, Math.max(1, rect.width - 1), Math.max(1, rect.height - 1))
+  if (opts.highlight) {
+    ctx.globalAlpha = slipClamp01(alpha * 1.25)
+    ctx.strokeStyle = `rgb(${acc[0]},${acc[1]},${acc[2]})`
+    ctx.lineWidth = 1.6
+    ctx.setLineDash([10, 8])
+    ctx.lineDashOffset = -(opts.offset || 0)
+    ctx.strokeRect(rect.left + 2.5, rect.top + 2.5, Math.max(1, rect.width - 5), Math.max(1, rect.height - 5))
+    ctx.setLineDash([])
+  }
+  ctx.restore()
+}
+/** 面板内部骨架（标题条 / 文本行 / 按钮 / 输入框 / 状态点），供数据碎片与全息样式示意面板内容 */
+function slipSkeletonRows(rect, key) {
+  const rows = []
+  const padX = Math.max(6, rect.width * 0.07)
+  const innerW = Math.max(4, rect.width - padX * 2)
+  if (key === 'cmd') {
+    rows.push({ kind: 'title', x: rect.left + padX, y: rect.top + rect.height * 0.3, w: innerW * 0.5, h: Math.max(2, rect.height * 0.16) })
+    rows.push({ kind: 'input', x: rect.left + padX, y: rect.top + rect.height * 0.6, w: innerW * 0.86, h: Math.max(2, rect.height * 0.2) })
+    rows.push({ kind: 'dot', x: rect.right - padX - 8, y: rect.top + rect.height * 0.5, w: 6, h: 6 })
+  } else if (key === 'tm') {
+    rows.push({ kind: 'title', x: rect.left + padX, y: rect.top + rect.height * 0.18, w: innerW * 0.44, h: Math.max(2, rect.height * 0.12) })
+    for (let i = 0; i < 2; i++) rows.push({ kind: 'line', x: rect.left + padX, y: rect.top + rect.height * (0.42 + i * 0.22), w: innerW * (0.9 - i * 0.18), h: Math.max(1.6, rect.height * 0.08) })
+  } else {
+    for (let i = 0; i < 3; i++) {
+      rows.push({ kind: i === 0 ? 'title' : 'line', x: rect.left + padX, y: rect.top + rect.height * (0.22 + i * 0.24), w: innerW * (i === 1 ? 0.58 : 0.86), h: Math.max(2, rect.height * 0.1) })
+    }
+    rows.push({ kind: 'button', x: rect.left + padX, y: rect.top + rect.height * 0.8, w: innerW * 0.34, h: Math.max(3, rect.height * 0.14) })
+  }
+  return rows
+}
+
+/* 1) 烟雾吸入：面板雾化 → 烟雾翻滚 → 气流牵引 → 吸入消失（反向：侧边栏释放星尘 → 鼠标旋转雾团 → 凝实成面板） */
+function slipDrawSmokeOverlay(ctx, g, rect, progress, elapsed, reverse, exit, pointer) {
+  const col = slipToneColor(0)
+  const acc = slipToneColor(1)
+  const cx = rect.left + rect.width / 2
+  const cy = rect.top + rect.height / 2
+  const breathe = 0.85 + 0.15 * Math.sin(elapsed * 0.006)
+  // 第一阶段：面板边缘柔和主题色光晕 + 面板残影渐隐（反向由雾中凝实）
+  const ghostA = reverse ? slipClamp01((progress - 0.55) / 0.4) * 0.85 : slipClamp01(1 - progress / 0.42) * 0.85
+  const haloA = reverse ? slipClamp01((progress - 0.45) / 0.45) : slipClamp01(1 - progress / 0.5)
+  ctx.save()
+  if (haloA > 0.02) {
+    const grow = 1 + progress * 0.16
+    const r = Math.max(rect.width, rect.height) * 0.72 * grow
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
+    grad.addColorStop(0, slipRgb(col, (0.2 * haloA * breathe).toFixed(3)))
+    grad.addColorStop(0.5, slipRgb(col, (0.1 * haloA * breathe).toFixed(3)))
+    grad.addColorStop(1, slipRgb(col, 0))
+    ctx.globalAlpha = 1
+    ctx.fillStyle = grad
+    ctx.fillRect(rect.left - rect.width * 0.3, rect.top - rect.height * 0.3, rect.width * 1.6, rect.height * 1.6)
+  }
+  if (ghostA > 0.02) {
+    ctx.globalAlpha = slipClamp01(ghostA * 0.55)
+    ctx.fillStyle = slipRgb(col, 0.36)
+    ctx.fillRect(rect.left, rect.top, rect.width, rect.height)
+    ctx.globalAlpha = slipClamp01(ghostA)
+    ctx.strokeStyle = slipRgb(col, 0.8)
+    ctx.lineWidth = 1.2
+    ctx.strokeRect(rect.left + 0.5, rect.top + 0.5, Math.max(1, rect.width - 1), Math.max(1, rect.height - 1))
+  }
+  // 聚合：鼠标位置先形成旋转雾团，面板再由虚到实
+  if (reverse && pointer && pointer.has) {
+    const cloud = Math.sin(slipClamp01(progress / 0.62) * Math.PI)
+    if (cloud > 0.02) {
+      const cr = 34 + 24 * cloud
+      const cg = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, cr)
+      cg.addColorStop(0, slipRgb(col, (0.26 * cloud).toFixed(3)))
+      cg.addColorStop(0.55, slipRgb(acc, (0.12 * cloud).toFixed(3)))
+      cg.addColorStop(1, slipRgb(col, 0))
+      ctx.globalAlpha = 1
+      ctx.fillStyle = cg
+      ctx.beginPath()
+      ctx.arc(pointer.x, pointer.y, cr, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+  slipExitPulse(ctx, exit, reverse ? progress / 0.32 : (progress - 0.45) / 0.55, col, acc, reverse)
+}
+
+/* 2) 数据碎片：碎片分离 → 漂浮旋转 → 路径飞行（文字溶解为字符、边框化为流光） → 数据回收（反向由字符/光点沿路径归位拼合） */
+function slipDrawDataOverlay(ctx, g, rect, progress, elapsed, reverse, exit) {
+  const col = slipToneColor(0)
+  const acc = slipToneColor(2)
+  ctx.save()
+  // 面板残影 + 主题色描边与数据辉光
+  const ghostA = reverse ? slipClamp01((progress - 0.5) / 0.45) * 0.8 : slipClamp01(1 - progress / 0.34) * 0.8
+  if (ghostA > 0.02) {
+    ctx.globalAlpha = slipClamp01(ghostA * 0.5)
+    ctx.fillStyle = slipRgb(col, 0.32)
+    ctx.fillRect(rect.left, rect.top, rect.width, rect.height)
+    ctx.globalAlpha = slipClamp01(ghostA)
+    ctx.strokeStyle = slipRgb(col, 0.85)
+    ctx.lineWidth = 1.1
+    ctx.strokeRect(rect.left + 0.5, rect.top + 0.5, Math.max(1, rect.width - 1), Math.max(1, rect.height - 1))
+    ctx.globalAlpha = slipClamp01(ghostA * 0.5)
+    ctx.strokeStyle = slipRgb(acc, 0.6)
+    ctx.lineWidth = 4
+    ctx.strokeRect(rect.left - 2, rect.top - 2, rect.width + 4, rect.height + 4)
+  }
+  // 碎片骨架行：标题 / 正文 / 按钮 / 输入框 / 状态点，拆解时虚线流动溶解，聚合时按原始坐标逐段长回
+  const rows = slipSkeletonRows(rect, g.key)
+  const rowA = reverse ? slipClamp01((progress - 0.35) / 0.4) : slipClamp01(1 - progress / 0.5)
+  if (rowA > 0.02) {
+    ctx.globalAlpha = slipClamp01(rowA * 0.8)
+    ctx.strokeStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+    ctx.fillStyle = slipRgb(col, 0.4)
+    ctx.lineWidth = 1
+    const grow = reverse ? slipClamp01((progress - 0.4) / 0.45) : 1
+    for (const r of rows) {
+      const w = r.w * grow
+      if (r.kind === 'dot') {
+        ctx.beginPath()
+        ctx.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2)
+        ctx.fill()
+      } else if (r.kind === 'button') {
+        ctx.setLineDash([5, 5])
+        ctx.lineDashOffset = -elapsed * 0.04
+        ctx.strokeRect(r.x, r.y, w, r.h)
+        ctx.setLineDash([])
+      } else if (r.kind === 'input') {
+        ctx.strokeRect(r.x, r.y, w, r.h)
+        ctx.setLineDash([4, 6])
+        ctx.lineDashOffset = -elapsed * 0.05
+        ctx.beginPath()
+        ctx.moveTo(r.x + 4, r.y + r.h / 2)
+        ctx.lineTo(r.x + Math.max(4, w - 6), r.y + r.h / 2)
+        ctx.stroke()
+        ctx.setLineDash([])
+      } else {
+        ctx.setLineDash(r.kind === 'title' ? [10, 6] : [6, 8])
+        ctx.lineDashOffset = -elapsed * 0.06
+        ctx.lineWidth = Math.max(1.2, r.h)
+        ctx.beginPath()
+        ctx.moveTo(r.x, r.y + r.h / 2)
+        ctx.lineTo(r.x + Math.max(2, w), r.y + r.h / 2)
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.lineWidth = 1
+      }
+    }
+  }
+  // 边框流光：边框化为沿周长流动的光带
+  const bandA = reverse ? slipClamp01((progress - 0.45) / 0.45) : slipClamp01(1 - progress / 0.6)
+  if (bandA > 0.02) {
+    const per = 2 * (rect.width + rect.height)
+    const seg = Math.max(18, per * 0.14)
+    const head = ((elapsed * 0.0012) % 1) * per
+    ctx.globalAlpha = slipClamp01(bandA * 0.8)
+    ctx.strokeStyle = slipRgb(acc, 0.75)
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    for (let s = 0; s < 2; s++) {
+      const start = (head + s * per * 0.5) % per
+      let first = true
+      for (let d = 0; d <= seg; d += 6) {
+        const pos = (start + d) % per
+        let px
+        let py
+        if (pos < rect.width) { px = rect.left + pos; py = rect.top }
+        else if (pos < rect.width + rect.height) { px = rect.right; py = rect.top + (pos - rect.width) }
+        else if (pos < rect.width * 2 + rect.height) { px = rect.right - (pos - rect.width - rect.height); py = rect.bottom }
+        else { px = rect.left; py = rect.bottom - (pos - rect.width * 2 - rect.height) }
+        if (first) { ctx.moveTo(px, py); first = false } else ctx.lineTo(px, py)
+      }
+    }
+    ctx.stroke()
+  }
+  // 侧边栏数据接收脉冲（代码字符闪烁）
+  const pk = reverse ? slipClamp01(progress / 0.32) : slipClamp01((progress - 0.72) / 0.28)
+  if (pk > 0 && pk < 1) {
+    const env = Math.sin(pk * Math.PI)
+    slipRing(ctx, exit.x, exit.y, 8 + pk * 20, env * 0.6, col, 1.2)
+    ctx.globalAlpha = env
+    ctx.fillStyle = `rgb(${acc[0]},${acc[1]},${acc[2]})`
+    ctx.font = '10px ui-monospace, Menlo, monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const chars = ['{', '}', '<', '>', '0', '1']
+    for (let i = 0; i < chars.length; i++) {
+      if (Math.sin(elapsed * 0.03 + i * 2.1) > 0.1) {
+        ctx.fillText(chars[i], exit.x + Math.cos(i * 1.05 + elapsed * 0.004) * 16, exit.y + Math.sin(i * 1.05) * 12)
+      }
+    }
+  }
+  ctx.restore()
+}
+
+/* 3) 像素崩解：边缘像素化（扫描推进）→ 行列脱落 → 飞行拖尾 → 压缩光点（反向：光点分裂成像素块，边缘先/内部后逐块拼回） */
+function slipDrawPixelOverlay(ctx, g, rect, progress, elapsed, reverse, exit) {
+  const col = slipToneColor(0)
+  const acc = slipToneColor(2)
+  const step = Math.max(8, Math.min(16, Math.round(rect.width / 16)))
+  // 扫描推进量：消散 0~0.55 由边缘向内部推进；反向 0.35~0.85 由内向外拼回
+  const sp = reverse ? 1 - slipClamp01((progress - 0.35) / 0.5) : slipClamp01(progress / 0.55)
+  ctx.save()
+  // 未被扫描的内部仍保持完整实体（残影）
+  const innerA = reverse ? slipClamp01((progress - 0.35) / 0.5) * 0.7 : slipClamp01(1 - progress / 0.5) * 0.7
+  if (innerA > 0.02 && sp < 0.98) {
+    const inset = Math.min(rect.width, rect.height) * 0.5 * sp
+    ctx.globalAlpha = slipClamp01(innerA * 0.55)
+    ctx.fillStyle = slipRgb(col, 0.3)
+    ctx.fillRect(rect.left + inset, rect.top + inset, Math.max(1, rect.width - inset * 2), Math.max(1, rect.height - inset * 2))
+    ctx.globalAlpha = slipClamp01(innerA)
+    ctx.strokeStyle = slipRgb(acc, 0.8)
+    ctx.lineWidth = 1.4
+    ctx.strokeRect(rect.left + inset + 0.5, rect.top + inset + 0.5, Math.max(1, rect.width - inset * 2 - 1), Math.max(1, rect.height - inset * 2 - 1))
+  }
+  // 像素化边缘：扫描线经过的边缘区域按行列拆成带缝隙的方块（颜色随主题明暗变化）
+  const bandW = Math.max(step * 2, Math.min(rect.width, rect.height) * 0.36)
+  if (sp > 0.01 && sp < 0.99) {
+    const limit = bandW * sp
+    for (let y = rect.top; y < rect.bottom; y += step) {
+      for (let x = rect.left; x < rect.right; x += step) {
+        const edgeDist = Math.min(x - rect.left, rect.right - x, y - rect.top, rect.bottom - y)
+        if (edgeDist > limit) continue
+        const k = 1 - edgeDist / Math.max(1, limit)
+        const jitter = Math.sin(x * 0.7 + y * 0.9 + elapsed * 0.004) * 1.2
+        ctx.globalAlpha = slipClamp01((reverse ? 0.3 : 0.5) * (1 - sp * 0.55) * (0.35 + 0.65 * k))
+        ctx.fillStyle = slipRgb(k > 0.55 ? acc : col, 0.8)
+        ctx.fillRect(Math.round(x + 1 + jitter * 0.4), Math.round(y + 1 + jitter * 0.4), Math.max(1, step - 2.4), Math.max(1, step - 2.4))
+      }
+    }
+    // 像素化推进扫描线
+    const inset = Math.min(rect.width, rect.height) * 0.5 * sp
+    if (inset > 1 && inset < Math.min(rect.width, rect.height) * 0.5 - 1) {
+      ctx.globalAlpha = 0.75
+      ctx.strokeStyle = 'rgba(255,255,255,.8)'
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(rect.left + inset, rect.top + inset, Math.max(1, rect.width - inset * 2), Math.max(1, rect.height - inset * 2))
+    }
+  }
+  ctx.restore()
+  // 侧边栏入口压缩光点 + 环形扩散脉冲
+  const coreK = reverse ? slipClamp01(progress / 0.18) : slipClamp01((progress - 0.8) / 0.2)
+  if (coreK > 0.02) {
+    const ca = reverse ? 1 - slipClamp01((progress - 0.1) / 0.22) : coreK
+    slipEnergyCore(ctx, exit.x, exit.y, 5 + 3 * coreK, slipClamp01(ca), col, acc, elapsed, 1)
+  }
+  slipExitPulse(ctx, exit, reverse ? progress / 0.3 : (progress - 0.84) / 0.16, col, acc, reverse)
+}
+
+/* 4) 能量折叠：折叠轴点亮 → 空间折叠（transform 压缩 + 轻微透视斜切） → 能量核心形成 → 核心吸入（反向：核心释放 → 沿折轴展开） */
+function slipDrawFoldOverlay(ctx, g, rect, parts, progress, elapsed, reverse, exit, pointer) {
+  const col = slipToneColor(0)
+  const acc = slipToneColor(2)
+  const cx = rect.left + rect.width / 2
+  const cy = rect.top + rect.height / 2
+  const axis = parts[0]?.foldAxis || (rect.width >= rect.height * 1.35 ? 'h' : rect.height >= rect.width * 1.35 ? 'v' : 'd')
+  // 折叠进度：消散 0.12~0.7 沿折轴收拢；反向 0.25~0.8 沿折轴展开
+  const foldK = reverse ? slipClamp01((progress - 0.25) / 0.55) : slipClamp01((progress - 0.12) / 0.58)
+  const squeeze = reverse ? 0.06 + foldK * 0.94 : 1 - foldK * 0.94
+  const ghostA = reverse ? foldK * 0.75 : (1 - foldK) * 0.75
+  ctx.save()
+  if (ghostA > 0.02) {
+    // 用 transform（含轻微斜切透视）沿折轴压缩，不修改宽高
+    ctx.save()
+    ctx.translate(cx, cy)
+    const skew = Math.sin(elapsed * 0.006) * 0.05 * (1 - foldK)
+    const s = Math.max(0.04, squeeze)
+    if (axis === 'h') ctx.transform(1, 0, skew, s, 0, 0)
+    else if (axis === 'v') ctx.transform(s, skew * 0.4, 0, 1, 0, 0)
+    else ctx.transform(s, 0, skew * 0.5, s, 0, 0)
+    ctx.translate(-cx, -cy)
+    slipPanelGhost(ctx, rect, ghostA, col, acc, { highlight: true, offset: elapsed * 0.08 })
+    ctx.restore()
+  }
+  // 折叠轴能量线：从一端快速扫向另一端（消散 0~0.2 扫过；反向 0.18~0.48 重新点亮）
+  const axisK = reverse ? slipClamp01((progress - 0.18) / 0.3) : slipClamp01(progress / 0.2)
+  const axisA = reverse ? Math.sin(slipClamp01((progress - 0.15) / 0.75) * Math.PI) * 0.9 : slipClamp01(1 - (progress - 0.5) / 0.35)
+  if (axisA > 0.02) {
+    let x1
+    let y1
+    let x2
+    let y2
+    if (axis === 'h') { x1 = rect.left; y1 = cy; x2 = rect.right; y2 = cy }
+    else if (axis === 'v') { x1 = cx; y1 = rect.top; x2 = cx; y2 = rect.bottom }
+    else { x1 = rect.left; y1 = rect.top; x2 = rect.right; y2 = rect.bottom }
+    const ex = x1 + (x2 - x1) * axisK
+    const ey = y1 + (y2 - y1) * axisK
+    ctx.globalAlpha = slipClamp01(axisA)
+    const lg = ctx.createLinearGradient(x1, y1, x2, y2)
+    const phase = (Math.sin(elapsed * 0.008) + 1) / 2
+    lg.addColorStop(0, slipRgb(col, 0))
+    lg.addColorStop(Math.max(0.05, Math.min(0.95, phase)), 'rgba(255,255,255,.95)')
+    lg.addColorStop(1, slipRgb(acc, 0))
+    ctx.strokeStyle = lg
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(ex, ey)
+    ctx.stroke()
+    ctx.globalAlpha = slipClamp01(axisA * 0.5)
+    ctx.strokeStyle = slipRgb(col, 0.8)
+    ctx.lineWidth = 6
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(ex, ey)
+    ctx.stroke()
+  }
+  ctx.restore()
+  // 能量核心：消散 0.5~0.7 在中心形成 → 0.7~1 沿微弯轨迹飞入侧边栏；反向 0~0.1 侧边栏释放 → 0.08~0.34 到鼠标 → 0.3~0.58 回到面板中心
+  let coreX = cx
+  let coreY = cy
+  let coreA = 0
+  let coreR = 12
+  if (!reverse) {
+    const form = slipClamp01((progress - 0.5) / 0.2)
+    const fly = slipClamp01((progress - 0.7) / 0.3)
+    const u = slipEase(fly)
+    const mx = (cx + exit.x) / 2
+    const my = (cy + exit.y) / 2 - Math.min(70, Math.hypot(exit.x - cx, exit.y - cy) * 0.16)
+    const inv = 1 - u
+    coreX = inv * inv * cx + 2 * inv * u * mx + u * u * exit.x
+    coreY = inv * inv * cy + 2 * inv * u * my + u * u * exit.y
+    coreA = slipClamp01(form * (1 - slipClamp01((progress - 0.92) / 0.08)))
+    coreR = 10 + 7 * form - 5 * fly
+    if (fly > 0.05 && fly < 0.95) {
+      const u0 = slipEase(Math.max(0, fly - 0.16))
+      const inv0 = 1 - u0
+      const tx0 = inv0 * inv0 * cx + 2 * inv0 * u0 * mx + u0 * u0 * exit.x
+      const ty0 = inv0 * inv0 * cy + 2 * inv0 * u0 * my + u0 * u0 * exit.y
+      ctx.save()
+      const tg = ctx.createLinearGradient(tx0, ty0, coreX, coreY)
+      tg.addColorStop(0, slipRgb(col, 0))
+      tg.addColorStop(1, slipRgb(acc, 0.75))
+      ctx.strokeStyle = tg
+      ctx.lineWidth = 2.2
+      ctx.lineCap = 'round'
+      ctx.beginPath()
+      ctx.moveTo(tx0, ty0)
+      ctx.lineTo(coreX, coreY)
+      ctx.stroke()
+      ctx.restore()
+    }
+  } else {
+    const rel = slipClamp01(progress / 0.1)
+    const u1 = slipEase(slipClamp01((progress - 0.08) / 0.26))
+    const u2 = slipEase(slipClamp01((progress - 0.3) / 0.28))
+    const px = pointer && pointer.has ? pointer.x : exit.x
+    const py = pointer && pointer.has ? pointer.y : exit.y
+    const ax = exit.x + (px - exit.x) * u1
+    const ay = exit.y + (py - exit.y) * u1
+    coreX = ax + (cx - ax) * u2
+    coreY = ay + (cy - ay) * u2
+    coreA = slipClamp01(rel * (1 - slipClamp01((progress - 0.55) / 0.12)))
+    coreR = 13 - 3 * u2
+  }
+  if (coreA > 0.02) slipEnergyCore(ctx, coreX, coreY, coreR, coreA, col, acc, elapsed, reverse ? -1 : 1)
+  slipExitPulse(ctx, exit, reverse ? progress / 0.3 : (progress - 0.82) / 0.18, col, acc, reverse)
+}
+
+/* 5) 光束牵引：光束建立（外层辉光 + 中层渐变 + 内层白线）→ 面板拉伸 → 内容分解为沿线光点 → 拉入侧边栏（反向：先连鼠标，再在光束末端展开面板） */
+function slipDrawBeamOverlay(ctx, g, rect, parts, progress, elapsed, reverse, exit, pointer) {
+  const col = slipToneColor(0)
+  const acc = slipToneColor(2)
+  const cx = rect.left + rect.width / 2
+  const cy = rect.top + rect.height / 2
+  const beamX = parts[0]?.beamX ?? cx
+  const beamY = parts[0]?.beamY ?? cy
+  const px = pointer && pointer.has ? pointer.x : beamX
+  const py = pointer && pointer.has ? pointer.y : beamY
+  // 光束终点：消散=面板中心；反向先连鼠标位置（0~0.3），再转向面板中心（0.3~0.6）
+  let targetX = beamX
+  let targetY = beamY
+  let grow = slipClamp01(progress / 0.2)
+  if (reverse) {
+    const toPanel = slipClamp01((progress - 0.3) / 0.3)
+    targetX = px + (beamX - px) * toPanel
+    targetY = py + (beamY - py) * toPanel
+    grow = slipClamp01(progress / 0.12)
+  }
+  const dx = targetX - exit.x
+  const dy = targetY - exit.y
+  const dl = Math.max(1, Math.hypot(dx, dy))
+  const hx = exit.x + dx * grow
+  const hy = exit.y + dy * grow
+  const env = (0.55 + 0.45 * Math.sin(slipClamp01(progress) * Math.PI)) * (0.85 + 0.15 * Math.sin(elapsed * 0.012))
+  ctx.save()
+  // 面板沿光束方向轻微拉伸（1.03~1.15，克制不夸张）；反向由压缩状态展开恢复
+  const stretch = reverse ? 0.3 + 0.72 * slipEase(slipClamp01(progress / 0.85)) : 1 + 0.13 * Math.sin(slipClamp01(progress / 0.75) * Math.PI)
+  const angle = Math.atan2(dy, dx)
+  const ghostA = reverse ? slipClamp01((progress - 0.3) / 0.45) * 0.7 : slipClamp01(1 - progress / 0.75) * 0.72
+  if (ghostA > 0.02) {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(angle)
+    ctx.scale(stretch, 1)
+    ctx.rotate(-angle)
+    ctx.translate(-cx, -cy)
+    slipPanelGhost(ctx, rect, ghostA, col, acc, { highlight: true, offset: -elapsed * 0.12 })
+    ctx.restore()
+  }
+  if (grow > 0.01) {
+    ctx.lineCap = 'round'
+    // 外层低透明度辉光
+    ctx.globalAlpha = slipClamp01(env * 0.28)
+    ctx.strokeStyle = slipRgb(col, 0.55)
+    ctx.lineWidth = 20
+    ctx.beginPath()
+    ctx.moveTo(exit.x, exit.y)
+    ctx.lineTo(hx, hy)
+    ctx.stroke()
+    // 中层主题色渐变
+    const grad = ctx.createLinearGradient(exit.x, exit.y, targetX, targetY)
+    grad.addColorStop(0, slipRgb(acc, 0.75))
+    grad.addColorStop(0.45, slipRgb(col, 0.55))
+    grad.addColorStop(1, slipRgb(col, 0.15))
+    ctx.globalAlpha = slipClamp01(env)
+    ctx.strokeStyle = grad
+    ctx.lineWidth = 8
+    ctx.beginPath()
+    ctx.moveTo(exit.x, exit.y)
+    ctx.lineTo(hx, hy)
+    ctx.stroke()
+    // 中层流动虚线
+    ctx.globalAlpha = slipClamp01(env * 0.7)
+    ctx.strokeStyle = slipRgb(acc, 0.8)
+    ctx.lineWidth = 3
+    ctx.setLineDash([10, 16])
+    ctx.lineDashOffset = (reverse ? -1 : 1) * elapsed * 0.14
+    ctx.beginPath()
+    ctx.moveTo(exit.x, exit.y)
+    ctx.lineTo(hx, hy)
+    ctx.stroke()
+    ctx.setLineDash([])
+    // 内层高亮白线
+    ctx.globalAlpha = slipClamp01(env)
+    ctx.strokeStyle = 'rgba(255,255,255,.9)'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(exit.x, exit.y)
+    ctx.lineTo(hx, hy)
+    ctx.stroke()
+    // 沿光束流动的能量光点（由慢到快，靠近侧边栏加速）
+    const pulseCount = 5
+    for (let k = 0; k < pulseCount; k++) {
+      const ft = (elapsed * 0.0011 + k / pulseCount) % 1
+      const fe = ft * ft * (3 - 2 * ft)
+      const fpos = reverse ? 1 - fe : fe
+      const qx = exit.x + dx * grow * fpos
+      const qy = exit.y + dy * grow * fpos
+      const pr = 1.6 + 3 * Math.sin(ft * Math.PI)
+      ctx.globalAlpha = slipClamp01(env * (0.85 - ft * 0.35))
+      ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+      ctx.beginPath()
+      ctx.arc(qx, qy, pr, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+  slipExitPulse(ctx, exit, reverse ? progress / 0.3 : (progress - 0.84) / 0.16, col, acc, reverse)
+}
+
+/* 6) 全息投影回收：全息化（半透明 + 扫描线 + 细网格 + RGB 错位）→ 故障位移（≤400ms）→ 扫描线逐行关闭投影 → 粒子收束（反向：虚影 + 扫描线逐行恢复实体） */
+function slipDrawHoloOverlay(ctx, g, rect, progress, elapsed, reverse, exit) {
+  const col = slipToneColor(0)
+  const acc = slipToneColor(2)
+  // 关闭投影：0.28~0.9 扫描线自底部向上逐行擦除；聚合：0.08~0.63 自顶向下逐行恢复
+  const visible = reverse ? slipClamp01((progress - 0.08) / 0.55) : 1 - slipClamp01((progress - 0.28) / 0.62)
+  // 故障闪烁只在前 400ms 内衰减，不做长时间抖动
+  const glitchEnv = reverse ? 1 - slipClamp01(progress / 0.38) : 1 - slipClamp01((progress - 0.12) / 0.3)
+  if (visible <= 0.005 && glitchEnv <= 0.02) return
+  const cutH = rect.height * visible
+  const top = rect.top
+  const flick = 0.82 + 0.18 * Math.sin(elapsed * 0.04)
+  ctx.save()
+  // 全息化：面板半透明（0.72~0.88 观感）+ 主题色全息描边 + 内容 RGB 错位重影（2~6px）
+  const holoA = reverse ? slipClamp01((progress - 0.3) / 0.5) * 0.85 : slipClamp01(1 - progress / 0.55) * 0.85
+  if (holoA > 0.02) {
+    ctx.globalAlpha = slipClamp01(holoA * 0.5)
+    ctx.fillStyle = slipRgb(col, 0.28)
+    ctx.fillRect(rect.left, top, rect.width, Math.max(0, cutH))
+    const shift = (2 + 4 * glitchEnv) * (Math.sin(elapsed * 0.05) > 0 ? 1 : -1)
+    if (glitchEnv > 0.05) {
+      ctx.globalAlpha = slipClamp01(holoA * 0.35 * glitchEnv)
+      ctx.strokeStyle = 'rgba(255, 70, 110, .8)'
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(rect.left + shift, top + 1, Math.max(1, rect.width - 4), Math.max(1, cutH - 2))
+      ctx.strokeStyle = 'rgba(60, 220, 255, .8)'
+      ctx.strokeRect(rect.left - shift, top + 1, Math.max(1, rect.width - 4), Math.max(1, cutH - 2))
+    }
+    ctx.globalAlpha = slipClamp01(holoA)
+    ctx.strokeStyle = slipRgb(col, 0.75)
+    ctx.lineWidth = 1.1
+    ctx.strokeRect(rect.left + 0.5, top + 0.5, Math.max(1, rect.width - 1), Math.max(1, cutH - 1))
+  }
+  // 扫描线经过区域：半透明底 + 横向扫描线 + 细网格（24px）+ 内容骨架 + 故障横带
+  if (cutH > 0.5) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(rect.left, top, rect.width, cutH)
+    ctx.clip()
+    ctx.globalAlpha = 0.1 * flick
+    ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+    ctx.fillRect(rect.left, top, rect.width, cutH)
+    ctx.globalAlpha = 0.15 * flick
+    for (let y = top + 2; y < top + cutH; y += 4) ctx.fillRect(rect.left, y, rect.width, 1)
+    const gstep = 24
+    ctx.globalAlpha = 0.11 * flick
+    ctx.strokeStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+    ctx.lineWidth = 0.6
+    ctx.beginPath()
+    for (let x = rect.left + gstep; x < rect.right; x += gstep) { ctx.moveTo(x, top); ctx.lineTo(x, top + cutH) }
+    for (let y = top + gstep; y < top + cutH; y += gstep) { ctx.moveTo(rect.left, y); ctx.lineTo(rect.right, y) }
+    ctx.stroke()
+    const rows = slipSkeletonRows(rect, g.key)
+    ctx.globalAlpha = 0.22 * flick
+    ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+    for (const r of rows) {
+      if (r.y < top || r.y > top + cutH) continue
+      if (r.kind === 'dot') {
+        ctx.beginPath()
+        ctx.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.fillRect(r.x, r.y, r.w, r.h)
+      }
+    }
+    if (glitchEnv > 0.05) {
+      for (let k = 0; k < 3; k++) {
+        const seed = Math.sin(elapsed * 0.02 + k * 12.7)
+        const by = top + cutH * (0.15 + 0.7 * ((Math.sin(elapsed * 0.013 + k * 7.3) + 1) / 2))
+        const bh = Math.max(2, rect.height * 0.04)
+        const off = seed * 6 * glitchEnv * (0.5 + 0.5 * (k % 2))
+        ctx.globalAlpha = 0.22 * glitchEnv * flick
+        ctx.fillStyle = k % 2 ? `rgb(${acc[0]},${acc[1]},${acc[2]})` : 'rgba(255,255,255,.6)'
+        ctx.fillRect(rect.left + off, by, rect.width, bh)
+      }
+    }
+    ctx.restore()
+  }
+  ctx.restore()
+  // 关闭/开启投影的边界扫描亮线（细亮横向光带，不遮挡文字）
+  if (cutH > 1 && visible < 0.995) {
+    const edgeY = top + cutH
+    const glowH = 12
+    const grad = ctx.createLinearGradient(0, edgeY - glowH, 0, edgeY + glowH)
+    grad.addColorStop(0, slipRgb(col, 0))
+    grad.addColorStop(0.5, `rgba(255,255,255,${(0.8 * flick).toFixed(3)})`)
+    grad.addColorStop(1, slipRgb(col, 0))
+    ctx.save()
+    ctx.globalAlpha = 1
+    ctx.fillStyle = grad
+    ctx.fillRect(rect.left, edgeY - glowH, rect.width, glowH * 2)
+    ctx.fillStyle = 'rgba(255,255,255,.85)'
+    ctx.fillRect(rect.left, edgeY - 0.5, rect.width, 1.2)
+    ctx.restore()
+  }
+  // 侧边栏全息环 + 扫描脉冲
+  slipExitPulse(ctx, exit, reverse ? progress / 0.32 : (progress - 0.8) / 0.2, col, acc, reverse)
+  const hk = reverse ? slipClamp01(progress / 0.32) : slipClamp01((progress - 0.78) / 0.22)
+  if (hk > 0 && hk < 1) {
+    const env = Math.sin(hk * Math.PI)
+    ctx.save()
+    ctx.globalAlpha = slipClamp01(env * 0.7)
+    ctx.strokeStyle = `rgb(${col[0]},${col[1]},${col[2]})`
+    ctx.lineWidth = 1.2
+    ctx.setLineDash([4, 4])
+    ctx.lineDashOffset = elapsed * 0.03
+    ctx.beginPath()
+    ctx.arc(exit.x, exit.y, 14 + hk * 10, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.restore()
+  }
+}
+
 function renderSlipCanvas(now) {
   slipRaf = 0
   const canvas = slipCanvasEl.value
   if (!canvas || !slipFx.groups.length) return
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
+  const dpr = Math.min(darkroom.perfLevel === 'ultra' ? 2 : 1.5, window.devicePixelRatio || 1)
   const vw = window.innerWidth
   const vh = window.innerHeight
   if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
@@ -2126,10 +3224,29 @@ function renderSlipCanvas(now) {
   ctx.clearRect(0, 0, vw, vh)
   const sprites = ensureSlipSprites()
   const eco = darkroom.perfLevel === 'eco'
+  const groupCount = slipFx.groups.length
+  const pointer = slipLastPointer
   for (const g of slipFx.groups) {
     const elapsed = now - (g.start || now)
     const reverse = g.mode === 'in'
-    for (const p of g.particles) {
+    const parts = g.particles
+    if (!parts || !parts.length) continue
+    const style = slipStyleOf(g)
+    const total = slipGroupTotal(parts)
+    const progress = slipClamp01(elapsed / Math.max(1, total))
+    const rect = slipRectOf(g, parts)
+    const exit = slipGroupExit(parts)
+    // 面板级覆盖层（在粒子之下）
+    if (rect) {
+      if (style === 'smoke') slipDrawSmokeOverlay(ctx, g, rect, progress, elapsed, reverse, exit, pointer)
+      else if (style === 'data') slipDrawDataOverlay(ctx, g, rect, progress, elapsed, reverse, exit)
+      else if (style === 'pixel') slipDrawPixelOverlay(ctx, g, rect, progress, elapsed, reverse, exit)
+      else if (style === 'fold') slipDrawFoldOverlay(ctx, g, rect, parts, progress, elapsed, reverse, exit, pointer)
+      else if (style === 'beam') slipDrawBeamOverlay(ctx, g, rect, parts, progress, elapsed, reverse, exit, pointer)
+      else if (style === 'hologram') slipDrawHoloOverlay(ctx, g, rect, progress, elapsed, reverse, exit)
+    }
+    for (let pi = 0; pi < parts.length; pi++) {
+      const p = parts[pi]
       const t = (elapsed - p.delay) / p.duration
       if (t < 0 || t > 1) continue
       const u = slipEase(t)
@@ -2140,34 +3257,247 @@ function renderSlipCanvas(now) {
       const ey = reverse ? p.y : p.ey
       const x = inv * inv * sx + 2 * inv * u * p.cx + u * u * ex
       const y = inv * inv * sy + 2 * inv * u * p.cy + u * u * ey
-      let alpha = p.opacity
-      if (t < 0.1) alpha *= t / 0.1
-      else if (t > 0.8) alpha *= Math.max(0, (1 - t) / 0.2) * 0.88
-      let scale = 1
-      if (t < 0.1) scale = 0.72 + 0.44 * (t / 0.1)
-      else if (t < 0.3) scale = 1.16 - 0.14 * ((t - 0.1) / 0.2)
-      else if (t < 0.8) scale = 1.02 - 0.08 * ((t - 0.3) / 0.5)
-      else scale = 0.94 - 0.74 * ((t - 0.8) / 0.2)
+      if (x < -80 || x > vw + 80 || y < -80 || y > vh + 80) continue
+      const fs = slipParticleFade(t)
+      const baseAlpha = p.opacity * fs.alpha
+      if (baseAlpha < 0.02) continue
+      const scale = fs.scale
+      const col = slipToneColor(p.tone)
+      const rgb = `rgb(${col[0]},${col[1]},${col[2]})`
+
+      if (style === 'smoke') {
+        // 烟雾吸入：先原地翻滚雾化，再被气流牵引沿弯曲轨迹吸入，靠近侧边栏收束缩小
+        const roll = slipClamp01(t / 0.3)
+        const rollAmp = (p.rollAmp || 8) * (1 - roll * 0.55)
+        const turbX = Math.sin(elapsed * 0.0021 * (p.rotSpd || 1) + (p.turbSeed || 0)) * rollAmp * roll
+        const turbY = Math.cos(elapsed * 0.0017 + (p.phase || 0)) * rollAmp * 0.8 * roll - rollAmp * 0.2 * roll
+        const px = x + turbX
+        const py = y + turbY
+        const shrink = 1 - slipClamp01((t - 0.78) / 0.22) * 0.8
+        const puff = Math.max(10, Math.round(p.size * scale * 6.4 * (p.puffScale || 1) * (0.8 + 0.35 * roll) * shrink))
+        const roll2 = elapsed * 0.0009 * (p.rotSpd || 1) + (p.phase || 0)
+        const breathe = 0.78 + 0.22 * Math.sin(roll2 * 2)
+        ctx.globalAlpha = slipClamp01(baseAlpha * 0.44 * breathe)
+        ctx.drawImage(sprites[p.tone], Math.round(px - puff / 2), Math.round(py - puff / 2), puff, puff)
+        if (!eco) {
+          const puff2 = Math.max(5, Math.round(puff * 0.62))
+          ctx.globalAlpha = slipClamp01(baseAlpha * 0.3)
+          ctx.drawImage(sprites[p.tone], Math.round(px + Math.cos(roll2) * puff * 0.16 - puff2 / 2), Math.round(py + Math.sin(roll2 * 1.3) * puff * 0.14 - puff2 / 2), puff2, puff2)
+        }
+        continue
+      }
+      if (style === 'data') {
+        // 数据碎片：保留原位结构形态漂浮旋转 → 飞行段文字溶解为字符/光点、边框化为流光
+        const rot = ((p.rot || 0) * Math.PI) / 180 + (reverse ? -1 : 1) * elapsed * 0.0014 * (p.rotSpd || 1)
+        const morph = slipClamp01((t - 0.5) / 0.4)
+        const floatAmp = 1 - slipClamp01(t / 0.32)
+        const fx = x + (p.driftX || 0) * floatAmp + Math.sin(elapsed * 0.0022 + (p.phase || 0)) * 3 * floatAmp
+        const fy = y + (p.driftY || 0) * floatAmp + Math.cos(elapsed * 0.0019 + (p.phase || 0)) * 3 * floatAmp
+        // 短细拖尾
+        if (!eco && t > 0.28 && morph < 0.85) {
+          const tu = slipEase(Math.max(0, t - 0.05))
+          const inv2 = 1 - tu
+          const tx2 = inv2 * inv2 * sx + 2 * inv2 * tu * p.cx + tu * tu * ex
+          const ty2 = inv2 * inv2 * sy + 2 * inv2 * tu * p.cy + tu * tu * ey
+          slipTrailStroke(ctx, tx2, ty2, fx, fy, col, baseAlpha * 0.5,
+            Math.max(0.8, (p.fragKind === 'edge' ? 1.5 : 1) * p.size * scale * 0.35))
+        }
+        ctx.save()
+        ctx.translate(fx, fy)
+        ctx.rotate(rot)
+        if (morph > 0.72 && !eco) {
+          // 文字碎片溶解为代码字符（两字符错位流动）
+          ctx.globalAlpha = slipClamp01(baseAlpha)
+          ctx.fillStyle = rgb
+          ctx.font = `${Math.max(8, Math.round(p.size * scale * 3.1))}px ui-monospace, Menlo, monospace`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          const gs = p.glyphStr || '01'
+          ctx.fillText(gs[0], -3, 0)
+          ctx.globalAlpha = slipClamp01(baseAlpha * 0.6)
+          ctx.fillText(gs[1], 4, -3 + Math.sin(elapsed * 0.02 + (p.phase || 0)) * 2)
+        } else if (morph > 0.5) {
+          const dot = Math.max(2, p.size * scale * 1.6 * (1 - (morph - 0.5) * 1.3))
+          ctx.globalAlpha = slipClamp01(baseAlpha)
+          ctx.drawImage(sprites[p.tone], -dot, -dot, dot * 2, dot * 2)
+        } else {
+          const w = (p.fragW || 8) * scale * (0.85 + 0.15 * (1 - morph))
+          const h = Math.max(1.4, (p.fragH || 2) * scale)
+          ctx.globalAlpha = slipClamp01(baseAlpha)
+          if (p.fragKind === 'edge') {
+            // 边框碎片 → 连续流动光带
+            const ww = (p.fragW || 18) * scale * (0.8 + 0.6 * morph)
+            const g2 = ctx.createLinearGradient(-ww / 2, 0, ww / 2, 0)
+            g2.addColorStop(0, slipRgb(col, 0.15))
+            g2.addColorStop(0.5, 'rgba(255,255,255,.85)')
+            g2.addColorStop(1, slipRgb(col, 0.2))
+            ctx.fillStyle = g2
+            ctx.fillRect(-ww / 2, -h / 2, ww, h)
+          } else if (p.fragKind === 'button') {
+            ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},.28)`
+            ctx.fillRect(-w / 2, -h / 2, w, h)
+            ctx.strokeStyle = 'rgba(255,255,255,.55)'
+            ctx.lineWidth = 1
+            ctx.strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, Math.max(1, w - 1), Math.max(1, h - 1))
+          } else if (p.fragKind === 'icon') {
+            ctx.fillStyle = rgb
+            ctx.fillRect(-w / 2, -h / 2, w, h)
+            ctx.fillStyle = 'rgba(255,255,255,.4)'
+            ctx.fillRect(-w / 2 + 1.5, -h / 2 + 1.5, Math.max(1, w - 3), Math.max(1, h - 3))
+          } else {
+            ctx.fillStyle = rgb
+            ctx.fillRect(-w / 2, -h / 2, w, h)
+            ctx.fillStyle = 'rgba(255,255,255,.35)'
+            ctx.fillRect(-w / 2, -h / 2, w * 0.55, Math.max(1, h * 0.45))
+          }
+        }
+        ctx.restore()
+        continue
+      }
+      if (style === 'pixel') {
+        // 像素崩解：方块独立旋转 + 短促发光尾迹 + 进入侧边栏前向吸附点收拢压缩
+        const compress = slipClamp01((t - 0.82) / 0.18)
+        const ps = Math.max(2, Math.round((p.pixSize || p.size * 2) * scale * 0.92))
+        const rot = ((p.rot || 0) * Math.PI) / 180 + (reverse ? -1 : 1) * elapsed * 0.004 * (p.rotSpd || 1)
+        const px = x + (ex - x) * compress * 0.35
+        const py = y + (ey - y) * compress * 0.35
+        const size = Math.max(1.2, ps * (1 - compress * 0.78))
+        if (!eco && t > 0.08 && compress < 0.92) {
+          const tu = slipEase(Math.max(0, t - 0.045))
+          const inv2 = 1 - tu
+          const tx2 = inv2 * inv2 * sx + 2 * inv2 * tu * p.cx + tu * tu * ex
+          const ty2 = inv2 * inv2 * sy + 2 * inv2 * tu * p.cy + tu * tu * ey
+          ctx.lineCap = 'square'
+          slipTrailStroke(ctx, tx2, ty2, px, py, col, baseAlpha * 0.55, Math.max(1, size * 0.55))
+        }
+        ctx.save()
+        ctx.translate(px, py)
+        ctx.rotate(rot)
+        ctx.globalAlpha = slipClamp01(baseAlpha)
+        ctx.fillStyle = rgb
+        ctx.fillRect(-size / 2, -size / 2, size, size)
+        if (!eco && size > 4) {
+          ctx.globalAlpha = slipClamp01(baseAlpha * 0.45)
+          ctx.fillStyle = 'rgba(255,255,255,.7)'
+          ctx.fillRect(-size / 2, -size / 2, size * 0.42, Math.max(1, size * 0.28))
+        }
+        ctx.restore()
+        continue
+      }
+      if (style === 'fold') {
+        // 能量折叠：细亮光点沿折线卷入核心，带短拖尾
+        const coreNear = slipClamp01((t - 0.5) / 0.5)
+        const px = x + (ex - x) * coreNear * 0.25
+        const py = y + (ey - y) * coreNear * 0.25
+        const size = Math.max(2.4, p.size * scale * (1.6 + coreNear * 0.8) * (1 - coreNear * 0.3))
+        ctx.globalAlpha = slipClamp01(baseAlpha * (0.75 + 0.25 * coreNear))
+        ctx.drawImage(sprites[p.tone], Math.round(px - size / 2), Math.round(py - size / 2), size, size)
+        if (!eco && t > 0.12) {
+          const tu = slipEase(Math.max(0, t - 0.06))
+          const inv2 = 1 - tu
+          const tx2 = inv2 * inv2 * sx + 2 * inv2 * tu * p.cx + tu * tu * ex
+          const ty2 = inv2 * inv2 * sy + 2 * inv2 * tu * p.cy + tu * tu * ey
+          slipTrailStroke(ctx, tx2, ty2, px, py, col, baseAlpha * 0.5, Math.max(0.6, size * 0.26))
+        }
+        continue
+      }
+      if (style === 'beam') {
+        // 光束牵引：沿线流动的拉长光点（沿光束方向）
+        const dirX = exit.x - (p.beamX ?? x)
+        const dirY = exit.y - (p.beamY ?? y)
+        const dl = Math.max(1, Math.hypot(dirX, dirY))
+        const ux = dirX / dl
+        const uy = dirY / dl
+        const stretch = 2.4 + 6.2 * Math.sin(Math.min(1, t * 1.25) * Math.PI)
+        const size = Math.max(2, p.size * scale * 1.3)
+        ctx.save()
+        if (!eco && t > 0.1) {
+          const tu = slipEase(Math.max(0, t - 0.05))
+          const inv2 = 1 - tu
+          const tx2 = inv2 * inv2 * sx + 2 * inv2 * tu * p.cx + tu * tu * ex
+          const ty2 = inv2 * inv2 * sy + 2 * inv2 * tu * p.cy + tu * tu * ey
+          slipTrailStroke(ctx, tx2, ty2, x, y, col, baseAlpha * 0.45, Math.max(0.8, size * 0.4))
+        }
+        ctx.globalAlpha = slipClamp01(baseAlpha * 0.95)
+        ctx.strokeStyle = rgb
+        ctx.lineWidth = Math.max(0.8, size * 0.75)
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(x - ux * stretch * 0.5, y - uy * stretch * 0.5)
+        ctx.lineTo(x + ux * stretch * 0.5, y + uy * stretch * 0.5)
+        ctx.stroke()
+        ctx.globalAlpha = slipClamp01(baseAlpha)
+        const core = Math.max(2, Math.round(size * 1.5))
+        ctx.drawImage(sprites[p.tone], Math.round(x - core / 2), Math.round(y - core / 2), core, core)
+        ctx.restore()
+        continue
+      }
+      if (style === 'hologram') {
+        // 全息投影回收：扫描光条 / 网格片段 / 代码符号，带色散重影与故障闪烁
+        const flick = 0.62 + 0.38 * Math.sin(elapsed * 0.045 + (p.phase || 0) * 2.3)
+        const glitch = Math.sin(elapsed * 0.03 + (p.phase || 0)) * 2.2
+        const kind = p.holoKind || 0
+        if (kind === 2 && !eco) {
+          ctx.save()
+          ctx.globalAlpha = slipClamp01(baseAlpha * flick)
+          ctx.fillStyle = rgb
+          ctx.font = `${Math.max(8, Math.round(p.size * scale * 2.6))}px ui-monospace, Menlo, monospace`
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(p.holoGlyph || '#', x, y)
+          ctx.globalAlpha = slipClamp01(baseAlpha * 0.35 * flick)
+          ctx.fillStyle = `rgb(${col[2]},${col[0]},${col[1]})`
+          ctx.fillText(p.holoGlyph || '#', x + 3 + glitch * 0.6, y)
+          ctx.restore()
+          continue
+        }
+        if (kind === 1) {
+          // 网格片段：短竖线
+          const len = Math.max(6, p.size * scale * 3.4)
+          const h = Math.max(1, p.size * scale * 0.8)
+          ctx.save()
+          ctx.globalAlpha = slipClamp01(baseAlpha * flick * 0.85)
+          ctx.fillStyle = rgb
+          ctx.fillRect(Math.round(x - h / 2), Math.round(y - len / 2), h, len)
+          if (!eco) {
+            ctx.globalAlpha = slipClamp01(baseAlpha * 0.3 * flick)
+            ctx.fillStyle = `rgb(${col[2]},${col[0]},${col[1]})`
+            ctx.fillRect(Math.round(x - h / 2 + 2 + glitch * 0.5), Math.round(y - len / 2), h, len)
+          }
+          ctx.restore()
+          continue
+        }
+        const w = Math.max(8, Math.round(p.size * scale * 4.2))
+        const h = Math.max(1.6, Math.round(p.size * scale * 1.15))
+        if (!eco) {
+          ctx.globalAlpha = slipClamp01(baseAlpha * 0.26 * flick)
+          ctx.fillStyle = `rgb(${col[2]},${col[0]},${col[1]})`
+          ctx.fillRect(Math.round(x - w / 2 + 4 + glitch), Math.round(y - h / 2 + 1), w, h)
+        }
+        ctx.globalAlpha = slipClamp01(baseAlpha * flick)
+        ctx.fillStyle = rgb
+        ctx.fillRect(Math.round(x - w / 2), Math.round(y - h / 2), w, h)
+        ctx.globalAlpha = slipClamp01(baseAlpha * flick * 0.7)
+        ctx.fillStyle = 'rgba(255,255,255,.75)'
+        ctx.fillRect(Math.round(x - w / 2), Math.round(y - h / 2), Math.max(2, w * 0.35), h)
+        continue
+      }
+      // 星尘坍缩：贴形光粒子沿曲线收束成点（默认）
       const size = Math.max(3, Math.round(p.size * scale * 2.4))
-      if (alpha < 0.02) continue
-      const px = Math.round(x - size / 2)
-      const py = Math.round(y - size / 2)
-      ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
-      ctx.drawImage(sprites[p.tone], px, py, size, size)
-      if (p.trail && !eco && slipFx.groups.length === 1 && t > 0.12) {
-        const tu = slipEase(Math.max(0, t - 0.05))
-        const ti = 1 - tu
-        const tx = ti * ti * sx + 2 * ti * tu * p.cx + tu * tu * ex
-        const ty = ti * ti * sy + 2 * ti * tu * p.cy + tu * tu * ey
+      ctx.globalAlpha = slipClamp01(baseAlpha)
+      ctx.drawImage(sprites[p.tone], Math.round(x - size / 2), Math.round(y - size / 2), size, size)
+      if (p.trail && !eco && groupCount === 1 && t > 0.12) {
+        const tp = slipQuadPoint(p, slipEase(Math.max(0, t - 0.05)), reverse)
         const ts = Math.max(2, Math.round(size * 0.84))
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.28))
-        ctx.drawImage(sprites[p.tone], Math.round(tx - ts / 2), Math.round(ty - ts / 2), ts, ts)
+        ctx.globalAlpha = slipClamp01(baseAlpha * 0.28)
+        ctx.drawImage(sprites[p.tone], Math.round(tp.x - ts / 2), Math.round(tp.y - ts / 2), ts, ts)
       }
     }
   }
   ctx.globalAlpha = 1
   if (slipFx.groups.length) slipRaf = requestAnimationFrame(renderSlipCanvas)
 }
+
 function startSlipCanvasLoop() {
   if (!slipRaf && !isReducedMotion()) slipRaf = requestAnimationFrame(renderSlipCanvas)
 }
@@ -2201,6 +3531,8 @@ function ensurePanelVisible(key, opts = {}) {
           const vh = window.innerHeight
           const sidebars = domSidebars()
           const r = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+          const inMs = floatInMs()
+          const inStyle = floatStyleFor(key)
           const particles = buildSlipParticles({
             key,
             rect: r,
@@ -2210,12 +3542,14 @@ function ensurePanelVisible(key, opts = {}) {
             count: slipParticleCount(),
             seed: 421 + (slipFx.seq + 1) * 37,
             reverse: true,
+            ...slipBuildOptions(inMs),
+            style: inStyle,
           })
           const target = pickNearestExit(r, sidebars, vw, vh)
-          pushSlipGroup({ key, mode: 'in', particles, side: target?.side || '', pulse: null, ttl: FLOAT_SLIP_IN_MS + 100 })
+          pushSlipGroup({ key, mode: 'in', particles, side: target?.side || '', pulse: null, ttl: inMs + 100, rect: r, style: inStyle })
         }
       }
-      slipKeyTimer(key, () => { returning[key] = false }, FLOAT_SLIP_IN_MS)
+      slipKeyTimer(key, () => { returning[key] = false }, floatInMs())
     })
     viewportTick.value += 1
   }
@@ -2255,6 +3589,8 @@ function slipPanel(key, opts = {}) {
   const vh = window.innerHeight
   const sidebars = opts.sidebars || domSidebars()
   const rect = { left: r.left, top: r.top, width: r.width, height: r.height }
+  const outMs = floatOutMs()
+  const outStyle = floatStyleFor(key)
   const particles = buildSlipParticles({
     key,
     rect,
@@ -2263,6 +3599,8 @@ function slipPanel(key, opts = {}) {
     sidebars,
     count: slipParticleCount(),
     seed: 1337 + (slipFx.seq + 1) * 97,
+    ...slipBuildOptions(outMs),
+    style: outStyle,
   })
   const target = pickNearestExit(rect, sidebars, vw, vh) || (particles[0] ? { side: '' } : null)
   const first = particles[0]
@@ -2275,17 +3613,19 @@ function slipPanel(key, opts = {}) {
     particles,
     side: target?.side || '',
     pulse,
-    ttl: FLOAT_SLIP_OUT_MS + 100,
+    ttl: outMs + 100,
+    rect,
+    style: outStyle,
   })
   slipped[key] = true
   returning[key] = false
   slippingOut[key] = true
   if (!opts.skipLock) setSlipLock(key, rect)
-  // 1s 内禁止点击原悬浮窗区域（遮罩 + pointer-events 禁用），动画结束后解除
+  // 动画时长内禁止点击原悬浮窗区域（遮罩 + pointer-events 禁用），动画结束后解除
   slipKeyTimer(key, () => {
     slippingOut[key] = false
     slipLocks[key] = null
-  }, FLOAT_SLIP_OUT_MS)
+  }, outMs)
   viewportTick.value += 1
 }
 
@@ -2370,12 +3710,12 @@ function playThemeMorphIn(originRect) {
     returning.sat = false
     slippingOut.sat = true
     if (!isReducedMotion()) setSlipLock('sat', origin)
-    slipKeyTimer('sat', () => { slippingOut.sat = false; slipLocks.sat = null }, FLOAT_SLIP_OUT_MS)
+    slipKeyTimer('sat', () => { slippingOut.sat = false; slipLocks.sat = null }, floatOutMs())
   }
   themeMorphInTimer = setTimeout(() => {
     themeMorphInTimer = 0
     themeMorph.menuIn = false
-  }, FLOAT_SLIP_OUT_MS)
+  }, floatOutMs())
   if (isReducedMotion() || !origin) return
   nextTick(() => {
     const menuEl = document.querySelector('[data-darkroom-theme-menu]')
@@ -2389,7 +3729,7 @@ function playThemeMorphIn(originRect) {
       count: darkroom.perfLevel === 'eco' ? Math.max(24, Math.round(FLOAT_MORPH_PARTICLES * 0.5)) : FLOAT_MORPH_PARTICLES,
       seed: 311 + seq * 17,
     })
-    pushSlipGroup({ key: 'theme', mode: 'morph-in', particles, side: 'menu', pulse: null, ttl: FLOAT_SLIP_OUT_MS + 100 })
+    pushSlipGroup({ key: 'theme', mode: 'morph-in', particles, side: 'menu', pulse: null, ttl: floatOutMs() + 100 })
   })
 }
 /** 主题矩阵 → 光粒子 → 原悬浮窗（鼠标移出/关闭后自动浮现） */
@@ -2402,7 +3742,7 @@ function playThemeMorphOut(menuRect) {
   themeMorphOutTimer = setTimeout(() => {
     themeMorphOutTimer = 0
     themeMorph.menuOut = false
-  }, FLOAT_SLIP_IN_MS)
+  }, floatInMs())
   if (isReducedMotion() || !menuRect) return
   const panel = panelEl('sat')
   const pr = panel ? panel.getBoundingClientRect() : shownRects.sat
@@ -2413,13 +3753,18 @@ function playThemeMorphOut(menuRect) {
     count: darkroom.perfLevel === 'eco' ? Math.max(16, Math.round(FLOAT_MORPH_PARTICLES * 0.5)) : FLOAT_MORPH_PARTICLES,
     seed: 733 + seq * 13,
   })
-  pushSlipGroup({ key: 'theme', mode: 'morph-out', particles, side: 'menu', pulse: null, ttl: FLOAT_SLIP_IN_MS + 100 })
+  pushSlipGroup({ key: 'theme', mode: 'morph-out', particles, side: 'menu', pulse: null, ttl: floatInMs() + 100 })
 }
 
 /* ---------- 全局指针事件（rAF 节流）：拖拽 / 自动隐藏 / 关闭弹层 ---------- */
 let globalMoveRaf = 0
 let pendingGlobalMove = null
+/** 光束牵引（反向召回）用于连接鼠标位置的能量束起点 */
+const slipLastPointer = { x: 0, y: 0, has: false }
 function onGlobalPointerMove(e) {
+  slipLastPointer.x = e.clientX
+  slipLastPointer.y = e.clientY
+  slipLastPointer.has = true
   if (darkroom.focusMode && !railDrag && !rootDrag && !dragState && !themeBtnDrag) return
   pendingGlobalMove = e
   if (globalMoveRaf) return
@@ -2803,6 +4148,10 @@ function onGlobalKeydown(e) {
   if (e.key !== 'Escape') return
   if (darkroom.welcomeVisible) dismissHint()
   if (searchOpen.value) { closeSearch(); return }
+  if (isMobileViewport() && (railOpen.value || subOpen.value)) {
+    closeMobileRail()
+    return
+  }
   if (themeMenuOpen.value || settingsOpen.value || userMenuOpen.value) {
     clearThemeHoverTimers()
     closeThemeMenu()
@@ -2818,6 +4167,15 @@ function onDocPointerDown(e) {
   const t = e.target
   if (darkroom.welcomeVisible) dismissHint()
   if (!t || !t.closest) return
+  // 小屏移动菜单：点击菜单栏外的任意区域收起菜单；点击菜单栏内空白区域也收起
+  if (isMobileViewport() && (railOpen.value || subOpen.value) && !isPlain.value) {
+    const onMenuBtn = !!t.closest('[data-darkroom-mobile-menu], [data-darkroom-plain-wake], [data-darkroom-rail-wake]')
+    if (!onMenuBtn) {
+      const inRail = !!t.closest('[data-darkroom-rail]')
+      const onRailItem = !!t.closest('.spine-btn, .rail-sub, .sub-item, .star-grip')
+      if (!inRail || !onRailItem) closeMobileRail()
+    }
+  }
   if (t.closest('[data-darkroom-cmd]')) {
     // 点击输入框/按钮不强制关闭搜索，保持胶囊交互
   } else if (searchOpen.value) {
@@ -3023,6 +4381,7 @@ onMounted(() => {
           key: g.key,
           mode: g.mode,
           side: g.side,
+          style: g.style || '',
           particles: g.particles.length,
           pulse: !!g.pulse,
           pulseStyle: g.pulseStyle ? { ...g.pulseStyle } : null,
@@ -3030,11 +4389,14 @@ onMounted(() => {
       },
       slipLocks: { cmd: !!slipLocks.cmd, tm: !!slipLocks.tm, sat: !!slipLocks.sat },
       floatAutoActive: floatAutoActive.value,
-      floatSlipOutMs: FLOAT_SLIP_OUT_MS,
-      floatSlipInMs: FLOAT_SLIP_IN_MS,
+      floatSlipOutMs: floatOutMs(),
+      floatSlipInMs: floatInMs(),
       floatPulseDelayMs: FLOAT_PULSE_DELAY_MS,
       floatPulseMs: FLOAT_PULSE_MS,
-      floatSlipParticles: FLOAT_SLIP_PARTICLES,
+      floatSlipParticles: slipParticleCount(),
+      floatParams: { ...floatParams() },
+      floatStyle: floatParams().style || 'stardust',
+      floatPanelStyles: { rail: floatStyleFor('rail'), cmd: floatStyleFor('cmd'), tm: floatStyleFor('tm'), sat: floatStyleFor('sat') },
       floatHandleSizes: { ...FLOAT_HANDLE_SIZES },
       floatHandleHitPad: FLOAT_HANDLE_HIT_PAD,
       returning: { ...returning },

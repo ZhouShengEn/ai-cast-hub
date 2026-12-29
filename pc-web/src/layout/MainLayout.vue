@@ -3,12 +3,13 @@
   <div class="flex h-screen w-full overflow-hidden dr-app">
     <div v-show="isPlain" class="dr-plain-host">
     <!--
-      移动端顶部栏：仅 < 768px 显示（md:hidden）。
+      移动端顶部栏：窄屏（≤ 900px，与暗房外壳移动断点一致）显示。
       PC 端不渲染，因此 PC 布局与改造前完全一致。
     -->
     <header
+      v-if="narrow"
       class="fixed top-0 inset-x-0 z-30 h-14 flex items-center gap-3 px-4
-             bg-surface-800 text-white md:hidden"
+             bg-surface-800 text-white"
     >
       <button
         type="button"
@@ -50,8 +51,8 @@
     -->
     <Transition name="fade">
       <div
-        v-if="ui.isMobile && ui.isSidebarOpen"
-        class="fixed inset-0 z-40 bg-black/50 md:hidden"
+        v-if="narrow && ui.isSidebarOpen"
+        class="fixed inset-0 z-40 bg-black/50"
         @click="ui.closeSidebar()"
       ></div>
     </Transition>
@@ -63,14 +64,13 @@
     -->
     <Transition name="slide">
       <aside
-        v-if="ui.sidebarVisible"
+        v-if="sidebarShown"
         id="app-sidebar"
-        class="fixed inset-y-0 left-0 z-50 w-64 bg-surface-800 text-white
-               flex flex-col shrink-0
-               md:static md:z-auto md:translate-x-0"
+        class="bg-surface-800 text-white flex flex-col shrink-0"
+        :class="narrow ? 'fixed inset-y-0 left-0 z-50 w-64' : 'static z-auto w-64'"
       >
         <!-- Logo 区域（移动端顶部栏已有标题，这里仅在 PC 显示） -->
-        <div class="p-6 border-b border-white/10 hidden md:flex items-start justify-between gap-2">
+        <div v-if="!narrow" class="p-6 border-b border-white/10 flex items-start justify-between gap-2">
           <div>
             <h1 class="text-xl font-bold tracking-wide">
               <span class="text-primary-500">AI</span> Cast Hub
@@ -95,7 +95,7 @@
         </div>
 
         <!-- 移动端顶部留白，避免菜单被顶部栏压住 -->
-        <div class="h-14 shrink-0 md:hidden"></div>
+        <div v-if="narrow" class="h-14 shrink-0"></div>
 
         <!-- 导航菜单 -->
         <nav class="flex-1 py-4 overflow-y-auto">
@@ -243,7 +243,7 @@
     -->
     <main
       class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-50 dr-app-main"
-      :class="ui.isMobile && isPlain ? 'w-full pt-14' : ''"
+      :class="narrow && isPlain ? 'w-full pt-14' : ''"
     >
       <div class="dr-page"><slot /></div>
     </main>
@@ -251,7 +251,7 @@
     <!-- PC 端折叠状态下的展开浮层按钮（侧边栏收起时出现，支持拖动位置，点击恢复） -->
     <Transition name="fade">
       <button
-        v-if="!ui.isMobile && ui.pcSidebarCollapsed"
+        v-if="!narrow && ui.pcSidebarCollapsed"
         type="button"
         class="fixed z-40 w-10 h-10 flex items-center justify-center rounded-lg select-none touch-none
                bg-surface-800 text-white shadow-lg hover:bg-surface-700 transition-colors"
@@ -295,6 +295,13 @@ const messageStore = useMessageStore()
 const monitorStore = useMonitorStore()
 const auth = useAuthStore()
 const { isPlain, darkroom } = useDarkroom()
+/** 窄屏布局断点：与暗房外壳的 max-width:900px 保持一致（覆盖 768–900 的手机/折叠屏） */
+const narrow = computed(() => {
+  const w = ui.viewportWidth > 0 ? ui.viewportWidth : (typeof window !== 'undefined' ? window.innerWidth : 1280)
+  return w <= 900
+})
+/** 侧边栏是否展示：窄屏走移动端浮层开关，宽屏沿用原 PC 折叠逻辑 */
+const sidebarShown = computed(() => (narrow.value ? ui.isSidebarOpen : ui.sidebarVisible))
 const shellDeviceStatus = computed(() => deviceConnected.value ? `${deviceStore.pairedDevices.length || 1} 在线` : '等待设备连接')
 function onPlainTool(kind) {
   if (kind === 'new') router.push('/markdown-tool')
@@ -351,14 +358,14 @@ function isActive(path) {
 
 /** 移动端点击导航后自动收起侧边栏 */
 function onNavClick() {
-  if (ui.isMobile) {
+  if (narrow.value) {
     ui.closeSidebar()
   }
 }
 
 // 路由变化时不自动收起二级菜单：点击二级菜单跳转后保持该分组持续展开（移动端仅收起浮层）
 watch(() => route.fullPath, () => {
-  if (ui.isMobile) {
+  if (narrow.value) {
     ui.closeSidebar()
   }
 })
@@ -459,7 +466,7 @@ onUnmounted(() => {
   PC 端侧边栏是静态布局成员，不参与浮层动画。
   这里在 md 断点以上直接关掉过渡，避免缩放窗口跨断点时出现多余的滑入动画。
 */
-@media (min-width: 768px) {
+@media (min-width: 901px) {
   .slide-enter-active,
   .slide-leave-active {
     transition: none !important;

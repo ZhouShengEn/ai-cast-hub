@@ -12,7 +12,7 @@ import {
   getThemeGroups, shouldPreviewThemeOnHover, wormholeProgress, crackGrowProgress,
 } from '../../composables/useDarkroom'
 import {
-  resolveFxState, computeTiltAngles, isSpotlightTarget, isSpotlightAllowed, SPOTLIGHT_SCOPE,
+  resolveFxState, isSpotlightTarget, isSpotlightAllowed, SPOTLIGHT_SCOPE,
 } from '../../composables/useDarkroomFx'
 import {
   fuzzyMatch, highlightSegments, extractBoardsFromContent, buildSearchResults,
@@ -140,47 +140,36 @@ describe('DARKROOM 主题首访 / 预览 / 设置持久化（新增逻辑）', (
 describe('特效状态解析与倾斜计算（useDarkroomFx 纯函数）', () => {
   const ALL_ON = { ...FX_DEFAULTS }
 
-  it('全部开启且 balanced：6 项生效，active 为 true', () => {
+  it('全部开启且 balanced：5 项生效，active 为 true（不含已删除的 3D 倾斜）', () => {
     const s = resolveFxState({ fx: ALL_ON, level: 'balanced' })
-    expect(s).toEqual({ trail: true, spotlight: true, click: true, field: true, tilt: true, decode: true, active: true })
+    expect(s).toEqual({ trail: true, spotlight: true, click: true, field: true, decode: true, active: true })
+    expect('tilt' in s).toBe(false)
+    expect('tilt' in FX_DEFAULTS).toBe(false)
   })
 
   it('plain / 画板打开 / 页面隐藏 / reduced-motion / 专注模式 任一命中：全部禁用且 active=false', () => {
     for (const patch of [{ plain: true }, { boardOpen: true }, { hidden: true }, { reduce: true }, { focus: true }]) {
       const s = resolveFxState({ fx: ALL_ON, level: 'balanced', ...patch })
-      expect(s).toEqual({ trail: false, spotlight: false, click: false, field: false, tilt: false, decode: false, active: false })
+      expect(s).toEqual({ trail: false, spotlight: false, click: false, field: false, decode: false, active: false })
     }
   })
 
-  it('eco 档位关闭连续动画（trail/field/tilt），保留 spotlight/click/decode', () => {
+  it('eco 档位关闭连续动画（trail/field），保留 spotlight/click/decode', () => {
     const s = resolveFxState({ fx: ALL_ON, level: 'eco' })
-    expect(s).toEqual({ trail: false, spotlight: true, click: true, field: false, tilt: false, decode: true, active: false })
+    expect(s).toEqual({ trail: false, spotlight: true, click: true, field: false, decode: true, active: false })
   })
 
-  it('单个开关即时生效，active 仅在 trail/field/tilt 其一开启时为 true', () => {
-    const onlyClick = resolveFxState({ fx: { ...ALL_ON, trail: false, field: false, tilt: false }, level: 'balanced' })
+  it('单个开关即时生效，active 仅在 trail/field 其一开启时为 true', () => {
+    const onlyClick = resolveFxState({ fx: { ...ALL_ON, trail: false, field: false }, level: 'balanced' })
     expect(onlyClick.click).toBe(true)
     expect(onlyClick.spotlight).toBe(true)
     expect(onlyClick.decode).toBe(true)
     expect(onlyClick.active).toBe(false)
-    const onlyTilt = resolveFxState({ fx: { ...ALL_ON, trail: false, field: false }, level: 'balanced' })
-    expect(onlyTilt.tilt).toBe(true)
-    expect(onlyTilt.active).toBe(true)
-    const allOff = resolveFxState({ fx: { trail: false, spotlight: false, click: false, field: false, tilt: false, decode: false } })
-    expect(allOff).toEqual({ trail: false, spotlight: false, click: false, field: false, tilt: false, decode: false, active: false })
-  })
-
-  it('3D 视差倾角：中心为 0，四角对称且范围约 ±2°~±3.8°', () => {
-    const center = computeTiltAngles(100, 50, 200, 100)
-    expect(center.rx).toBeCloseTo(0, 6)
-    expect(center.ry).toBeCloseTo(0, 6)
-    expect(computeTiltAngles(0, 0, 200, 100)).toEqual({ rx: 1.7, ry: -1.9 })
-    expect(computeTiltAngles(200, 100, 200, 100)).toEqual({ rx: -1.7, ry: 1.9 })
-    expect(computeTiltAngles(0, 100, 200, 100)).toEqual({ rx: -1.7, ry: -1.9 })
-    // 非法尺寸不产生 NaN
-    const safe = computeTiltAngles(0, 0, 0, 0)
-    expect(Number.isFinite(safe.rx)).toBe(true)
-    expect(Number.isFinite(safe.ry)).toBe(true)
+    const onlyField = resolveFxState({ fx: { ...ALL_ON, trail: false }, level: 'balanced' })
+    expect(onlyField.field).toBe(true)
+    expect(onlyField.active).toBe(true)
+    const allOff = resolveFxState({ fx: { trail: false, spotlight: false, click: false, field: false, decode: false } })
+    expect(allOff).toEqual({ trail: false, spotlight: false, click: false, field: false, decode: false, active: false })
   })
 })
 
@@ -354,10 +343,10 @@ describe('第二轮交互纯函数（专注快捷键 / 主题提示 / 把手 / �
     darkroom.fx = { ...FX_DEFAULTS }
     setFocusMode(true)
     const blocked = resolveFxState({ fx: darkroom.fx, plain: isPlain.value, boardOpen: darkroom.boardOpen, focus: darkroom.focusMode, level: 'balanced' })
-    expect(blocked).toEqual({ trail: false, spotlight: false, click: false, field: false, tilt: false, decode: false, active: false })
+    expect(blocked).toEqual({ trail: false, spotlight: false, click: false, field: false, decode: false, active: false })
     setFocusMode(false)
     const restored = resolveFxState({ fx: darkroom.fx, plain: false, boardOpen: false, focus: darkroom.focusMode, level: 'balanced' })
-    expect(restored).toEqual({ trail: true, spotlight: true, click: true, field: true, tilt: true, decode: true, active: true })
+    expect(restored).toEqual({ trail: true, spotlight: true, click: true, field: true, decode: true, active: true })
     expect(THEME_SWITCH_MS).toBeGreaterThanOrEqual(350)
     expect(THEME_SWITCH_MS).toBeLessThanOrEqual(450)
   })

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { cpSync, existsSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
@@ -11,15 +11,25 @@ const require = createRequire(import.meta.url)
  * PDF 内未嵌入字体（如 Helvetica）和中文扫描件依赖这些资源才能正常渲染。
  */
 function pdfjsAssets() {
+  const workerFile = require.resolve('pdfjs-dist/build/pdf.worker.min.mjs')
+  const pkgRoot = path.resolve(path.dirname(workerFile), '..')
   return {
     name: 'pdfjs-assets',
-    apply: 'build',
+    // 开发态也从固定路径提供 worker，避免生产环境动态 import 哈希 .mjs 资源失败
+    configureServer(server) {
+      server.middlewares.use('/pdfjs/pdf.worker.min.js', (_req, res, next) => {
+        try {
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+          res.end(readFileSync(workerFile))
+        } catch (err) { next(err) }
+      })
+    },
     closeBundle() {
-      const pkgRoot = path.resolve(path.dirname(require.resolve('pdfjs-dist/build/pdf.worker.min.mjs')), '..')
       const target = path.resolve(__dirname, 'dist', 'pdfjs')
+      mkdirSync(target, { recursive: true })
+      cpSync(workerFile, path.join(target, 'pdf.worker.min.js'))
       for (const dir of ['standard_fonts', 'cmaps']) {
         if (!existsSync(path.join(pkgRoot, dir))) continue
-        mkdirSync(target, { recursive: true })
         cpSync(path.join(pkgRoot, dir), path.join(target, dir), { recursive: true })
       }
     },

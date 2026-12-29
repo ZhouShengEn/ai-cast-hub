@@ -1290,8 +1290,22 @@ import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watc
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import httpToolApi from '../api/httpTool'
-import { parseCurl, buildCurlCommand, formatHeaderLines } from '../utils/curlTool'
-import { exportOpenApi, importOpenApi, OPENAPI_VERSIONS } from '../utils/openapiTool'
+// cURL / OpenAPI 工具只在导入导出时用到：按需加载，减小路由首屏体积
+const OPENAPI_VERSIONS = [
+  { value: '3.1', label: 'OpenAPI 3.1' },
+  { value: '3.0', label: 'OpenAPI 3.0' },
+  { value: '2.0', label: 'Swagger 2.0' },
+]
+let curlModulePromise = null
+function loadCurlModule() {
+  if (!curlModulePromise) curlModulePromise = import('../utils/curlTool')
+  return curlModulePromise
+}
+let openApiModulePromise = null
+function loadOpenApiModule() {
+  if (!openApiModulePromise) openApiModulePromise = import('../utils/openapiTool')
+  return openApiModulePromise
+}
 
 const showToast = inject('showToast', () => {})
 const route = useRoute()
@@ -2103,6 +2117,7 @@ async function handleImportFile(event) {
     let isOpenApi = false
     // 自动识别 OpenAPI / Swagger 文档
     if (doc && (doc.openapi || doc.swagger)) {
+      const { importOpenApi } = await loadOpenApiModule()
       const parsed = importOpenApi(doc)
       if (!parsed.ok) throw new Error(parsed.error)
       payload = { folders: parsed.folders, apis: parsed.apis }
@@ -2127,7 +2142,8 @@ function openExportModal() {
 }
 
 /** 生成导出文档（用于预览或下载） */
-function buildExportDoc() {
+async function buildExportDoc() {
+  const { exportOpenApi } = await loadOpenApiModule()
   const folderIds = exportModal.selectedFolders.length ? exportModal.selectedFolders : null
   return exportOpenApi({
     folders: folders.value,
@@ -2137,9 +2153,9 @@ function buildExportDoc() {
   })
 }
 
-function previewExport() {
+async function previewExport() {
   try {
-    exportModal.preview = JSON.stringify(buildExportDoc(), null, 2)
+    exportModal.preview = JSON.stringify(await buildExportDoc(), null, 2)
     exportModal.error = ''
   } catch (e) {
     exportModal.error = '生成预览失败: ' + e.message
@@ -2147,9 +2163,9 @@ function previewExport() {
 }
 
 /** 确认导出为文件 */
-function submitExport() {
+async function submitExport() {
   try {
-    const doc = buildExportDoc()
+    const doc = await buildExportDoc()
     const isSwagger = exportModal.version === '2.0'
     const json = JSON.stringify(doc, null, 2)
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
@@ -2199,7 +2215,8 @@ function openCurlImport() {
   curlModal.error = ''
 }
 
-function applyCurlImport() {
+async function applyCurlImport() {
+  const { parseCurl } = await loadCurlModule()
   const parsed = parseCurl(curlModal.text)
   if (!parsed.ok) {
     curlModal.error = parsed.error
@@ -2695,6 +2712,7 @@ async function copyRecordField(action) {
   const rec = recordMenu.value.record
   closeRecordMenu()
   if (!rec) return
+  const { buildCurlCommand, formatHeaderLines } = await loadCurlModule()
   const request = {
     method: rec.method,
     url: rec.url,

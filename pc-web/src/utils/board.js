@@ -2918,8 +2918,11 @@ export function boardSvg(board, opts = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const markerBase = `board-arrow-${opts.markerId || 'a'}`
   const scale = opts.scale || 1
+  // 画布尺寸：默认紧贴内容包围盒；文档内展示可传入 canvasW/canvasH 保证画布完整稳定（与画板编辑器一致的完整画布）
+  const canvasW = Math.max(layout.width, Math.round(Number(opts.canvasW) || 0))
+  const canvasH = Math.max(layout.height, Math.round(Number(opts.canvasH) || 0))
   const sizeAttrs = opts.exactSize
-    ? `width="${Math.round(layout.width * scale)}" height="${Math.round(layout.height * scale)}"`
+    ? `width="${Math.round(canvasW * scale)}" height="${Math.round(canvasH * scale)}"`
     : 'width="100%" preserveAspectRatio="xMidYMin meet"'
   const defaultEdgeColor = '#94a3b8'
   const lineFallbackColor = '#64748b'
@@ -2971,11 +2974,11 @@ export function boardSvg(board, opts = {}) {
   }
   const out = []
   out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" ${sizeAttrs} class="board-svg" role="img" data-board-type="${esc(type)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${canvasW} ${canvasH}" ${sizeAttrs} class="board-svg" role="img" data-board-type="${esc(type)}">`,
     `<defs>${markerDefs.join('')}</defs>`,
-    `<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="${esc(th.canvas(settings.bgColor, '#ffffff'))}"></rect>`,
+    `<rect x="0" y="0" width="${canvasW}" height="${canvasH}" rx="4" fill="${esc(th.canvas(settings.bgColor, '#ffffff'))}"></rect>`,
   )
-  if (settings.grid) out.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" rx="4" fill="url(#${markerBase}-grid)"></rect>`)
+  if (settings.grid) out.push(`<rect x="0" y="0" width="${canvasW}" height="${canvasH}" rx="4" fill="url(#${markerBase}-grid)"></rect>`)
   if (settings.watermark.enabled && settings.watermark.text && layout.width > 80 && layout.height > 40) {
     const density = settings.watermark.density
     const depth = settings.watermark.depth
@@ -2993,12 +2996,17 @@ export function boardSvg(board, opts = {}) {
     }
   }
 
+  const selectedEdgeIndex = Number.isInteger(opts.selectedEdgeIndex) ? opts.selectedEdgeIndex : -1
+  let selectedEdgeGeo = null
   for (const edge of visibleEdges) {
     const from = byId.get(edge.from)
     const to = byId.get(edge.to)
     if (!from || !to) continue
+    const edgeIndex = edges.indexOf(edge)
+    const edgeSelected = selectedEdgeIndex >= 0 && edgeIndex === selectedEdgeIndex
     const color = edgeColorOf(edge.color)
     const geo = edgeGeometry(from, to, edge.routing || 'elbow', edgeGeoOptions(edge))
+    if (edgeSelected) selectedEdgeGeo = geo
     const markerId = markerIdByColor.get(color) || markerBase
     const uml = edgeUmlStyle(edge)
     const umlId = uml ? umlMarkerIdByKey.get(`${color}|${uml.marker}`) : ''
@@ -3009,11 +3017,14 @@ export function boardSvg(board, opts = {}) {
     const startAttr = edge.arrowStart === true ? ` marker-start="url(#${markerId})"` : ''
     const endMarkerId = umlId || markerId
     const endAttr = edge.arrowEnd === false ? '' : ` marker-end="url(#${endMarkerId})"`
-    out.push(`<path d="${geo.d}" fill="none" stroke="${esc(color)}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
-    // 文档内展示态：与画板编辑器一致的电流流线与流动信号粒子（CSS 动画 / SMIL，不占 rAF）
+    out.push(`<path class="board-edge${edgeSelected ? ' is-selected' : ''}" data-edge-index="${edgeIndex}" data-edge-from="${esc(edge.from)}" data-edge-to="${esc(edge.to)}" d="${geo.d}" fill="none" stroke="${esc(color)}" stroke-width="1.6"${dash}${cap}${filterAttr}${startAttr}${endAttr}></path>`)
+    // 连线命中层：透明加粗描边，便于在文档内点选/拖拽细连线
+    if (opts.edgeHit !== false) {
+      out.push(`<path class="board-edge-hit" data-edge-index="${edgeIndex}" d="${geo.d}" fill="none" stroke="transparent" stroke-width="14" stroke-linecap="round"></path>`)
+    }
+    // 文档内展示态：仅保留横线状电流流线（CSS 动画，不占 rAF；已去掉点状电流）
     if (opts.fx) {
       out.push(`<path class="bg-edge current" d="${geo.d}" fill="none" stroke="var(--signal)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="10 140" pointer-events="none"></path>`)
-      out.push(`<circle class="board-flow-dot" r="2.6" fill="var(--signal)" pointer-events="none"><animateMotion dur="1.8s" repeatCount="indefinite" path="${geo.d}"></animateMotion></circle>`)
     }
     if (edge.label) {
       const w = Math.round(textWidth(edge.label) + 12)
@@ -3131,6 +3142,15 @@ export function boardSvg(board, opts = {}) {
     out.push(nodeDescSvg(n, style, rot, cx, cy, th))
     if (rot && shape !== 'line') out.push('</g>')
     out.push('</g>')
+  }
+  // 文档内选中连线：端点控制点（可拖拽重新连接图形），与画板编辑器边缘端点一致
+  if (selectedEdgeGeo) {
+    out.push(
+      `<g class="board-edge-handles" data-edge-index="${selectedEdgeIndex}">`,
+      `<circle class="board-edge-endpoint" data-edge-endpoint="from" data-edge-index="${selectedEdgeIndex}" cx="${selectedEdgeGeo.x1}" cy="${selectedEdgeGeo.y1}" r="5.5"></circle>`,
+      `<circle class="board-edge-endpoint" data-edge-endpoint="to" data-edge-index="${selectedEdgeIndex}" cx="${selectedEdgeGeo.x2}" cy="${selectedEdgeGeo.y2}" r="5.5"></circle>`,
+      '</g>',
+    )
   }
   out.push('</svg>')
   return out.join('')

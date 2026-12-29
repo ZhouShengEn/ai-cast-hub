@@ -1,4 +1,5 @@
 import { reactive, computed, readonly } from 'vue'
+import { FX_PARAM_DEFAULTS, FX_EFFECTS, normalizeFxParams, normalizeFxEffect } from '../utils/fxParams'
 
 /**
  * DARKROOM 主题与特效系统（由独立 demo 迁移）。
@@ -30,7 +31,6 @@ export const FX_DEFAULTS = {
   spotlight: true,
   click: true,
   field: true,
-  tilt: true,
   decode: true,
 }
 
@@ -44,10 +44,12 @@ export const FLOAT_HIDE_DEFAULT = true
 export const STORAGE_KEYS = {
   theme: 'darkroom.theme',
   fx: 'darkroom.fx',
+  fxParams: 'darkroom.fxParams',
   perf: 'darkroom.perf',
   hide: 'darkroom.hide',
   panels: 'darkroom.panels',
   float: 'darkroom.float',
+  floatStyleOverride: 'darkroom.floatStyleOverride',
   welcome: 'darkroom.welcome',
 }
 /** 会话级标记：登录提示仅在同一登录会话展示一次（刷新不重复，退出后清理） */
@@ -145,6 +147,14 @@ export function detectPerfLevel(mode, env = {}) {
   const mem = env.mem || (typeof navigator !== 'undefined' ? navigator.deviceMemory : 4) || 4
   const reduced = env.reduced !== undefined ? env.reduced : (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
   if (cores <= 2 || mem <= 2 || reduced) return 'eco'
+  // 手机/触屏设备：核心数往往很高（8 核）但 GPU / 主线程远弱于桌面，自动档最高只给 balanced，保障页面切换与滚动顺滑
+  const coarse = env.mobile !== undefined
+    ? env.mobile
+    : (typeof window !== 'undefined' && (
+      window.innerWidth <= 900 ||
+      (typeof matchMedia !== 'undefined' && (matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches))
+    ))
+  if (coarse) return (cores <= 4 || mem <= 4) ? 'eco' : 'balanced'
   if (cores <= 4 || mem <= 4) return 'balanced'
   return 'ultra'
 }
@@ -296,12 +306,32 @@ const storedTheme = (() => {
 const storedWelcomeSeen = safeGet(STORAGE_KEYS.welcome) === '1'
 const initialWelcome = shouldShowWelcome(storedTheme, storedWelcomeSeen)
 
+/** 读取特效开关配置：仅保留当前存在的键（自动清理历史遗留键，如已删除的 tilt） */
+function readFxConfig() {
+  const stored = readJson(STORAGE_KEYS.fx, FX_DEFAULTS)
+  const out = {}
+  for (const k of Object.keys(FX_DEFAULTS)) out[k] = stored[k] !== undefined ? !!stored[k] : FX_DEFAULTS[k]
+  return out
+}
+
+/** 读取特效参数配置：全部参数归一化（夹取范围 / 校验枚举），缺省补默认值 */
+function readFxParams() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.fxParams)
+    return normalizeFxParams(raw ? JSON.parse(raw) : null)
+  } catch (_) {
+    return normalizeFxParams(null)
+  }
+}
+
 export const darkroom = reactive({
   themeKey: resolveInitialTheme(storedTheme),
   /** 悬停主题卡片时的临时预览 key（不写入 localStorage，不改变已应用主题） */
   previewKey: null,
   firstVisit: !storedTheme,
-  fx: readJson(STORAGE_KEYS.fx, FX_DEFAULTS),
+  fx: readFxConfig(),
+  /** 六类特效参数（立即生效，持久化到 localStorage） */
+  fxParams: readFxParams(),
   perfMode: safeGet(STORAGE_KEYS.perf) || 'auto',
   perfLevel: 'balanced',
   railOpen: false,
@@ -398,6 +428,32 @@ export function toggleFx(key) {
   writeJson(STORAGE_KEYS.fx, darkroom.fx)
 }
 
+/**
+ * 更新单个特效参数：夹取范围后立即写入响应式状态并持久化。
+ * 正在播放的一次性动画（点击 / 解码 / 悬浮窗消散）使用触发时的参数快照，新参数只作用于下一次触发。
+ */
+export function setFxParam(effect, key, value) {
+  const def = FX_EFFECTS.find((e) => e.key === effect)
+  if (!def) return
+  const current = darkroom.fxParams[effect] || normalizeFxEffect(effect, FX_PARAM_DEFAULTS[effect])
+  const patch = { ...current, [key]: value }
+  const next = normalizeFxEffect(effect, patch)
+  darkroom.fxParams[effect] = next
+  writeJson(STORAGE_KEYS.fxParams, darkroom.fxParams)
+  // 显式选择悬浮窗样式（含“星尘坍缩”）即覆盖各面板默认样式；恢复默认时清除此标记
+  if (effect === 'float' && key === 'style') safeSet(STORAGE_KEYS.floatStyleOverride, '1')
+}
+
+/** 恢复某个特效的全部参数为默认值（不影响总开关，也不重置其它特效） */
+export function resetFxEffect(effect) {
+  if (!FX_PARAM_DEFAULTS[effect]) return
+  darkroom.fxParams[effect] = normalizeFxEffect(effect, FX_PARAM_DEFAULTS[effect])
+  writeJson(STORAGE_KEYS.fxParams, darkroom.fxParams)
+  if (effect === 'float') {
+    try { localStorage.removeItem(STORAGE_KEYS.floatStyleOverride) } catch (_) {}
+  }
+}
+
 export function setPerfMode(mode) {
   darkroom.perfMode = mode
   darkroom.perfLevel = detectPerfLevel(mode)
@@ -485,6 +541,8 @@ export function useDarkroom() {
     beginThemeSwitch,
     setThemeByIndex,
     toggleFx,
+    setFxParam,
+    resetFxEffect,
     setPerfMode,
     togglePanelHidden,
     savePanelPosition,

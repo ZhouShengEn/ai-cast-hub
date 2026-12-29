@@ -163,6 +163,10 @@ export default {
   deleteConversation(id) { return client.delete(`/message-archive/conversations/${id}`) },
   /** 重命名会话 */
   renameConversation(id, title) { return client.put(`/message-archive/conversations/${id}`, { title }) },
+  /** 置顶 / 取消置顶 */
+  setConversationPinned(id, pinned) { return client.put(`/message-archive/conversations/${id}`, { pinned }) },
+  /** 拖拽排序持久化 */
+  reorderConversations(ids) { return client.put('/message-archive/conversations/reorder', { ids }) },
   listMessages(conversationId) { return client.get(`/message-archive/conversations/${conversationId}/messages`) },
   /** 会话内历史搜索：匹配消息文字与消息内文件名 */
   searchMessages(conversationId, q) {

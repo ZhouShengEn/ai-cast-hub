@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { notifyServerUnavailable } from '../composables/useServerUnavailable'
 
 /**
  * Axios 实例 — 自动认证 + 响应解包
@@ -12,6 +13,31 @@ const client = axios.create({
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 })
+
+/**
+ * 并发相同 GET 请求去重（仅合并进行中的同 URL/参数请求，不做响应缓存）：
+ * 避免多组件同帧挂载或快速交互时对同一接口发出重复请求；返回原始 response，
+ * 各调用方仍各自走一遍响应拦截器，错误与解包行为完全一致。
+ */
+const inflightGets = new Map()
+const DEDUPE_WINDOW_MS = 400
+// axios 1.x 的 defaults.adapter 是适配器名称数组，必须用 getAdapter 解析成真实函数后再包装
+let baseAdapter = null
+try { baseAdapter = axios.getAdapter(client.defaults.adapter) } catch (_) { baseAdapter = null }
+if (typeof baseAdapter === 'function') {
+  client.defaults.adapter = (config) => {
+    const method = String(config.method || 'get').toLowerCase()
+    if (method !== 'get' || config.signal || config.cancelToken) return baseAdapter(config)
+    const key = `${config.baseURL || ''}|${config.url || ''}|${JSON.stringify(config.params || {})}|${config.headers?.Authorization || ''}`
+    const hit = inflightGets.get(key)
+    if (hit && Date.now() - hit.at < DEDUPE_WINDOW_MS) return hit.promise
+    const promise = Promise.resolve(baseAdapter(config)).finally(() => {
+      if (inflightGets.get(key)?.promise === promise) inflightGets.delete(key)
+    })
+    inflightGets.set(key, { at: Date.now(), promise })
+    return promise
+  }
+}
 
 /** 请求拦截器：自动附加设备认证信息 */
 client.interceptors.request.use((config) => {
@@ -54,6 +80,11 @@ client.interceptors.response.use(
     const err = new Error(message)
     err.status = error.response?.status
     err.originalError = error
+    // 服务端不可用（请求根本没拿到响应，或网关 502/503/504）：只通知一次，避免每个失败接口重复弹窗
+    const isProxyProbe = /\/http-tool(\/|$)/.test(String(error.config?.url || ''))
+    if (!error.response || (!isProxyProbe && [502, 503, 504].includes(err.status))) {
+      notifyServerUnavailable()
+    }
     // 已登录状态下收到 401：登录已失效（会话被注销等），通知全局清理登录态并回到登录页
     // 登录/注册接口自身的 401 只代表账号或密码错误，不触发全局退出
     const requestUrl = String(error.config?.url || '')

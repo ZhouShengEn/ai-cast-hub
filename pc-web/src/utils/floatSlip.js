@@ -19,10 +19,14 @@ export const FLOAT_DISSOLVE_COLLAPSE_MS = 160
 /** 侧边栏/边缘入口脉冲光环（0.6–0.84s） */
 export const FLOAT_PULSE_DELAY_MS = 600
 export const FLOAT_PULSE_MS = 240
-/** 贴形粒子数量（增多；eco 在组件内减半） */
-export const FLOAT_SLIP_PARTICLES = 96
+/** 贴形粒子数量（更多更密；eco 在组件内减半） */
+export const FLOAT_SLIP_PARTICLES = 144
 /** 主题坞 → 主题矩阵转化粒子数 */
-export const FLOAT_MORPH_PARTICLES = 64
+export const FLOAT_MORPH_PARTICLES = 88
+/** 单次粒子生成上限（含多窗叠加与外部自定义 count；参数可配置到 2000） */
+export const FLOAT_PARTICLE_MAX = 2000
+/** 悬浮窗聚合消散样式（单选） */
+export const FLOAT_STYLE_IDS = ['stardust', 'smoke', 'data', 'pixel', 'fold', 'beam', 'hologram']
 /** 悬浮窗隐藏后，鼠标悬停边缘把手的命中热区外扩像素 */
 export const FLOAT_HANDLE_HIT_PAD = 20
 /** 边缘把手的可视尺寸（配合 CSS ::before 外扩 10px 命中热区） */
@@ -138,7 +142,7 @@ export function sidebarEntryPoint(panelRect, sidebar, vy = null) {
 export function shapePoints(panelRect, key = 'sat', count = 96, rnd = createRng(1)) {
   if (!validRect(panelRect)) return []
   const p = normRect(panelRect)
-  const n = clamp(Math.round(count), 1, 160)
+  const n = clamp(Math.round(count), 1, FLOAT_PARTICLE_MAX)
   const radius = Math.min(12, p.height / 3, p.width / 8)
   const perim = 2 * (p.width + p.height)
   const wTop = p.width / perim
@@ -208,7 +212,9 @@ export function shapePoints(panelRect, key = 'sat', count = 96, rnd = createRng(
 
 /**
  * 生成浮窗消散粒子（reverse=false）或聚合展示粒子（reverse=true）：
- * 起点/终点严格取自 shapePoints，沿唯一贝塞尔曲线双向运动，速度中心快边缘慢。
+ * 起点/终点严格取自贴形点位（像素样式为行列网格），沿贝塞尔曲线双向运动；
+ * 各样式（星尘坍缩 / 烟雾吸入 / 数据碎片 / 像素崩解 / 能量折叠 / 光束牵引 / 全息投影回收）
+ * 附带各自的几何与时序字段，供绘制层做样式专属动效。
  */
 export function buildSlipParticles({
   key = 'sat',
@@ -219,18 +225,49 @@ export function buildSlipParticles({
   count = FLOAT_SLIP_PARTICLES,
   seed = 1,
   reverse = false,
+  style = 'stardust',
+  size = 2.5,
+  durationMs = FLOAT_SLIP_MS,
 } = {}) {
   if (!validRect(rect)) return []
   const p = normRect(rect)
-  const n = clamp(Math.round(Number(count) || FLOAT_SLIP_PARTICLES), 1, 160)
+  const n = clamp(Math.round(Number(count) || FLOAT_SLIP_PARTICLES), 1, FLOAT_PARTICLE_MAX)
   const rnd = createRng(seed)
-  const points = shapePoints(p, key, n, rnd)
+  const anim = FLOAT_STYLE_IDS.includes(style) ? style : 'stardust'
+  const totalMs = clamp(Math.round(Number(durationMs) || FLOAT_SLIP_MS), 300, 4000)
+  const sizeScale = clamp((Number.isFinite(Number(size)) ? Number(size) : 2.5) / 2.5, 0.15, 2.2)
+  const minDur = Math.round(totalMs * 0.82)
+
+  let points
+  if (anim === 'pixel') {
+    // 像素崩解：按行列网格采样面板，逐行逐列随机脱落
+    const aspect = p.width / Math.max(1, p.height)
+    const cols = clamp(Math.round(Math.sqrt(n * aspect)), 1, 80)
+    const rows = clamp(Math.ceil(n / cols), 1, 80)
+    points = []
+    for (let i = 0; i < n; i++) {
+      const idx = i % (cols * rows)
+      const cx = idx % cols
+      const cy = Math.floor(idx / cols)
+      points.push({
+        x: round1(p.left + ((cx + 0.5) / cols) * p.width),
+        y: round1(p.top + ((cy + 0.5) / rows) * p.height),
+        kind: 'pixel',
+        col: cx, row: cy, cols, rows,
+      })
+    }
+  } else {
+    points = shapePoints(p, key, n, rnd)
+  }
   const target = pickNearestExit(p, sidebars, vw, vh)
   const side = target ? target.side : 'left'
   const cx = p.left + p.width / 2
   const cy = p.top + p.height / 2
   const rx = Math.max(1, p.width / 2)
   const ry = Math.max(1, p.height / 2)
+  // 能量折叠轴：宽面板沿横向中线折叠 / 高面板沿纵向中线折叠 / 近方形沿对角线折叠
+  const foldAxis = p.width >= p.height * 1.35 ? 'h' : p.height >= p.width * 1.35 ? 'v' : 'd'
+  const diag2 = p.width * p.width + p.height * p.height
   const out = []
 
   for (let i = 0; i < points.length; i++) {
@@ -261,24 +298,64 @@ export function buildSlipParticles({
     tx = round1(clamp(tx, -8, vw + 8))
     ty = round1(clamp(ty, -8, vh + 8))
 
-    // 2) 速度差：中心粒子快、边缘粒子慢；delay + duration <= FLOAT_SLIP_MS
+    // 2) 速度差：中心粒子快、边缘粒子慢；delay + duration <= totalMs
     const radial = clamp(Math.hypot((x - cx) / rx, (y - cy) / ry), 0, 1.45)
     const edge = Math.min(1, radial)
-    let duration = Math.round(FLOAT_SLIP_MS * (0.82 + 0.18 * edge) - rnd() * 12)
-    duration = clamp(duration, 656, FLOAT_SLIP_MS - 16)
-    let delay = Math.round(rnd() * 14 + edge * 10)
-    if (delay + duration > FLOAT_SLIP_MS) delay = Math.max(0, FLOAT_SLIP_MS - duration)
+    let duration = Math.round(totalMs * (0.82 + 0.18 * edge) - rnd() * 12)
+    duration = clamp(duration, minDur, totalMs - 16)
+    let delay = Math.round((rnd() * 14 + edge * 10))
+    if (delay + duration > totalMs) delay = Math.max(0, totalMs - duration)
 
-    // 3) 曲线路径：先轻微扩散烟雾翻滚，再沿侧向偏转被牵引进最近入口
+    // 3) 曲线路径与样式专属几何
     const dx = tx - x
     const dy = ty - y
     const len = Math.max(20, Math.hypot(dx, dy))
     const nx = -dy / len
     const ny = dx / len
-    const swirl = (rnd() < 0.5 ? -1 : 1) * (12 + rnd() * 46) * (0.4 + edge * 0.8)
-    const puff = 8 + rnd() * 22
-    const cpx = round1(clamp(x + dx * (0.3 + rnd() * 0.14) + nx * swirl + (rnd() - 0.5) * 12, -40, vw + 40))
-    const cpy = round1(clamp(y + dy * (0.3 + rnd() * 0.14) + ny * swirl - puff, -40, vh + 40))
+    let swirl = (rnd() < 0.5 ? -1 : 1) * (12 + rnd() * 46) * (0.4 + edge * 0.8)
+    let puff = 8 + rnd() * 22
+    if (anim === 'smoke') {
+      swirl *= 2.1
+      puff *= 2.4
+    } else if (anim === 'data') {
+      swirl *= 0.45
+      puff *= 0.5
+    } else if (anim === 'beam') {
+      swirl *= 0.12
+      puff *= 0.15
+    } else if (anim === 'pixel') {
+      swirl *= 0.6
+      puff *= 0.4
+    }
+    let foldX = 0
+    let foldY = 0
+    let foldNorm = 0
+    if (anim === 'fold') {
+      if (foldAxis === 'h') {
+        foldX = x
+        foldY = cy
+        foldNorm = clamp(Math.abs(y - cy) / ry, 0, 1)
+      } else if (foldAxis === 'v') {
+        foldX = cx
+        foldY = y
+        foldNorm = clamp(Math.abs(x - cx) / rx, 0, 1)
+      } else {
+        const t = clamp((((x - p.left) * p.width) + ((y - p.top) * p.height)) / Math.max(1, diag2), 0, 1)
+        foldX = p.left + t * p.width
+        foldY = p.top + t * p.height
+        foldNorm = clamp(Math.hypot(x - foldX, y - foldY) / Math.max(1, Math.hypot(p.width, p.height) / 2), 0, 1)
+      }
+    }
+    let cpx
+    let cpy
+    if (anim === 'fold') {
+      // 能量折叠：先折向折线，再沿折线方向收束进侧边栏
+      cpx = round1(clamp(foldX + (tx - foldX) * 0.28, -40, vw + 40))
+      cpy = round1(clamp(foldY + (ty - foldY) * 0.28, -40, vh + 40))
+    } else {
+      cpx = round1(clamp(x + dx * (0.3 + rnd() * 0.14) + nx * swirl + (rnd() - 0.5) * 12, -40, vw + 40))
+      cpy = round1(clamp(y + dy * (0.3 + rnd() * 0.14) + ny * swirl - puff, -40, vh + 40))
+    }
 
     const startX = reverse ? tx : x
     const startY = reverse ? ty : y
@@ -287,12 +364,54 @@ export function buildSlipParticles({
     const path = `M ${round1(startX)} ${round1(startY)} Q ${cpx} ${cpy} ${round1(endX)} ${round1(endY)}`
 
     const tr = rnd()
-    const tone = tr < 0.075 ? 3 : tr < 0.34 ? 2 : tr < 0.62 ? 1 : 0
-    const size = tone === 3 ? 1.6 + rnd() * 1.8 : 1.8 + rnd() * 3 + (kind === 'border' && rnd() < 0.1 ? 2.4 : 0)
-    out.push({
+    const tone = anim === 'smoke' ? (tr < 0.2 ? 2 : tr < 0.55 ? 1 : 0) : (tr < 0.075 ? 3 : tr < 0.34 ? 2 : tr < 0.62 ? 1 : 0)
+    let sizeVal = tone === 3 ? 1.6 + rnd() * 1.8 : 1.8 + rnd() * 3 + (kind === 'border' && rnd() < 0.1 ? 2.4 : 0)
+    if (anim === 'smoke') sizeVal *= 1.75
+    if (anim === 'pixel') sizeVal = 1.4 + rnd() * 3.6 * (points[i]?.cols || 12) / 22
+    if (anim === 'data') sizeVal = 0.9 + rnd() * 2.2
+    if (anim === 'hologram') sizeVal = 1.2 + rnd() * 2.2
+    sizeVal *= sizeScale
+
+    // 4) 样式专属时序
+    let styleDelay = delay
+    let styleDuration = duration
+    if (anim === 'pixel') {
+      const pt = points[i]
+      const rowN = pt ? pt.row / Math.max(1, pt.rows - 1) : rnd()
+      const colN = pt ? pt.col / Math.max(1, pt.cols - 1) : rnd()
+      const edgeFirst = Math.min(rowN, 1 - rowN, colN, 1 - colN)
+      // 消散：边缘先脱落；聚合：边缘最后归位（从中心向外拼回）
+      const ord = reverse ? 1 - edgeFirst : edgeFirst
+      styleDelay = Math.round(ord * totalMs * 0.26 + rnd() * 20)
+      styleDuration = Math.max(120, Math.round(totalMs * (0.74 + 0.2 * edgeFirst)))
+    } else if (anim === 'data') {
+      styleDelay = Math.round(rnd() * 26)
+      styleDuration = clamp(Math.round(totalMs * (0.82 + 0.18 * edge) - rnd() * 14), minDur, totalMs - 16)
+    } else if (anim === 'hologram') {
+      // 全息回收：从底部开始逐层“关闭投影”；反向自下而上重新投射
+      const fromBottom = 1 - (y - p.top) / Math.max(1, p.height)
+      styleDelay = Math.round((reverse ? 1 - fromBottom : fromBottom) * totalMs * 0.28 + rnd() * 14)
+      styleDuration = Math.max(120, Math.round(totalMs * 0.66 - rnd() * 20))
+    } else if (anim === 'fold') {
+      // 折叠：外缘先动；展开：外缘最后展开
+      const ord = reverse ? foldNorm : 1 - foldNorm
+      styleDelay = Math.round(ord * totalMs * 0.18 + rnd() * 14)
+      styleDuration = clamp(Math.round(totalMs * (0.84 + 0.12 * foldNorm) - rnd() * 10), minDur, totalMs - 12)
+    } else if (anim === 'beam') {
+      styleDelay = Math.round(rnd() * 30)
+      styleDuration = clamp(Math.round(totalMs * (0.86 + 0.12 * edge) - rnd() * 10), minDur, totalMs - 12)
+    } else if (anim === 'smoke') {
+      // 烟雾：先原地雾化翻滚，再被气流牵引吸入（中段开始加速收束）
+      styleDelay = Math.round(rnd() * 28 + edge * 14)
+      styleDuration = clamp(Math.round(totalMs * (0.9 + 0.1 * edge) - rnd() * 10), minDur, totalMs - 12)
+    }
+    if (styleDelay + styleDuration > totalMs) styleDuration = Math.max(80, totalMs - styleDelay)
+
+    const item = {
       id: `${key}-${reverse ? 'in' : 'out'}-${i}-${Math.round(x * 10)}-${Math.round(y * 10)}`,
       kind,
       tone,
+      style: anim,
       x: round1(x),
       y: round1(y),
       ex: round1(tx),
@@ -302,13 +421,67 @@ export function buildSlipParticles({
       cx: cpx,
       cy: cpy,
       path,
-      size: round1(size),
-      delay,
-      duration,
+      size: round1(Math.max(0.5, sizeVal)),
+      delay: styleDelay,
+      duration: styleDuration,
       opacity: round1(0.44 + rnd() * 0.48),
       trail: tone === 3 || rnd() < 0.06,
       edge: round1(edge),
-    })
+      phase: round1(rnd() * 6.28),
+      rotSpd: (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 1.4),
+    }
+    if (anim === 'data') {
+      item.rot = Math.round(rnd() * 360)
+      item.glyph = rnd() < 0.28
+      item.glyphChar = ['0', '1', '<', '>', '{', '}', '[', ']', '/', '#'][Math.floor(rnd() * 10)]
+      // 碎片保留原位结构形态：边框长条 / 文字短横 / 按钮块 / 图标小块
+      let fragKind = 'text'
+      if (kind === 'border') fragKind = 'edge'
+      else if (kind === 'structure') fragKind = (key === 'sat' || key === 'tm') ? (rnd() < 0.4 ? 'button' : 'text') : (rnd() < 0.25 ? 'button' : 'text')
+      else fragKind = rnd() < 0.45 ? 'icon' : 'text'
+      item.fragKind = fragKind
+      if (fragKind === 'edge') { item.fragW = 18 + rnd() * 30; item.fragH = 1.4 + rnd() * 1.2 }
+      else if (fragKind === 'button') { item.fragW = 10 + rnd() * 14; item.fragH = 7 + rnd() * 7 }
+      else if (fragKind === 'icon') { item.fragW = 6 + rnd() * 6; item.fragH = 6 + rnd() * 6 }
+      else { item.fragW = 6 + rnd() * 14; item.fragH = 1.6 + rnd() * 1.8 }
+      item.driftX = round1((rnd() - 0.5) * 16)
+      item.driftY = round1((rnd() - 0.5) * 12)
+      item.rotSpd = (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 1.6)
+      item.trailLen = round1(6 + rnd() * 12)
+      const glyphPool = ['0', '1', '<', '>', '{', '}', '[', ']', '/', '#', '=', '+', '*', '$', '%']
+      item.glyphStr = glyphPool[Math.floor(rnd() * glyphPool.length)] + glyphPool[Math.floor(rnd() * glyphPool.length)]
+    } else if (anim === 'pixel') {
+      item.rot = Math.round(rnd() * 360)
+      const gridStep = p.width / Math.max(1, points[i]?.cols || 12)
+      item.pixSize = round1(Math.max(2.2, clamp(gridStep * 0.8, 3, 14) * (0.82 + rnd() * 0.36) * sizeScale))
+      item.col = points[i]?.col || 0
+      item.row = points[i]?.row || 0
+      item.rotSpd = (rnd() < 0.5 ? -1 : 1) * (2 + rnd() * 4)
+    } else if (anim === 'fold') {
+      item.foldX = round1(foldX)
+      item.foldY = round1(foldY)
+      item.foldAxis = foldAxis
+      item.foldNorm = round1(foldNorm)
+      item.coreX = round1(cx)
+      item.coreY = round1(cy)
+    } else if (anim === 'beam') {
+      item.beamX = round1(cx)
+      item.beamY = round1(cy)
+      item.rotSpd = (rnd() < 0.5 ? -1 : 1) * (0.8 + rnd() * 1.4)
+    } else if (anim === 'hologram') {
+      item.holo = true
+      item.holoY = round1((y - p.top) / Math.max(1, p.height))
+      item.rotSpd = (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 1.2)
+      const hk = rnd()
+      item.holoKind = hk < 0.6 ? 0 : hk < 0.84 ? 1 : 2
+      item.holoGlyph = ['0', '1', '#', '/', '<', '>', ':', ';', '{', '}'][Math.floor(rnd() * 10)]
+    } else if (anim === 'smoke') {
+      item.puffScale = round1(0.8 + rnd() * 0.9)
+      item.rotSpd = (rnd() < 0.5 ? -1 : 1) * (0.4 + rnd() * 0.8)
+      item.rollAmp = round1(5 + rnd() * 16)
+      item.turbSeed = round1(rnd() * 6.28)
+    }
+    out.push(item)
   }
   return out
 }
@@ -323,7 +496,7 @@ export function buildTransformParticles({
   if (!validRect(fromRect) || !validRect(toRect)) return []
   const f = normRect(fromRect)
   const t = normRect(toRect)
-  const n = clamp(Math.round(Number(count) || FLOAT_MORPH_PARTICLES), 1, 120)
+  const n = clamp(Math.round(Number(count) || FLOAT_MORPH_PARTICLES), 1, FLOAT_PARTICLE_MAX)
   const rnd = createRng(seed)
   const fromPoints = shapePoints(f, 'sat', n, rnd)
   const toPoints = shapePoints(t, 'menu', n, rnd)
@@ -352,6 +525,8 @@ export function buildTransformParticles({
       ey: round1(ty),
       dx: round1(tx - sx),
       dy: round1(ty - sy),
+      cx: round1(cpx),
+      cy: round1(cpy),
       path: `M ${round1(sx)} ${round1(sy)} Q ${round1(cpx)} ${round1(cpy)} ${round1(tx)} ${round1(ty)}`,
       size: round1(tone === 3 ? 1.6 + rnd() * 1.6 : 1.8 + rnd() * 3),
       delay,

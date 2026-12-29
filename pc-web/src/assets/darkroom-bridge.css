@@ -103,10 +103,6 @@ html[data-theme]:not([data-theme="plain"]) body {
   background: var(--bg);
   color: var(--text);
 }
-html[data-theme]:not([data-theme="plain"]) body,
-html[data-theme]:not([data-theme="plain"]) #app {
-  transition: background .4s cubic-bezier(.25, .1, .25, 1), color .4s cubic-bezier(.25, .1, .25, 1);
-}
 html[data-theme]:not([data-theme="plain"]) #app {
   background: var(--bg);
   color: var(--text);
@@ -537,15 +533,6 @@ html[data-theme]:not([data-theme="plain"]) .board-viewport {
   background-color: var(--dr-board-bg) !important;
   box-shadow: inset 0 0 90px var(--scan);
 }
-html[data-theme]:not([data-theme="plain"]) .board-flow-dot {
-  pointer-events: none;
-  opacity: .9;
-  filter: drop-shadow(0 0 5px var(--signal-glow));
-}
-html[data-theme]:not([data-theme="plain"]) .board-flow-dot.is-sel {
-  opacity: 1;
-  filter: drop-shadow(0 0 10px var(--signal-glow));
-}
 html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-edge],
 html[data-theme]:not([data-theme="plain"]) [data-board-editor] [data-board-line-link-path] {
   transition: stroke .18s ease, filter .18s ease;
@@ -639,7 +626,6 @@ html[data-theme]:not([data-theme="plain"]) .chat-bg-layer[data-chat-bg="default"
 html[data-theme]:not([data-theme="plain"]) .archive-chat[data-chat-bg="default"] {
   background: var(--bg) !important;
   color: var(--text);
-  transition: background .4s cubic-bezier(.25, .1, .25, 1), color .4s cubic-bezier(.25, .1, .25, 1);
 }
 html[data-theme]:not([data-theme="plain"]) .chat-bg-layer[data-chat-bg="default"]:not([data-bubble-style="light"]),
 html[data-theme]:not([data-theme="plain"]) .archive-chat[data-chat-bg="default"] {
@@ -752,7 +738,7 @@ html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-node-el.is
   border-radius: 8px;
 }
 
-/* 连线：选中实线高亮（.bg-edge.sel）+ 叠加电流流线（.bg-edge.current）/ 箭头 / 标签 */
+/* 连线：选中实线高亮 + 横线状电流流线（.bg-edge.current，仅横线、无点状电流）/ 箭头 / 标签 */
 html[data-theme]:not([data-theme="plain"]) [data-board-editor] .bg-edge.current,
 html[data-theme]:not([data-theme="plain"]) .md-board .bg-edge.current {
   fill: none;
@@ -760,17 +746,19 @@ html[data-theme]:not([data-theme="plain"]) .md-board .bg-edge.current {
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-dasharray: 10 140;
-  opacity: .92;
+  opacity: .72;
   pointer-events: none;
   animation: drBoardEdgeFlow 1.8s linear infinite;
   filter: drop-shadow(0 0 8px var(--signal-glow));
 }
+html[data-theme]:not([data-theme="plain"]) [data-board-editor] .bg-edge.current.is-sel,
+html[data-theme]:not([data-theme="plain"]) .md-board .bg-edge.current.is-sel {
+  opacity: .95;
+  stroke-width: 2.6;
+  animation-duration: 1.25s;
+}
 @keyframes drBoardEdgeFlow {
   to { stroke-dashoffset: -150; }
-}
-html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-flow-dot,
-html[data-theme]:not([data-theme="plain"]) .md-board .board-flow-dot {
-  filter: drop-shadow(0 0 6px var(--signal-glow));
 }
 html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-label-g rect {
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--signal) 16%, transparent));
@@ -1140,7 +1128,6 @@ html[data-theme]:not([data-theme="plain"]) .md-doc-editor > blockquote,
 html[data-theme]:not([data-theme="plain"]) .md-doc-editor > ul,
 html[data-theme]:not([data-theme="plain"]) .md-doc-editor > ol {
   border-radius: 8px;
-  transition: background-color .18s ease, box-shadow .18s ease;
 }
 html[data-theme]:not([data-theme="plain"]) .md-doc-editor > p:hover,
 html[data-theme]:not([data-theme="plain"]) .md-doc-editor > h1:hover,
@@ -1353,15 +1340,13 @@ html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"]
 html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .node-shell .node-border,
 html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .bg-edge.current,
 html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] .md-board .bg-edge.current,
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] .md-board .board-node.is-selected > rect[stroke-dasharray],
+html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] .md-board .board-edge.is-selected,
 html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-msg-bubble][data-streaming="true"],
 html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] .md-row-drag-indicator::after {
   animation: none !important;
 }
 html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-msg-bubble][data-streaming="true"]::after,
-html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] [data-board-editor] .board-flow-dot,
-html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"] .md-board .board-flow-dot {
-  display: none !important;
-}
 @media (prefers-reduced-motion: reduce) {
   html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-edge-layer g:has(> circle.edge-endpoint) > path[data-board-edge],
   html[data-theme]:not([data-theme="plain"]) [data-board-editor] .node-shell .node-border,
@@ -1373,9 +1358,7 @@ html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"]
   html[data-theme]:not([data-theme="plain"]) .archive-bubble::after {
     animation: none !important;
   }
-  html[data-theme]:not([data-theme="plain"]) [data-msg-bubble][data-streaming="true"]::after,
-  html[data-theme]:not([data-theme="plain"]) [data-board-editor] .board-flow-dot,
-html[data-theme]:not([data-theme="plain"]) .md-board .board-flow-dot {
+  html[data-theme]:not([data-theme="plain"]) [data-msg-bubble][data-streaming="true"]::after {
     display: none !important;
   }
   html[data-theme]:not([data-theme="plain"]) .md-row-lead,
@@ -1406,9 +1389,28 @@ html[data-theme]:not([data-theme="plain"]) .darkroom-root[data-perf-level="eco"]
   html[data-theme]:not([data-theme="plain"]) .md-board.is-just-inserted { animation: none; }
 }
 
-/* 主题切换冷却期：压缩全站过渡时长，避免数百元素同时长时动画拖慢交互 */
-.darkroom-root.is-theme-switching *,
-.darkroom-root.is-theme-switching *::before,
-.darkroom-root.is-theme-switching *::after {
-  transition-duration: .06s !important;
+/* 主题切换冷却期：只对暗房悬浮壳层与常用控件关闭过渡，避免数百元素同时做逐帧颜色补间；
+   注意不能写成 `.is-theme-switching *` 这种通配规则——它会让每次换肤在整棵文档树上多触发两次全量样式重算
+   （实测 3.5 万元素下每次 +150~400ms）。换肤本身瞬时生效，视觉过渡交给合成层的主题洗光（.theme-shift）。 */
+.darkroom-root.is-theme-switching > .cmdbar,
+.darkroom-root.is-theme-switching > .cmdbar *,
+.darkroom-root.is-theme-switching > .sat-dock,
+.darkroom-root.is-theme-switching > .sat-dock *,
+.darkroom-root.is-theme-switching > .telemetry,
+.darkroom-root.is-theme-switching > .telemetry *,
+.darkroom-root.is-theme-switching > .theme-menu,
+.darkroom-root.is-theme-switching > .theme-menu *,
+.darkroom-root.is-theme-switching > .theme-shift,
+.darkroom-root.is-theme-switching > .theme-shift *,
+.darkroom-root.is-theme-switching > .theme-toast,
+.darkroom-root.is-theme-switching > .theme-toast *,
+.darkroom-root.is-theme-switching > .settings-menu,
+.darkroom-root.is-theme-switching > .settings-menu *,
+.darkroom-root.is-theme-switching > .user-menu,
+.darkroom-root.is-theme-switching > .user-menu *,
+.darkroom-root.is-theme-switching > .spine,
+.darkroom-root.is-theme-switching > .spine *,
+.darkroom-root.is-theme-switching .md-row-bar,
+.darkroom-root.is-theme-switching .md-row-bar * {
+  transition: none !important;
 }

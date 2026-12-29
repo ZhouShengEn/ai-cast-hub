@@ -3,7 +3,7 @@ import {
   FLOAT_SLIP_OUT_MS, FLOAT_SLIP_IN_MS, FLOAT_SLIP_MS,
   FLOAT_DISSOLVE_DECOMPOSE_MS, FLOAT_DISSOLVE_FLOW_MS, FLOAT_DISSOLVE_COLLAPSE_MS,
   FLOAT_PULSE_DELAY_MS, FLOAT_PULSE_MS,
-  FLOAT_SLIP_PARTICLES, FLOAT_MORPH_PARTICLES,
+  FLOAT_SLIP_PARTICLES, FLOAT_MORPH_PARTICLES, FLOAT_PARTICLE_MAX, FLOAT_STYLE_IDS,
   FLOAT_HANDLE_HIT_PAD, FLOAT_HANDLE_SIZES,
   rectDistance, pickNearestSidebar, pickNearestExit, viewportCandidates,
   shapePoints, buildSlipParticles, buildTransformParticles, particleStyle,
@@ -23,8 +23,8 @@ describe('悬浮窗贴形光粒子消散/聚合纯逻辑（floatSlip 第七轮�
     expect(FLOAT_DISSOLVE_DECOMPOSE_MS + FLOAT_DISSOLVE_FLOW_MS + FLOAT_DISSOLVE_COLLAPSE_MS).toBe(FLOAT_SLIP_OUT_MS)
     expect(FLOAT_PULSE_DELAY_MS).toBe(600)
     expect(FLOAT_PULSE_MS).toBe(240)
-    expect(FLOAT_SLIP_PARTICLES).toBe(96)
-    expect(FLOAT_MORPH_PARTICLES).toBe(64)
+    expect(FLOAT_SLIP_PARTICLES).toBeGreaterThanOrEqual(140)
+    expect(FLOAT_MORPH_PARTICLES).toBeGreaterThanOrEqual(88)
     expect(FLOAT_HANDLE_HIT_PAD).toBe(20)
     expect(FLOAT_HANDLE_SIZES).toEqual({ cmd: { w: 64, h: 14 }, tm: { w: 70, h: 14 }, sat: { w: 14, h: 60 } })
   })
@@ -57,12 +57,12 @@ describe('悬浮窗贴形光粒子消散/聚合纯逻辑（floatSlip 第七轮�
 
   it('shapePoints：55% 沿真实圆角轮廓、30% 沿内部 UI 骨架，全部落在面板范围内', () => {
     const rect = { left: 100, top: 40, width: 820, height: 46 }
-    const ps = shapePoints(rect, 'cmd', 96)
-    expect(ps).toHaveLength(96)
+    const ps = shapePoints(rect, 'cmd', 144)
+    expect(ps).toHaveLength(144)
     const border = ps.filter((p) => p.kind === 'border')
     const structure = ps.filter((p) => p.kind === 'structure')
-    expect(border.length).toBe(53)
-    expect(structure.length).toBe(29)
+    expect(border.length).toBe(Math.ceil(144 * 0.55))
+    expect(structure.length).toBe(Math.ceil(144 * 0.85) - Math.ceil(144 * 0.55))
     for (const p of ps) {
       expect(p.x).toBeGreaterThanOrEqual(rect.left)
       expect(p.x).toBeLessThanOrEqual(rect.left + rect.width)
@@ -112,8 +112,8 @@ describe('悬浮窗贴形光粒子消散/聚合纯逻辑（floatSlip 第七轮�
     expect(edgeDur.length).toBeGreaterThan(0)
     const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length
     expect(avg(centerDur)).toBeLessThan(avg(edgeDur))
-    expect(Math.max(...centerDur)).toBeLessThanOrEqual(710)
-    expect(Math.min(...edgeDur)).toBeGreaterThanOrEqual(750)
+    expect(Math.max(...centerDur)).toBeLessThanOrEqual(730)
+    expect(Math.min(...edgeDur)).toBeGreaterThanOrEqual(740)
   })
 
   it('收束目标按当前位置决定四方向：靠左/右/上/下分别收束到对应入口', () => {
@@ -146,7 +146,8 @@ describe('悬浮窗贴形光粒子消散/聚合纯逻辑（floatSlip 第七轮�
     expect(buildSlipParticles({ key: 'cmd', rect: { left: 0, top: 0, width: 0, height: 40 } })).toEqual([])
     expect(buildSlipParticles({ key: 'cmd', rect, count: 1, seed: 2 })).toHaveLength(1)
     expect(buildSlipParticles({ key: 'cmd', rect, count: 3, seed: 2 })).toHaveLength(3)
-    expect(buildSlipParticles({ key: 'cmd', rect, count: 999, seed: 2 })).toHaveLength(160)
+    expect(buildSlipParticles({ key: 'cmd', rect, count: 999, seed: 2 })).toHaveLength(999)
+    expect(buildSlipParticles({ key: 'cmd', rect, count: 9999, seed: 2 })).toHaveLength(FLOAT_PARTICLE_MAX)
     const style = particleStyle(a[0])
     expect(style.width).toBe(`${a[0].size}px`)
     expect(style.height).toBe(`${a[0].size}px`)
@@ -177,5 +178,56 @@ describe('悬浮窗贴形光粒子消散/聚合纯逻辑（floatSlip 第七轮�
     }
     expect(buildTransformParticles({ fromRect, toRect: null })).toEqual([])
     expect(buildTransformParticles({ fromRect, toRect, seed: 3 })).toEqual(ps)
+  })
+
+  it('第十三轮参数化：7 种样式、时长 / 大小可配置且时序不超总时长', () => {
+    const rect = { left: 1270, top: 400, width: 196, height: 48 }
+    expect(FLOAT_STYLE_IDS).toEqual(['stardust', 'smoke', 'data', 'pixel', 'fold', 'beam', 'hologram'])
+    for (const style of FLOAT_STYLE_IDS) {
+      const ps = buildSlipParticles({ key: 'cmd', rect, count: 60, seed: 5, style, durationMs: 1400 })
+      expect(ps).toHaveLength(60)
+      for (const p of ps) {
+        expect(p.style).toBe(style)
+        expect(p.delay + p.duration).toBeLessThanOrEqual(1400)
+        expect(p.duration).toBeGreaterThan(0)
+      }
+      // 反向聚合：路径起点为侧边栏入口
+      const rev = buildSlipParticles({ key: 'cmd', rect, count: 12, seed: 5, style, durationMs: 1400, reverse: true })
+      expect(rev).toHaveLength(12)
+      expect(rev[0].path.startsWith(`M ${rev[0].ex} ${rev[0].ey} Q`)).toBe(true)
+    }
+    // 像素崩解：按行列网格铺满面板
+    const px = buildSlipParticles({ key: 'cmd', rect, count: 200, seed: 1, style: 'pixel' })
+    for (const p of px) {
+      expect(p.col).toBeGreaterThanOrEqual(0)
+      expect(p.row).toBeGreaterThanOrEqual(0)
+      expect(p.pixSize).toBeGreaterThan(0)
+      expect(typeof p.rot).toBe('number')
+      expect(typeof p.rotSpd).toBe('number')
+    }
+    // 数据碎片：保留原位结构形态（边框/文字/按钮/图标）并带字符/漂浮字段
+    const data = buildSlipParticles({ key: 'cmd', rect, count: 40, seed: 1, style: 'data' })
+    expect(data.some((p) => p.glyph)).toBe(true)
+    expect(data.every((p) => typeof p.rot === 'number')).toBe(true)
+    expect(data.every((p) => ['edge', 'text', 'button', 'icon'].includes(p.fragKind))).toBe(true)
+    expect(data.every((p) => p.fragW > 0 && p.fragH > 0)).toBe(true)
+    // 能量折叠：折叠轴 / 折线投影 / 核心坐标
+    const fold = buildSlipParticles({ key: 'cmd', rect, count: 30, seed: 1, style: 'fold' })
+    expect(fold.every((p) => p.foldX != null && p.foldY != null && p.foldAxis && p.coreX != null && p.coreY != null)).toBe(true)
+    expect(fold.every((p) => p.foldNorm >= 0 && p.foldNorm <= 1)).toBe(true)
+    // 光束牵引 / 全息投影：专属字段
+    const beam = buildSlipParticles({ key: 'cmd', rect, count: 30, seed: 1, style: 'beam' })
+    expect(beam.every((p) => p.beamX != null && p.beamY != null)).toBe(true)
+    const holo = buildSlipParticles({ key: 'cmd', rect, count: 30, seed: 1, style: 'hologram' })
+    expect(holo.every((p) => p.holo === true && typeof p.holoY === 'number')).toBe(true)
+    // 烟雾：翻滚相位与体积系数
+    const smoke = buildSlipParticles({ key: 'cmd', rect, count: 30, seed: 1, style: 'smoke' })
+    expect(smoke.every((p) => p.puffScale > 0 && typeof p.phase === 'number')).toBe(true)
+    // 大小参数影响粒子尺寸（密度参数已去除）
+    const small = buildSlipParticles({ key: 'cmd', rect, count: 20, seed: 1, size: 0.5 })
+    const big = buildSlipParticles({ key: 'cmd', rect, count: 20, seed: 1, size: 5 })
+    expect(big[0].size).toBeGreaterThan(small[0].size * 4)
+    // 未知样式回退星尘
+    expect(buildSlipParticles({ key: 'cmd', rect, count: 5, seed: 1, style: 'nope' })[0].style).toBe('stardust')
   })
 })

@@ -8,6 +8,8 @@ const DEFAULT_CONFIG = {
 }
 
 const SSE_FALLBACK_MESSAGE = '消息发送失败，请稍后重试'
+/** 会话列表拖拽顺序本机持久化（主对话始终固定首位，不写入顺序表） */
+const CHAT_ORDER_KEY = 'aicast:chatConversationOrder'
 
 // 配置持久化去重：按对话分别防抖，拖动温度滑块时不产生大量请求（也不把配置写到别的对话）
 const configPersistTimers = new Map()
@@ -57,11 +59,15 @@ export const useChatStore = defineStore('chat', {
 
     sortedConversations: (state) => {
       return [...state.conversations].sort((a, b) => {
-        // 主对话永远置顶
+        // 主对话永远在第一位
         const pa = a.isPrimary || a.is_primary ? 1 : 0
         const pb = b.isPrimary || b.is_primary ? 1 : 0
         if (pa !== pb) return pb - pa
-        // 其余按创建时间倒序（新的在前）
+        // 拖拽调整过顺序时严格按 sortOrder 升序
+        const oa = Number.isFinite(a.sortOrder) ? a.sortOrder : 999999
+        const ob = Number.isFinite(b.sortOrder) ? b.sortOrder : 999999
+        if (oa !== ob) return oa - ob
+        // 未排序过按创建时间倒序（新的在前）
         const da = new Date(a.createdAt || a.created_at || a.updatedAt || 0).getTime()
         const db = new Date(b.createdAt || b.created_at || b.updatedAt || 0).getTime()
         return db - da
@@ -74,17 +80,46 @@ export const useChatStore = defineStore('chat', {
       this.modelMetaMap = map || {}
     },
 
-    /** 获取对话列表（兼容后端 {list} 与直接数组两种结构） */
+    /** 获取对话列表（兼容后端 {list} 与直接数组两种结构），并恢复本机拖拽排序 */
     async fetchConversations() {
       this.error = null
       try {
         const data = await chatApi.getConversations()
-        this.conversations = Array.isArray(data) ? data : (Array.isArray(data?.list) ? data.list : [])
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.list) ? data.list : [])
+        let order = []
+        try { order = JSON.parse(localStorage.getItem(CHAT_ORDER_KEY) || '[]') } catch (_) { order = [] }
+        const index = new Map(order.map((id, i) => [String(id), i]))
+        const min = Math.min(0, ...[...index.values()])
+        let fallback = min - 1
+        this.conversations = list.map((c) => ({
+          ...c,
+          sortOrder: index.has(String(c.id)) ? index.get(String(c.id)) : fallback--,
+        }))
         return this.conversations
       } catch (err) {
         this.error = err.message
         throw err
       }
+    },
+
+    /** 拖拽排序：主对话固定首位不可移动，其余按传入顺序持久化 */
+    reorderConversations(ids) {
+      if (!Array.isArray(ids) || !ids.length) return
+      const order = new Map(ids.map((id, i) => [String(id), i]))
+      const next = [...this.conversations].sort((a, b) => {
+        const pa = a.isPrimary || a.is_primary ? 1 : 0
+        const pb = b.isPrimary || b.is_primary ? 1 : 0
+        if (pa !== pb) return pb - pa
+        const oa = order.has(String(a.id)) ? order.get(String(a.id)) : 999999
+        const ob = order.has(String(b.id)) ? order.get(String(b.id)) : 999999
+        if (oa !== ob) return oa - ob
+        return 0
+      })
+      next.forEach((c, i) => { if (!(c.isPrimary || c.is_primary)) c.sortOrder = i })
+      this.conversations = next
+      try {
+        localStorage.setItem(CHAT_ORDER_KEY, JSON.stringify(next.filter((c) => !(c.isPrimary || c.is_primary)).map((c) => String(c.id))))
+      } catch (_) {}
     },
 
     /** 统一消息字段：后端为 snake_case，组件使用 camelCase */
@@ -223,6 +258,7 @@ export const useChatStore = defineStore('chat', {
         updatedAt: new Date().toISOString(),
         config: { model, ...DEFAULT_CONFIG },
         _creating: true,
+        sortOrder: Math.min(0, ...this.conversations.filter((c) => Number.isFinite(c.sortOrder)).map((c) => c.sortOrder)) - 1,
       }
       this.conversations.unshift(tempConv)
       this.activeConversationId = tempConv.id

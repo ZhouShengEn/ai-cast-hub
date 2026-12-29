@@ -38,9 +38,16 @@ router.delete('/conversations/:id', (req, res) => {
   ok(res, { ok: true }, '会话已删除');
 });
 
-/** 修改会话名称 */
+/** 拖拽排序持久化（必须在 /conversations/:id 前注册） */
+router.put('/conversations/reorder', (req, res) => {
+  const list = store.reorderConversations(req.body?.ids);
+  if (!list) return fail(res, 400, '排序参数无效');
+  ok(res, { list }, '会话顺序已更新');
+});
+
+/** 修改会话名称 / 置顶状态 */
 router.put('/conversations/:id', (req, res) => {
-  const result = store.updateConversation(req.params.id, req.body?.title);
+  const result = store.updateConversation(req.params.id, req.body);
   if (!result) return fail(res, 404, '会话不存在');
   if (result.error) return fail(res, 400, result.error);
   ok(res, { conversation: result }, '会话名称已更新');

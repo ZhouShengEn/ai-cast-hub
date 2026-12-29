@@ -14,8 +14,8 @@ export const NAV_ITEMS = [
     short: 'MSG',
     ico: 'msg',
     children: [
-      { path: '/message', label: 'app 消息', icon: '💬', short: 'APP', hasBadge: true },
       { path: '/message-archive', label: '消息留存', icon: '🗃️', short: 'LOG' },
+      { path: '/message', label: 'app 消息', icon: '💬', short: 'APP', hasBadge: true },
     ],
   },
   { path: '/markdown-tool', label: 'Markdown On', icon: '📝', short: 'DOC', ico: 'doc' },

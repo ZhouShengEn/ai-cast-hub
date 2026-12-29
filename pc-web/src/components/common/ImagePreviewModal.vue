@@ -2,17 +2,22 @@
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-[90] bg-black/80 flex flex-col items-center justify-center p-3 sm:p-6 select-none"
+      class="fixed inset-0 z-[1000] bg-black/80 flex flex-col items-center justify-center p-2 sm:p-6 select-none"
       data-image-preview-modal
       role="dialog"
       aria-modal="true"
       :aria-label="`图片预览：${name || ''}`"
-      @mousedown.self="onBackdropDown"
+      @pointerdown.capture="onRootPointerDown"
+      @pointerup.capture="onRootPointerUp"
+      @pointercancel.capture="onRootPointerCancel"
+      @click.self="onBackdropClick"
     >
       <!-- 顶部工具栏 -->
       <div
-        class="w-full max-w-5xl mb-2 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-800/95 text-white shadow-lg shrink-0"
+        class="w-full max-w-5xl mb-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-surface-800/95 text-white shadow-lg shrink-0"
+        data-preview-toolbar
         @mousedown.stop
+        @pointerdown.stop
       >
         <div class="flex items-center gap-2 min-w-0">
           <span class="text-xs text-gray-300 truncate max-w-[40vw] sm:max-w-xs" :title="name">{{ name || '图片预览' }}</span>
@@ -57,7 +62,8 @@
         class="relative flex-1 w-full max-w-5xl min-h-0 rounded-xl bg-black/40 overflow-hidden flex items-center justify-center"
         :class="cropMode ? 'cursor-crosshair' : (zoom > 1 ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default')"
         data-preview-stage
-        @mousedown.stop="onStageMouseDown"
+        style="touch-action: none"
+        @pointerdown.stop="onStagePointerDown"
       >
         <img
           v-if="currentSrc"
@@ -98,7 +104,9 @@
         <div
           v-if="cropMode"
           class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-800/95 text-white shadow-lg"
+          data-preview-crop-bar
           @mousedown.stop
+          @pointerdown.stop
         >
           <span class="text-[11px] text-gray-200 hidden sm:inline">拖拽鼠标框选要保留的区域</span>
           <span v-if="cropHint" class="text-[11px] text-amber-300" data-preview-crop-hint>{{ cropHint }}</span>
@@ -118,7 +126,7 @@
         </div>
       </div>
 
-      <p class="mt-2 text-[11px] text-gray-300 shrink-0">Ctrl + 鼠标滚轮缩放 · 放大后可拖拽平移 · Esc 关闭</p>
+      <p class="mt-1.5 sm:mt-2 text-[10px] sm:text-[11px] text-gray-300 shrink-0 text-center px-2">轻点画面关闭 · Ctrl + 滚轮缩放 · 放大后可拖拽平移 · Esc 关闭</p>
     </div>
   </Teleport>
 </template>
@@ -154,6 +162,8 @@ const MAX_ZOOM = 8
 let ownedUrls = []
 let dragState = null
 let observer = null
+/** 轻点关闭检测状态（触屏轻点画面 / 遮罩关闭；拖动平移、裁剪框选不关闭） */
+let tapState = null
 
 function trackUrl(url) {
   if (url) ownedUrls.push(url)
@@ -243,6 +253,7 @@ function resetState() {
   processing.value = false
   dragging.value = false
   dragState = null
+  tapState = null
 }
 
 function initFromProps() {
@@ -270,8 +281,9 @@ watch(
 
 function bindGlobal() {
   window.addEventListener('keydown', onWindowKeydown, true)
-  window.addEventListener('mousemove', onWindowMouseMove)
-  window.addEventListener('mouseup', onWindowMouseUp)
+  window.addEventListener('pointermove', onWindowPointerMove, { passive: false })
+  window.addEventListener('pointerup', onWindowPointerUp)
+  window.addEventListener('pointercancel', onWindowPointerUp)
   window.addEventListener('resize', updateImgRect)
   nextTick(() => {
     if (stageEl.value && typeof ResizeObserver !== 'undefined') {
@@ -283,8 +295,9 @@ function bindGlobal() {
 }
 function unbindGlobal() {
   window.removeEventListener('keydown', onWindowKeydown, true)
-  window.removeEventListener('mousemove', onWindowMouseMove)
-  window.removeEventListener('mouseup', onWindowMouseUp)
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('pointercancel', onWindowPointerUp)
   window.removeEventListener('resize', updateImgRect)
   observer?.disconnect()
   observer = null
@@ -339,9 +352,39 @@ watch(
 function close() {
   emit('close')
 }
-function onBackdropDown(e) {
-  // 点击遮罩空白处关闭（弹窗内容区域已 stopPropagation）
+/** 工具栏 / 裁剪条 / 按钮等交互控件区域，点击不触发「轻点关闭」 */
+function isUiTarget(target) {
+  return !!target?.closest?.('[data-preview-toolbar], [data-preview-crop-bar], button, input, select, label, a')
+}
+function onBackdropClick(e) {
+  // 鼠标点击遮罩空白处关闭（弹窗内容区域已 stopPropagation）
+  if (e.target === e.currentTarget && !cropMode.value) close()
+}
+function onRootPointerDown(e) {
+  if (!props.open) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  if (isUiTarget(e.target)) return
+  tapState = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false }
+}
+function onRootPointerUp(e) {
+  if (!tapState || e.pointerId !== tapState.id) return
+  const st = tapState
+  tapState = null
+  if (processing.value || cropMode.value || st.moved) return
+  const dx = e.clientX - st.x
+  const dy = e.clientY - st.y
+  if (Math.hypot(dx, dy) > 10) return
+  if (performance.now() - st.t > 600) return
+  // 触屏 / 触控笔：轻点画面任意位置（除工具条按钮）直接关闭预览
+  if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+    close()
+    return
+  }
+  // 鼠标：点击遮罩空白处关闭（点击图片/舞台不关闭，避免误触）
   if (e.target === e.currentTarget) close()
+}
+function onRootPointerCancel() {
+  tapState = null
 }
 
 function setZoom(next) {
@@ -384,35 +427,46 @@ async function rotate(delta) {
   }
 }
 
-// ---------- 拖拽平移 ----------
-function onStageMouseDown(e) {
+// ---------- 拖拽平移 / 裁剪框选（Pointer Events，支持触屏） ----------
+function onStagePointerDown(e) {
+  if (!props.open) return
+  if (isUiTarget(e.target)) return
   if (cropMode.value) {
     startCropSelection(e)
     return
   }
   if (zoom.value <= 1) return
-  if (e.button !== 0) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return
   dragging.value = true
   dragState = {
     mode: 'pan',
+    pointerId: e.pointerId,
     startX: e.clientX,
     startY: e.clientY,
     origPanX: panX.value,
     origPanY: panY.value,
   }
-  e.preventDefault()
+  try { stageEl.value?.setPointerCapture?.(e.pointerId) } catch (_) {}
+  if (e.cancelable) e.preventDefault()
 }
-function onWindowMouseMove(e) {
+function onWindowPointerMove(e) {
+  if (tapState && e.pointerId === tapState.id) {
+    if (Math.hypot(e.clientX - tapState.x, e.clientY - tapState.y) > 10) tapState.moved = true
+  }
   if (!dragState) return
+  if (dragState.pointerId != null && e.pointerId !== dragState.pointerId) return
   if (dragState.mode === 'pan') {
     panX.value = dragState.origPanX + (e.clientX - dragState.startX)
     panY.value = dragState.origPanY + (e.clientY - dragState.startY)
+    if (e.cancelable) e.preventDefault()
   } else if (dragState.mode === 'crop') {
     updateCropSelection(e)
+    if (e.cancelable) e.preventDefault()
   }
 }
-function onWindowMouseUp() {
+function onWindowPointerUp(e) {
   if (!dragState) return
+  if (dragState.pointerId != null && e.pointerId !== dragState.pointerId) return
   if (dragState.mode === 'pan') {
     dragging.value = false
     dragState = null
@@ -434,10 +488,10 @@ function startCropSelection(e) {
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return
   const pt = toNormalized(e.clientX, e.clientY, rect)
   if (!pt) return
-  dragState = { mode: 'crop', startX: pt.x, startY: pt.y, startClientX: e.clientX, startClientY: e.clientY }
+  dragState = { mode: 'crop', pointerId: e.pointerId, startX: pt.x, startY: pt.y, startClientX: e.clientX, startClientY: e.clientY }
   cropRect.value = { x: pt.x, y: pt.y, w: 0, h: 0 }
   cropHint.value = ''
-  e.preventDefault()
+  if (e.cancelable) e.preventDefault()
 }
 function getImgRectClient() {
   const el = imgEl.value
@@ -627,5 +681,13 @@ defineExpose({ close })
 .preview-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .preview-btn {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 7px;
+    font-size: 13px;
+  }
 }
 </style>
