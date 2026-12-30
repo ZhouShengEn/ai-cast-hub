@@ -7,7 +7,9 @@ void main() {
     test('默认包含 Google 与百度，并支持 Bing / DuckDuckGo', () {
       final engines = SearchEngine.defaults();
       expect(engines.map((e) => e.id), containsAll(['google', 'baidu', 'bing', 'duckduckgo']));
-      expect(engines.firstWhere((e) => e.id == 'google').isDefault, isTrue);
+      // 无 VPN 环境默认百度，Google 可达时由网络探测自动切回
+      expect(engines.firstWhere((e) => e.id == 'baidu').isDefault, isTrue);
+      expect(engines.firstWhere((e) => e.id == 'google').isDefault, isFalse);
       expect(
         engines.firstWhere((e) => e.id == 'google').buildSearchUrl('flutter 教程'),
         'https://www.google.com/search?q=flutter%20%E6%95%99%E7%A8%8B',

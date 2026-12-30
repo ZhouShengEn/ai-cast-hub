@@ -72,6 +72,18 @@ class _BrowserSettingsScreenState extends ConsumerState<BrowserSettingsScreen> {
               onTap: () => _showEngineManager(engines),
             ),
             _switchTile(
+              icon: Icons.wifi_tethering_outlined,
+              title: '随网络自动选引擎',
+              subtitle: '未开 VPN 默认百度，Google 可用时自动切回',
+              value: settings.autoDefaultEngine,
+              onChanged: (v) async {
+                await _update(settings.copyWith(autoDefaultEngine: v));
+                if (v) {
+                  await ref.read(searchEngineProvider.notifier).syncAutoDefault(force: true);
+                }
+              },
+            ),
+            _switchTile(
               icon: Icons.auto_awesome_outlined,
               title: '搜索建议',
               subtitle: '输入时展示本地历史与联网联想',

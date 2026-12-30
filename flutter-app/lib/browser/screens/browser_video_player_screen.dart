@@ -19,6 +19,7 @@ import '../services/browser_fallback.dart';
 import '../services/browser_notification_service.dart';
 import '../services/m3u8_parser.dart';
 import '../widgets/browser_ui.dart';
+import '../widgets/mobile_data_guide.dart';
 import 'browser_args.dart';
 
 /// 自定义视频播放器（media_kit / libmpv）
@@ -58,12 +59,21 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
   String? _filePath;
   String? _proxyUrl;
   String? _progressiveTaskId;
+  bool _playerReady = false;
 
   @override
   void initState() {
     super.initState();
-    // Web 预览不支持 media_kit 原生播放内核
-    if (kIsWeb) return;
+    // 注意：不能在 initState 中调用 ModalRoute.of(context) / Theme.of(context) 等
+    // 依赖 InheritedWidget 的方法，否则 Flutter 抛出 ModalScopeStatus 红屏错误。
+    // 统一延后到 didChangeDependencies 完成初始化。
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_playerReady || kIsWeb) return;
+    _playerReady = true;
     _player = mk.Player();
     _videoController = VideoController(_player);
     final args = ModalRoute.of(context)?.settings.arguments as BrowserPlayerArgs?;
@@ -266,6 +276,7 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
   Future<void> _downloadCurrent() async {
     final request = _buildDownloadRequest();
     if (request == null) return;
+    if (!await ensureMobileDataAllowed(context, ref)) return;
     try {
       await ref.read(downloadProvider.notifier).startFromVideo(request);
       if (mounted) {
@@ -326,6 +337,8 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
     final video = _video;
     final request = _buildDownloadRequest();
     if (video == null || request == null) return;
+    if (!await ensureMobileDataAllowed(context, ref)) return;
+    if (!mounted) return;
     final isHls = video.format == 'm3u8';
     await showModalBottomSheet<void>(
       context: context,
@@ -550,7 +563,7 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     unawaited(BrowserNotificationService.instance.stopForeground());
-    _player.dispose();
+    if (_playerReady) _player.dispose();
     super.dispose();
   }
 

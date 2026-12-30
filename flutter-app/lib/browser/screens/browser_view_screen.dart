@@ -34,6 +34,7 @@ import '../services/url_parser.dart';
 import '../services/video_detector.dart';
 import '../services/webview_injection.dart';
 import '../widgets/browser_ui.dart';
+import '../widgets/mobile_data_guide.dart';
 import 'browser_args.dart';
 
 /// 浏览器主容器：地址栏 + 多标签 WebView（IndexedStack 保活）+ 视频面板 + 错误兜底
@@ -55,11 +56,14 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
   final Map<String, int> _scrollRestore = {};
   final Map<String, DateTime> _visitStartedAt = {};
   final Map<String, DateTime> _scrollUpdates = {};
+  final Set<String> _schemeFallbackTried = {};
 
   BrowserLoadError? _error;
   double _progress = 0;
   bool _isLoading = false;
   BrowserLoadError? _initError;
+  bool _webCanGoBack = false;
+  bool _webCanGoForward = false;
 
   @override
   void initState() {
@@ -180,6 +184,13 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
         android.setGeolocationPermissionsPromptCallbacks(
           onShowPrompt: (params) => _handleGeolocationRequest(params),
         );
+        // 现代视频站点常校验 UA、禁止被动自动播放并依赖 DOM Storage / 多窗口
+        unawaited(controller.setUserAgent(_mobileChromeUserAgent));
+        unawaited(android.setMediaPlaybackRequiresUserGesture(false));
+        unawaited(android.setAllowContentAccess(true));
+        unawaited(android.setAllowFileAccess(true));
+        // 部分视频站点 HTTPS 页面引用 HTTP 清晰度清单/分片，放行混合内容避免黑屏
+        unawaited(android.setMixedContentMode(MixedContentMode.alwaysAllow));
       }
 
       if (tab.url.isNotEmpty) {
@@ -252,14 +263,74 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     _progress = 0.05;
     _error = null;
     _visitStartedAt[tabId] = DateTime.now();
-    ref.read(tabManagerProvider.notifier).updateTab(
-          tabId,
-          url: url,
-          loadState: TabLoadState.loading,
-          errorMessage: null,
-          errorCode: null,
-        );
+    // 网页内部点击跳转（含重定向、表单提交、返回上一页）不经过 _navigate，
+    // 在这里按真实历史栈位置同步，否则返回键会误判「无上一页」而直接退出到首页/搜索页
+    _syncTabHistory(tabId, url);
+    final notifier = ref.read(tabManagerProvider.notifier);
+    final controller = _controllers[tabId];
+    if (controller != null && tabId == notifier.activeTab?.id) {
+      unawaited(_refreshNavigationFlags(controller));
+    }
     if (mounted) setState(() {});
+  }
+
+  void _syncTabHistory(String tabId, String url) {
+    final notifier = ref.read(tabManagerProvider.notifier);
+    final tab = notifier.tab(tabId);
+    if (tab == null) return;
+    final idx = tab.historyIndex;
+    if (idx > 0 && tab.historyStack[idx - 1] == url) {
+      notifier.goBack(tabId);
+    } else if (idx >= 0 && idx + 1 < tab.historyStack.length && tab.historyStack[idx + 1] == url) {
+      notifier.goForward(tabId);
+    } else if (idx < 0 || tab.historyStack[idx] != url) {
+      notifier.recordNavigation(tabId, url);
+    }
+  }
+
+  Future<void> _refreshNavigationFlags(WebViewController controller) async {
+    final back = await controller.canGoBack().catchError((_) => false);
+    final forward = await controller.canGoForward().catchError((_) => false);
+    if (!mounted) return;
+    if (_webCanGoBack != back || _webCanGoForward != forward) {
+      setState(() {
+        _webCanGoBack = back;
+        _webCanGoForward = forward;
+      });
+    }
+  }
+
+  /// 返回上一页面：优先 WebView 自身的真实历史栈，只有无历史时才退出浏览器页
+  Future<void> _goBack() async {
+    final tab = _activeTab();
+    if (tab == null) return;
+    final controller = _controllers[tab.id];
+    if (controller != null) {
+      final canBack = await controller.canGoBack().catchError((_) => false);
+      if (canBack) {
+        await controller.goBack();
+        return;
+      }
+    }
+    final stackUrl = ref.read(tabManagerProvider.notifier).goBack(tab.id);
+    if (stackUrl == null && mounted && Navigator.of(context).canPop()) {
+      Navigator.pop(context);
+    }
+  }
+
+  /// 前进到下一页面
+  Future<void> _goForward() async {
+    final tab = _activeTab();
+    if (tab == null) return;
+    final controller = _controllers[tab.id];
+    if (controller != null) {
+      final canForward = await controller.canGoForward().catchError((_) => false);
+      if (canForward) {
+        await controller.goForward();
+        return;
+      }
+    }
+    ref.read(tabManagerProvider.notifier).goForward(tab.id);
   }
 
   void _onProgress(String tabId, int progress) {
@@ -277,6 +348,7 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     _error = null;
     if (!mounted) return;
     try {
+      unawaited(_refreshNavigationFlags(controller));
       final title = await controller.getTitle();
       final currentUrl = await controller.currentUrl() ?? url;
       final notifier = ref.read(tabManagerProvider.notifier);
@@ -343,7 +415,39 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
   void _onWebResourceError(String tabId, WebResourceError error) {
     if (error.isForMainFrame == false) return;
     final mapped = BrowserErrorMapper.fromWebResourceError(error);
+    // 大量视频站点仅提供 http 或 https 单边服务：主框架证书/连接失败时自动互换协议重试一次
+    if (_tryAlternateScheme(tabId, error.description, mapped)) return;
     _applyError(tabId, mapped);
+  }
+
+  bool _tryAlternateScheme(
+    String tabId,
+    String description,
+    BrowserLoadError mapped,
+  ) {
+    final tab = _activeTab();
+    final controller = _controllers[tabId];
+    if (tab == null || tab.id != tabId || controller == null) return false;
+    final retryable = mapped.category == BrowserErrorCategory.certificate ||
+        mapped.category == BrowserErrorCategory.network ||
+        mapped.category == BrowserErrorCategory.dns ||
+        description.toLowerCase().contains('ssl') ||
+        description.toLowerCase().contains('certificate');
+    if (!retryable) return false;
+    final uri = Uri.tryParse(tab.url);
+    if (uri == null || !{'http', 'https'}.contains(uri.scheme.toLowerCase())) {
+      return false;
+    }
+    final alternate = uri.replace(
+      scheme: uri.scheme.toLowerCase() == 'https' ? 'http' : 'https',
+    ).toString();
+    final key = '$tabId|${tab.url}';
+    if (!_schemeFallbackTried.add(key)) return false;
+    _error = null;
+    _isLoading = true;
+    ref.read(tabManagerProvider.notifier).recordNavigation(tabId, alternate);
+    unawaited(controller.loadRequest(Uri.parse(alternate)));
+    return true;
   }
 
   void _onHttpError(String tabId, HttpResponseError error) {
@@ -538,13 +642,14 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
   }) async {
     final ctx = navigatorKey.currentContext;
     if (ctx == null) return;
+    // 下载前校验移动流量开关：未开启时弹窗引导用户一键开启或前往设置
+    if (!await ensureMobileDataAllowed(ctx, ref)) return;
     try {
       final probe = await ref.read(downloadProvider.notifier).probe(url, headers: headers);
       final sizeText = probe.sizeBytes > 0 ? formatBytes(probe.sizeBytes) : '未知大小';
       final etaText = probe.estimatedSeconds != null
           ? '约 ${probe.estimatedSeconds} 秒'
           : '取决于网络速度';
-      final settings = ref.read(browserSettingsProvider);
       if (!ctx.mounted) return;
       final detectedFormat = format ?? probe.format;
       final action = await showDialog<String>(
@@ -563,14 +668,6 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
               Text('大小: $sizeText'),
               Text('预计耗时: $etaText'),
               if (probe.segmentCount > 0) Text('分片数: ${probe.segmentCount}'),
-              if (!settings.allowDownloadOnMobileData)
-                Text(
-                  '当前设置不允许移动网络下载，如需继续请先在设置中开启',
-                  style: TextStyle(
-                    color: Theme.of(dialogCtx).colorScheme.error,
-                    fontSize: 12,
-                  ),
-                ),
             ],
           ),
           actions: [
@@ -688,18 +785,24 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
       );
     }
 
+    final hasBack = _webCanGoBack || (active?.canGoBack ?? false);
+    final hasForward = _webCanGoForward || (active?.canGoForward ?? false);
     return PopScope(
-      canPop: !(active?.canGoBack ?? false),
+      canPop: !hasBack,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop || active == null) return;
-        final url = ref.read(tabManagerProvider.notifier).goBack(active.id);
-        if (url != null) {
-          _error = null;
-          await _controllers[active.id]?.goBack();
-        }
+        if (didPop || !hasBack) return;
+        _error = null;
+        await _goBack();
       },
       child: Scaffold(
-        appBar: _buildAddressBar(context, active, tabState.tabs.length, detection.videos.length),
+        appBar: _buildAddressBar(
+          context,
+          active,
+          tabState.tabs.length,
+          detection.videos.length,
+          hasBack: hasBack,
+          hasForward: hasForward,
+        ),
         body: SafeArea(
           child: Column(
             children: [
@@ -727,8 +830,10 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     BuildContext context,
     BrowserTab? tab,
     int tabCount,
-    int videoCount,
-  ) {
+    int videoCount, {
+    required bool hasBack,
+    required bool hasForward,
+  }) {
     final palette = AppPalette.of(context);
     final url = tab?.url ?? '';
     final isSecure = url.startsWith('https://');
@@ -740,194 +845,256 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     if (!_addressFocus.hasFocus && _addressCtrl.text != display) {
       _addressCtrl.text = display;
     }
-
-    return AppBar(
-      automaticallyImplyLeading: false,
-      toolbarHeight: 56,
-      titleSpacing: AppTokens.spaceXs,
-      flexibleSpace: ClipRect(
+    const double primaryRow = 54;
+    const double toolRow = 44;
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(primaryRow + toolRow),
+      child: ClipRect(
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
             decoration: BoxDecoration(
               color: palette.glass,
-              border: Border(
-                bottom: BorderSide(color: palette.border, width: 1),
+              border: Border(bottom: BorderSide(color: palette.border, width: 1)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: primaryRow,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceSm),
+                      child: Row(
+                        children: [
+                          _navButton(
+                            icon: Icons.arrow_back_ios_new,
+                            tooltip: '返回上一页',
+                            enabled: hasBack,
+                            onPressed: () {
+                              _error = null;
+                              unawaited(_goBack());
+                            },
+                          ),
+                          _navButton(
+                            icon: Icons.arrow_forward_ios,
+                            tooltip: '前进',
+                            enabled: hasForward,
+                            onPressed: () => unawaited(_goForward()),
+                          ),
+                          const SizedBox(width: AppTokens.spaceXs),
+                          Expanded(child: _buildAddressField(context, tab, url, isSecure)),
+                          const SizedBox(width: AppTokens.spaceXs),
+                          PopupMenuButton<String>(
+                            tooltip: '更多',
+                            icon: Icon(Icons.more_vert, size: 20, color: palette.textSecondary),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: AppTokens.iconButtonSize,
+                              minHeight: AppTokens.iconButtonSize,
+                            ),
+                            onSelected: (value) => _onMoreSelected(value, tab),
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(value: 'home', child: ListTile(
+                                dense: true, leading: Icon(Icons.home_outlined), title: Text('浏览器首页'))),
+                              const PopupMenuItem(value: 'bookmark', child: ListTile(
+                                dense: true, leading: Icon(Icons.bookmark_add_outlined), title: Text('加入书签'))),
+                              const PopupMenuItem(value: 'add_video', child: ListTile(
+                                dense: true, leading: Icon(Icons.add_link), title: Text('手动添加视频地址'))),
+                              const PopupMenuItem(value: 'downloads', child: ListTile(
+                                dense: true, leading: Icon(Icons.download_outlined), title: Text('下载管理'))),
+                              const PopupMenuItem(value: 'history', child: ListTile(
+                                dense: true, leading: Icon(Icons.history), title: Text('历史记录'))),
+                              const PopupMenuItem(value: 'settings', child: ListTile(
+                                dense: true, leading: Icon(Icons.settings), title: Text('浏览器设置'))),
+                              const PopupMenuItem(value: 'copy', child: ListTile(
+                                dense: true, leading: Icon(Icons.copy), title: Text('复制链接'))),
+                              const PopupMenuItem(value: 'share', child: ListTile(
+                                dense: true, leading: Icon(Icons.share), title: Text('分享链接'))),
+                              const PopupMenuItem(value: 'system', child: ListTile(
+                                dense: true, leading: Icon(Icons.open_in_browser), title: Text('用系统浏览器打开'))),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: toolRow,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceSm),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _toolButton(
+                            icon: _isLoading ? Icons.close : Icons.refresh,
+                            tooltip: _isLoading ? '停止加载' : '刷新',
+                            onPressed: () async {
+                              if (tab == null) return;
+                              if (_isLoading) {
+                                await _controllers[tab.id]?.runJavaScript('window.stop()');
+                                _isLoading = false;
+                                if (mounted) setState(() {});
+                              } else {
+                                _error = null;
+                                _isLoading = true;
+                                await _controllers[tab.id]?.reload();
+                                if (mounted) setState(() {});
+                              }
+                            },
+                          ),
+                          _toolButton(
+                            icon: Icons.home_outlined,
+                            tooltip: '浏览器首页',
+                            onPressed: () => Navigator.pushNamed(context, '/browser/home'),
+                          ),
+                          _toolButton(
+                            icon: Icons.bookmark_border,
+                            tooltip: '加入书签',
+                            onPressed: () => _onMoreSelected('bookmark', tab),
+                          ),
+                          _toolButton(
+                            icon: Icons.video_library_outlined,
+                            tooltip: '识别到的视频 ($videoCount)',
+                            badge: videoCount,
+                            highlighted: videoCount > 0,
+                            onPressed: () => _openVideoPanel(context, tab),
+                          ),
+                          _toolButton(
+                            icon: Icons.tab,
+                            tooltip: '标签页 ($tabCount)',
+                            badge: tabCount,
+                            onPressed: () async {
+                              final selected = await Navigator.pushNamed(context, '/browser/tabs');
+                              if (selected is String && mounted) _activateTab(selected);
+                            },
+                          ),
+                          _toolButton(
+                            icon: Icons.download_outlined,
+                            tooltip: '下载管理',
+                            onPressed: () => _onMoreSelected('downloads', tab),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ),
-      title: Row(
-        children: [
-          _iconButton(
-            icon: Icons.arrow_back_ios_new,
-            tooltip: '后退',
-            enabled: tab?.canGoBack ?? false,
-            onPressed: () async {
-              if (tab == null) return;
-              final target = ref.read(tabManagerProvider.notifier).goBack(tab.id);
-              if (target != null) await _controllers[tab.id]?.goBack();
-            },
-          ),
-          _iconButton(
-            icon: Icons.arrow_forward_ios,
-            tooltip: '前进',
-            enabled: tab?.canGoForward ?? false,
-            onPressed: () async {
-              if (tab == null) return;
-              final target = ref.read(tabManagerProvider.notifier).goForward(tab.id);
-              if (target != null) await _controllers[tab.id]?.goForward();
-            },
-          ),
-          _iconButton(
-            icon: _isLoading ? Icons.close : Icons.refresh,
-            tooltip: _isLoading ? '停止加载' : '刷新',
-            onPressed: () async {
-              if (tab == null) return;
-              if (_isLoading) {
-                await _controllers[tab.id]?.runJavaScript('window.stop()');
-                _isLoading = false;
-                if (mounted) setState(() {});
-              } else {
-                _error = null;
-                _isLoading = true;
-                await _controllers[tab.id]?.reload();
-                if (mounted) setState(() {});
-              }
-            },
-          ),
-          const SizedBox(width: AppTokens.spaceXs),
-          Expanded(
-            child: Container(
-              height: 38,
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(AppTokens.radiusPill),
-                border: Border.all(
-                  color: _addressFocus.hasFocus ? palette.primary : palette.border,
-                  width: _addressFocus.hasFocus ? 1.4 : 1,
-                ),
-                boxShadow: _addressFocus.hasFocus
-                    ? [BoxShadow(color: palette.focusGlow, blurRadius: 12)]
-                    : null,
-              ),
-              child: TextField(
-                controller: _addressCtrl,
-                focusNode: _addressFocus,
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  prefixIcon: SizedBox(
-                    width: 28,
-                    child: Icon(
-                      isSecure ? Icons.lock_outline : Icons.public,
-                      size: 15,
-                      color: isSecure ? palette.success : palette.textTertiary,
-                    ),
-                  ),
-                  prefixIconConstraints: const BoxConstraints(minWidth: 28),
-                  suffixIcon: _addressFocus.hasFocus && _addressCtrl.text.isNotEmpty
-                      ? IconButton(
-                          visualDensity: VisualDensity.compact,
-                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.close, size: 16, color: palette.textTertiary),
-                          tooltip: '清除地址',
-                          onPressed: () {
-                            _addressCtrl.clear();
-                            _addressFocus.unfocus();
-                          },
-                        )
-                      : null,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  hintStyle: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textTertiary),
-                ),
-                style: TextStyle(
-                  fontSize: AppTokens.textBodySm,
-                  color: palette.textPrimary,
-                ),
-                onTap: () {
-                  _addressCtrl.text = url;
-                  _addressCtrl.selection = TextSelection(baseOffset: 0, extentOffset: url.length);
-                },
-                onSubmitted: (value) {
-                  _addressFocus.unfocus();
-                  if (tab != null) _navigate(value, tabId: tab.id);
-                },
-              ),
+    );
+  }
+
+  Widget _buildAddressField(
+    BuildContext context,
+    BrowserTab? tab,
+    String url,
+    bool isSecure,
+  ) {
+    final palette = AppPalette.of(context);
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+        border: Border.all(
+          color: _addressFocus.hasFocus ? palette.primary : Colors.transparent,
+          width: 1.2,
+        ),
+      ),
+      child: TextField(
+        controller: _addressCtrl,
+        focusNode: _addressFocus,
+        textAlignVertical: TextAlignVertical.center,
+        decoration: InputDecoration(
+          isDense: true,
+          filled: false,
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceSm),
+          prefixIcon: SizedBox(
+            width: 24,
+            child: Icon(
+              isSecure ? Icons.lock_outline : Icons.public,
+              size: 14,
+              color: isSecure ? palette.success : palette.textTertiary,
             ),
           ),
-          _iconButton(
-            icon: Icons.bookmark_border,
-            tooltip: '加入书签',
-            onPressed: () => _onMoreSelected('bookmark', tab),
-          ),
-          _iconButton(
-            icon: Icons.video_library_outlined,
-            tooltip: '识别到的视频 ($videoCount)',
-            badge: videoCount,
-            onPressed: () => _openVideoPanel(context, tab),
-          ),
-          _iconButton(
-            icon: Icons.tab,
-            tooltip: '标签页 ($tabCount)',
-            badge: tabCount,
-            onPressed: () async {
-              final selected = await Navigator.pushNamed(context, '/browser/tabs');
-              if (selected is String && mounted) _activateTab(selected);
-            },
-          ),
-          PopupMenuButton<String>(
-            tooltip: '更多',
-            icon: Icon(Icons.more_vert, size: AppTokens.iconLg, color: palette.textSecondary),
-            onSelected: (value) => _onMoreSelected(value, tab),
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'home', child: ListTile(
-                dense: true, leading: Icon(Icons.home_outlined), title: Text('浏览器首页'))),
-              const PopupMenuItem(value: 'bookmark', child: ListTile(
-                dense: true, leading: Icon(Icons.bookmark_add_outlined), title: Text('加入书签'))),
-              const PopupMenuItem(value: 'add_video', child: ListTile(
-                dense: true, leading: Icon(Icons.add_link), title: Text('手动添加视频地址'))),
-              const PopupMenuItem(value: 'downloads', child: ListTile(
-                dense: true, leading: Icon(Icons.download_outlined), title: Text('下载管理'))),
-              const PopupMenuItem(value: 'history', child: ListTile(
-                dense: true, leading: Icon(Icons.history), title: Text('历史记录'))),
-              const PopupMenuItem(value: 'settings', child: ListTile(
-                dense: true, leading: Icon(Icons.settings), title: Text('浏览器设置'))),
-              const PopupMenuItem(value: 'copy', child: ListTile(
-                dense: true, leading: Icon(Icons.copy), title: Text('复制链接'))),
-              const PopupMenuItem(value: 'share', child: ListTile(
-                dense: true, leading: Icon(Icons.share), title: Text('分享链接'))),
-              const PopupMenuItem(value: 'system', child: ListTile(
-                dense: true, leading: Icon(Icons.open_in_browser), title: Text('用系统浏览器打开'))),
-            ],
-          ),
-        ],
+          prefixIconConstraints: const BoxConstraints(minWidth: 24),
+          suffixIcon: _addressFocus.hasFocus && _addressCtrl.text.isNotEmpty
+              ? IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.close, size: 16, color: palette.textTertiary),
+                  tooltip: '清除地址',
+                  onPressed: () {
+                    _addressCtrl.clear();
+                    _addressFocus.unfocus();
+                  },
+                )
+              : null,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          hintStyle: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textTertiary),
+        ),
+        style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textPrimary),
+        onTap: () {
+          _addressCtrl.text = url;
+          _addressCtrl.selection = TextSelection(baseOffset: 0, extentOffset: url.length);
+        },
+        onSubmitted: (value) {
+          _addressFocus.unfocus();
+          if (tab != null) _navigate(value, tabId: tab.id);
+        },
       ),
     );
   }
 
-  Widget _iconButton({
+  Widget _navButton({
+    required IconData icon,
+    required String tooltip,
+    required bool enabled,
+    required VoidCallback onPressed,
+  }) {
+    final palette = AppPalette.of(context);
+    return SizedBox(
+      width: 38,
+      height: AppTokens.iconButtonSize,
+      child: IconButton(
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        tooltip: tooltip,
+        icon: Icon(
+          icon,
+          size: 18,
+          color: enabled ? palette.textPrimary : palette.textTertiary.withValues(alpha: 0.35),
+        ),
+        onPressed: enabled ? onPressed : null,
+      ),
+    );
+  }
+
+  Widget _toolButton({
     required IconData icon,
     required String tooltip,
     required VoidCallback onPressed,
-    bool enabled = true,
     int? badge,
+    bool highlighted = false,
   }) {
     final palette = AppPalette.of(context);
-    final size = (badge != null && badge > 0) ? badge : 0;
+    final count = (badge != null && badge > 0) ? badge : 0;
     return AppIconButton(
       icon: icon,
       size: AppTokens.iconButtonSize,
       iconSize: 19,
-      color: enabled ? palette.textSecondary : palette.textTertiary.withValues(alpha: 0.45),
-      badgeCount: size,
+      color: highlighted ? palette.primary : palette.textSecondary,
+      badgeCount: count,
       tooltip: tooltip,
-      onPressed: enabled ? onPressed : null,
+      onPressed: onPressed,
     );
   }
 
@@ -1048,7 +1215,9 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
         params: AndroidWebViewWidgetCreationParams
             .fromPlatformWebViewWidgetCreationParams(
           PlatformWebViewWidgetCreationParams(controller: controller.platform),
-          displayWithHybridComposition: true,
+          // 使用 SurfaceTexture 合成（false）：保证视频抽屉/弹窗始终绘制在 WebView 之上，
+          // 避免 hybrid composition 下网页浮层水印穿透到底部面板
+          displayWithHybridComposition: false,
         ),
       );
     }
@@ -1217,7 +1386,7 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     final next = defaultEngine.id == 'google'
         ? engines.firstWhere((e) => e.id == 'baidu', orElse: () => defaultEngine)
         : engines.firstWhere((e) => e.id == 'google', orElse: () => defaultEngine);
-    await ref.read(searchEngineProvider.notifier).setDefault(next.id);
+    await ref.read(searchEngineProvider.notifier).setDefault(next.id, manual: false);
     final keyword = _extractKeywordFromSearchUrl(url) ?? url;
     final tab = _activeTab();
     if (tab != null) await _navigate(keyword, tabId: tab.id);
@@ -1481,44 +1650,11 @@ class _VideoPanelSheetState extends ConsumerState<_VideoPanelSheet> {
                   style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.dangerText),
                 ),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: AppTextField(
-                    controller: _manualCtrl,
-                    autofocus: focusManualInput,
-                    hintText: '粘贴 MP4 / M3U8 视频地址',
-                    prefixIcon: Icons.add_link,
-                    height: AppTokens.controlHeight,
-                    onSubmitted: (value) async {
-                      if (value.trim().isEmpty) return;
-                      await onAddManual(value.trim());
-                      _manualCtrl.clear();
-                    },
-                  ),
-                ),
-                const SizedBox(width: AppTokens.spaceSm),
-                AppButton(
-                  label: '添加',
-                  onPressed: () async {
-                    if (_manualCtrl.text.trim().isEmpty) return;
-                    await onAddManual(_manualCtrl.text.trim());
-                    _manualCtrl.clear();
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: AppTokens.spaceMd),
+            _buildManualInput(palette, focusManualInput, onAddManual),
+            const SizedBox(height: AppTokens.spaceLg),
             Expanded(
               child: state.videos.isEmpty
-                  ? BrowserEmptyState(
-                      icon: Icons.video_library_outlined,
-                      title: '未识别到可播放视频',
-                      subtitle: state.hasMse
-                          ? '该站点使用动态流加密或 MSE 分片，可尝试系统浏览器打开，或手动粘贴视频直链'
-                          : '可点击「重新识别」或手动粘贴视频地址',
-                      compact: true,
-                    )
+                  ? _buildEmptyVideos(palette, state.hasMse, onRescan)
                   : ListView.builder(
                       itemCount: state.videos.length,
                       itemBuilder: (_, index) {
@@ -1535,6 +1671,127 @@ class _VideoPanelSheetState extends ConsumerState<_VideoPanelSheet> {
                         );
                       },
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildManualInput(
+    AppPalette palette,
+    bool autofocus,
+    Future<void> Function(String) onAddManual,
+  ) {
+    Future<void> submit() async {
+      final value = _manualCtrl.text.trim();
+      if (value.isEmpty) return;
+      await onAddManual(value);
+      if (mounted) _manualCtrl.clear();
+    }
+
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceMd),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppTokens.radiusControl),
+        border: Border.all(color: palette.border, width: 1),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.add_link_rounded, size: 18, color: palette.textTertiary),
+          const SizedBox(width: AppTokens.spaceSm),
+          Expanded(
+            child: TextField(
+              controller: _manualCtrl,
+              autofocus: autofocus,
+              style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textPrimary),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                hintText: '粘贴 MP4 / M3U8 视频地址',
+                hintStyle: TextStyle(
+                  fontSize: AppTokens.textBodySm,
+                  color: palette.textTertiary,
+                ),
+              ),
+              onSubmitted: (_) => unawaited(submit()),
+            ),
+          ),
+          const SizedBox(width: AppTokens.spaceXs),
+          AppPressable(
+            onTap: () => unawaited(submit()),
+            borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+            child: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: palette.primary,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.add, size: 18, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyVideos(
+    AppPalette palette,
+    bool hasMse,
+    VoidCallback onRescan,
+  ) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceXxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: palette.primarySoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.video_library_outlined,
+                size: 24,
+                color: palette.primary,
+              ),
+            ),
+            const SizedBox(height: AppTokens.spaceMd),
+            Text(
+              '未识别到可播放视频',
+              style: TextStyle(
+                fontSize: AppTokens.textBody,
+                fontWeight: AppTokens.weightSemiBold,
+                color: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(height: AppTokens.spaceXs),
+            Text(
+              hasMse
+                  ? '该站点可能使用动态流或加密分片，可粘贴直链或用系统浏览器打开'
+                  : '点击右上角重新识别，或在上方粘贴视频直链',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTokens.textCaption,
+                color: palette.textTertiary,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: AppTokens.spaceLg),
+            AppButton(
+              label: '重新识别',
+              variant: AppButtonVariant.tonal,
+              small: true,
+              onPressed: onRescan,
             ),
           ],
         ),
@@ -1618,6 +1875,11 @@ class _VideoPanelSheetState extends ConsumerState<_VideoPanelSheet> {
         ),
       );
 }
+
+/// 去除 WebView 特征标识的现代移动端 Chrome UA，提升视频站点兼容率
+const String _mobileChromeUserAgent =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
 /// 空白标签页 HTML（不加载外部资源）
 const String _blankPageHtml = '''

@@ -3,7 +3,8 @@ import 'dart:convert';
 /// 浏览器设置（独立存储在 browser_settings 表，不污染业务 SharedPreferences）
 class BrowserSettings {
   const BrowserSettings({
-    this.defaultEngineId = 'google',
+    this.defaultEngineId = 'baidu',
+    this.autoDefaultEngine = true,
     this.searchSuggestionsEnabled = true,
     this.autocompleteEnabled = true,
     this.historyRetentionDays = 90,
@@ -24,6 +25,10 @@ class BrowserSettings {
   });
 
   final String defaultEngineId;
+
+  /// 是否根据网络可达性自动选择默认引擎（无 VPN 用百度，可用 Google）
+  /// 用户手动指定默认引擎后自动关闭，避免覆盖手动选择
+  final bool autoDefaultEngine;
   final bool searchSuggestionsEnabled;
   final bool autocompleteEnabled;
   final int historyRetentionDays;
@@ -44,6 +49,7 @@ class BrowserSettings {
 
   BrowserSettings copyWith({
     String? defaultEngineId,
+    bool? autoDefaultEngine,
     bool? searchSuggestionsEnabled,
     bool? autocompleteEnabled,
     int? historyRetentionDays,
@@ -65,6 +71,7 @@ class BrowserSettings {
   }) {
     return BrowserSettings(
       defaultEngineId: defaultEngineId ?? this.defaultEngineId,
+      autoDefaultEngine: autoDefaultEngine ?? this.autoDefaultEngine,
       searchSuggestionsEnabled:
           searchSuggestionsEnabled ?? this.searchSuggestionsEnabled,
       autocompleteEnabled: autocompleteEnabled ?? this.autocompleteEnabled,
@@ -91,6 +98,7 @@ class BrowserSettings {
 
   Map<String, dynamic> toJson() => {
         'defaultEngineId': defaultEngineId,
+        'autoDefaultEngine': autoDefaultEngine,
         'searchSuggestionsEnabled': searchSuggestionsEnabled,
         'autocompleteEnabled': autocompleteEnabled,
         'historyRetentionDays': historyRetentionDays,
@@ -111,7 +119,8 @@ class BrowserSettings {
       };
 
   factory BrowserSettings.fromJson(Map<String, dynamic> json) => BrowserSettings(
-        defaultEngineId: json['defaultEngineId'] as String? ?? 'google',
+        defaultEngineId: json['defaultEngineId'] as String? ?? 'baidu',
+        autoDefaultEngine: json['autoDefaultEngine'] as bool? ?? true,
         searchSuggestionsEnabled: json['searchSuggestionsEnabled'] as bool? ?? true,
         autocompleteEnabled: json['autocompleteEnabled'] as bool? ?? true,
         historyRetentionDays: (json['historyRetentionDays'] as num?)?.toInt() ?? 90,

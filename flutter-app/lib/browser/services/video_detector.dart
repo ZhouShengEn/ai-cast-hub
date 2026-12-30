@@ -23,7 +23,7 @@ class VideoDetector {
   var CHANNEL = 'BrowserVideoChannel';
   var MEDIA_EXT = /\.(mp4|m4v|webm|mov|mkv|ogv|m3u8|flv|ts|m4s)(\?|#|$)/i;
   var STRONG_PATH = /\/playurl|videoplayback|mime=video|format=(mp4|m3u8|webm)/i;
-  var BAD = /(google-analytics|googletagmanager|doubleclick|googlesyndication|facebook\.net|\/ads\/|\/advert\/|advertisement|\/analytics\/|analytics\.|\/tracking\/|favicon\.ico|pixel\.gif|pixel\.mp4|1x1\.gif|\.gif(\?|#|$))/i;
+  var BAD = /(google-analytics|googletagmanager|doubleclick|googlesyndication|facebook\.net|\/ads\/|\/advert\/|advertisement|\/analytics\/|analytics\.|\/tracking\/|favicon\.ico|pixel\.gif|pixel\.mp4|1x1\.gif|\.(gif|html?|php|aspx?|jsp|shtml|xhtml|json|xml|css|js|png|jpe?g|webp|svg|ico|woff2?)(\?|#|$))/i;
   var ATTRS = [
     'src', 'data-src', 'data-url', 'data-video', 'data-video-url', 'data-play-url',
     'data-playurl', 'data-mp4', 'data-mp4-url', 'data-m3u8', 'data-m3u8-url',
@@ -48,7 +48,12 @@ class VideoDetector {
     return el ? el.getAttribute('content') : null;
   }
 
-  function isMedia(url) { return MEDIA_EXT.test(url) || STRONG_PATH.test(url); }
+  function isMedia(url) {
+    // 扩展名只认路径部分，避免 ?next=/foo.mp4 之类的网页链接被误判为视频
+    var pathname = url;
+    try { pathname = new URL(url).pathname; } catch (e) {}
+    return MEDIA_EXT.test(pathname) || STRONG_PATH.test(url);
+  }
 
   function durationToMs(raw) {
     if (raw == null) return null;
@@ -237,7 +242,7 @@ class VideoDetector {
   var MEDIA = /\.(mp4|m4v|webm|mov|mkv|ogv|m3u8|flv|ts|m4s)(\?|#|$)/i;
   var STRONG = /\/playurl|videoplayback|mime=video|format=(mp4|m3u8|webm)/i;
   var MEDIA_PATH = /\/video\/|\/videos\/|\/stream\/|\/vod\/|\/playurl/i;
-  var BAD = /(google-analytics|googletagmanager|doubleclick|googlesyndication|facebook\.net|\/ads\/|\/advert\/|advertisement|\/analytics\/|analytics\.|\/tracking\/|favicon\.ico|pixel\.gif|pixel\.mp4|1x1\.gif|\.gif(\?|#|$))/i;
+  var BAD = /(google-analytics|googletagmanager|doubleclick|googlesyndication|facebook\.net|\/ads\/|\/advert\/|advertisement|\/analytics\/|analytics\.|\/tracking\/|favicon\.ico|pixel\.gif|pixel\.mp4|1x1\.gif|\.(gif|html?|php|aspx?|jsp|shtml|xhtml|json|xml|css|js|png|jpe?g|webp|svg|ico|woff2?)(\?|#|$))/i;
   var CT = /video\/|mpegurl|vnd\.apple\.mpegurl/i;
   var seen = {};
   var timer = null;
@@ -245,10 +250,15 @@ class VideoDetector {
 
   function relevant(url, ct, isResponse) {
     if (!url || !/^https?:\/\//i.test(url) || BAD.test(url)) return false;
-    if (CT.test(ct || '')) return true;
-    if (MEDIA.test(url) || STRONG.test(url)) return true;
+    var lowerCt = (ct || '').toLowerCase();
+    // HTML 页面响应永远不是视频资源
+    if (lowerCt.indexOf('text/html') !== -1) return false;
+    if (CT.test(lowerCt)) return true;
+    var pathname = url;
+    try { pathname = new URL(url).pathname; } catch (e) {}
+    if (MEDIA.test(pathname) || STRONG.test(url)) return true;
     // 泛化路径仅在响应阶段采集，避免把页面导航链接当成视频
-    return isResponse === true && MEDIA_PATH.test(url);
+    return isResponse === true && MEDIA_PATH.test(pathname);
   }
 
   function push(rec, isResponse) {
@@ -388,11 +398,14 @@ class VideoDetector {
         if (url == null || url.isEmpty) continue;
         final contentType = item['contentType'] as String?;
         final normalized = url.split('#').first;
+        if (contentType != null && contentType.toLowerCase().contains('text/html')) {
+          continue;
+        }
         if (!BrowserUrlParser.isMediaUrl(normalized) &&
             !BrowserUrlParser.isVideoContentType(contentType)) {
           continue;
         }
-        if (_isNoise(normalized)) continue;
+        if (_isNoise(normalized) || _isDocumentUrl(normalized)) continue;
         result.add(MediaNetworkRecord(
           url: normalized,
           method: item['method'] as String? ?? 'GET',
@@ -526,7 +539,12 @@ class VideoDetector {
     for (final v in videos) {
       final normalized = v.url.split('#').first;
       if (!BrowserUrlParser.isHttpUrl(normalized)) continue;
-      if (_isSegment(normalized)) continue;
+      // 网页链接、静态资源与分片一律排除，即便来自 JSON-LD / og:video / 手动输入
+      if (_isSegment(normalized) ||
+          _isDocumentUrl(normalized) ||
+          _isStaticAsset(normalized)) {
+        continue;
+      }
       final hasFormat = v.format != null && v.format!.isNotEmpty;
       // 结构化数据、og:video 与手动粘贴明确声明为视频，无需依赖 URL 扩展名
       final trusted = const {'jsonld', 'og', 'manual'}.contains(v.source);
@@ -538,6 +556,23 @@ class VideoDetector {
       result.add(v.url == normalized ? v : v.copyWith(url: normalized));
     }
     return result;
+  }
+
+  /// 网页/接口文档类地址不是视频直链（无论识别来源是否可信）
+  static bool _isDocumentUrl(String url) {
+    final uri = Uri.tryParse(url);
+    final path = (uri?.path ?? url).toLowerCase();
+    return RegExp(r'\.(html?|php|aspx?|jsp|shtml|xhtml|json|xml)(\?|#|$)')
+        .hasMatch(path);
+  }
+
+  /// 图片、脚本、字体等静态资源不是视频
+  static bool _isStaticAsset(String url) {
+    final uri = Uri.tryParse(url);
+    final path = (uri?.path ?? url).toLowerCase();
+    return RegExp(
+            r'\.(css|js|mjs|png|jpe?g|webp|gif|svg|ico|bmp|woff2?|ttf|eot|txt|pdf|zip|rar)(\?|#|$)')
+        .hasMatch(path);
   }
 
   static bool _isNoise(String url) {

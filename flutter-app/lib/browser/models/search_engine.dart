@@ -117,7 +117,6 @@ class SearchEngine {
           searchUrlTemplate: 'https://www.google.com/search?q={query}',
           suggestionUrlTemplate:
               'https://suggestqueries.google.com/complete/search?client=firefox&q={query}',
-          isDefault: true,
           enabled: true,
           sortOrder: 1,
           icon: 'G',
@@ -127,6 +126,7 @@ class SearchEngine {
           name: '百度',
           searchUrlTemplate: 'https://www.baidu.com/s?wd={query}',
           suggestionUrlTemplate: 'https://suggestion.baidu.com/su?wd={query}',
+          isDefault: true,
           enabled: true,
           sortOrder: 2,
           icon: '百',

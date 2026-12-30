@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import '../models/bookmark.dart';
 import '../models/history.dart';
 import '../models/search_engine.dart';
 import '../models/video.dart';
+import '../providers/browser_dependencies.dart';
 import '../providers/browser_home_provider.dart';
 import '../providers/browser_init_provider.dart';
 import '../providers/browser_settings_provider.dart';
@@ -28,7 +30,8 @@ class BrowserHomeScreen extends ConsumerStatefulWidget {
   ConsumerState<BrowserHomeScreen> createState() => _BrowserHomeScreenState();
 }
 
-class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
+class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _inputCtrl = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   List<String> _suggestions = [];
@@ -39,6 +42,7 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
       ref.read(browserInitProvider);
       await Future.wait([
@@ -54,6 +58,17 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
       }
     });
     _inputCtrl.addListener(_updateSuggestions);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // 从后台返回时重新判定 VPN / Google 可达性，无 VPN 自动回落百度
+      ref.read(searchReachabilityProvider).invalidate();
+      unawaited(
+        ref.read(searchEngineProvider.notifier).syncAutoDefault(force: true),
+      );
+    }
   }
 
   Future<void> _updateSuggestions() async {
@@ -76,6 +91,7 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _inputCtrl.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -127,12 +143,14 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
     final defaultEngine = home.defaultEngine;
     final palette = AppPalette.of(context);
 
+    final searching = _showSuggestions && _suggestions.isNotEmpty;
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: _buildAppBar(context, home.activeDownloads, palette),
-      body: Stack(
-        children: [
-          NotificationListener<ScrollNotification>(
+      body: SafeArea(
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => _focusNode.unfocus(),
+          child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
               final scrolled = notification.metrics.pixels > 4;
               if (scrolled != _scrolled && mounted) {
@@ -141,121 +159,118 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
               return false;
             },
             child: ListView(
+              key: const PageStorageKey('browser_home_list'),
               padding: const EdgeInsets.fromLTRB(
                 AppTokens.screenPadding,
-                kToolbarHeight + 16,
+                AppTokens.spaceLg,
                 AppTokens.screenPadding,
-                32,
+                40,
               ),
               children: [
-                _buildSearchBox(settings.autocompleteEnabled),
-                const SizedBox(height: AppTokens.spaceLg),
-                _buildEngineSwitcher(engines, defaultEngine),
-                if (home.searchHistory.isNotEmpty) ...[
-                  const SizedBox(height: AppTokens.spaceXxl),
-                  _buildSearchHistory(home.searchHistory),
-                ],
-                const SizedBox(height: AppTokens.sectionGap),
-                AppSectionHeader(
-                  title: '常用网站',
-                  actionLabel: '全部书签',
-                  onAction: () => Navigator.pushNamed(context, '/browser/bookmarks'),
-                ),
-                const SizedBox(height: AppTokens.headerGap),
-                if (home.quickSites.isEmpty)
-                  BrowserEmptyState(
-                    icon: Icons.bookmark_border,
-                    title: '还没有常用网站',
-                    subtitle: '添加书签后会以图标网格展示在这里',
-                    action: AppButton(
-                      label: '添加常用网站',
-                      variant: AppButtonVariant.tonal,
-                      small: true,
-                      onPressed: () => Navigator.pushNamed(context, '/browser/bookmarks'),
-                    ),
-                  )
-                else
-                  _buildFrequentGrid(home.quickSites),
-                const SizedBox(height: AppTokens.sectionGap),
-                const AppSectionHeader(title: '快捷入口'),
-                const SizedBox(height: AppTokens.headerGap),
-                _buildQuickEntries(),
-                const SizedBox(height: AppTokens.sectionGap),
-                AppSectionHeader(
-                  title: '标签',
-                  actionLabel: '管理',
-                  onAction: () => Navigator.pushNamed(context, '/browser/tags'),
-                ),
-                const SizedBox(height: AppTokens.headerGap),
-                if (home.tags.isEmpty)
-                  const BrowserEmptyState(
-                    icon: Icons.label_outline,
-                    title: '暂无标签',
-                    subtitle: '在书签管理中可为书签创建标签',
-                    compact: true,
-                  )
-                else
-                  Wrap(
-                    spacing: AppTokens.spaceSm,
-                    runSpacing: AppTokens.spaceSm,
-                    children: home.tags.map((tag) {
-                      final color = AppPalette.parseHex(tag.color);
-                      return AppChip(
-                        label: tag.name,
-                        icon: Icons.label_outlined,
-                        color: color,
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          '/browser/bookmarks',
-                          arguments: BrowserBookmarksArgs(tagId: tag.id),
-                        ),
-                      );
-                    }).toList(),
+                _buildSearchHero(palette),
+                if (searching) ...[
+                  const SizedBox(height: AppTokens.spaceMd),
+                  _buildSuggestionsOverlay(settings.autocompleteEnabled),
+                ] else ...[
+                  const SizedBox(height: AppTokens.spaceLg + 4),
+                  _buildEngineSwitcher(engines, defaultEngine, settings.autoDefaultEngine),
+                  if (home.searchHistory.isNotEmpty) ...[
+                    const SizedBox(height: AppTokens.sectionGap),
+                    _buildSearchHistory(home.searchHistory),
+                  ],
+                  _sectionGap(),
+                  AppSectionHeader(
+                    title: '常用网站',
+                    actionLabel: '全部书签',
+                    onAction: () => Navigator.pushNamed(context, '/browser/bookmarks'),
                   ),
-                const SizedBox(height: AppTokens.sectionGap),
-                AppSectionHeader(
-                  title: '最近访问',
-                  actionLabel: '查看全部',
-                  onAction: () => Navigator.pushNamed(context, '/browser/history'),
-                ),
-                const SizedBox(height: AppTokens.headerGap),
-                if (home.recentVisits.isEmpty)
-                  const BrowserEmptyState(
-                    icon: Icons.history,
-                    title: '暂无浏览记录',
-                    subtitle: '访问网页后会自动保存在本机',
-                    compact: true,
-                  )
-                else
-                  ...home.recentVisits.take(6).map(
-                        (item) => _buildRecentTile(item),
-                      ),
-                const SizedBox(height: AppTokens.sectionGap),
-                AppSectionHeader(
-                  title: '视频收藏',
-                  actionLabel: '更多',
-                  onAction: () => Navigator.pushNamed(context, '/browser/history'),
-                ),
-                const SizedBox(height: AppTokens.headerGap),
-                if (home.favoriteVideos.isEmpty)
-                  const BrowserEmptyState(
-                    icon: Icons.video_library_outlined,
-                    title: '暂无收藏视频',
-                    subtitle: '浏览网页识别视频后可点击收藏',
-                    compact: true,
-                  )
-                else
-                  _buildFavoriteVideos(home.favoriteVideos),
+                  const SizedBox(height: AppTokens.headerGap),
+                  if (home.quickSites.isEmpty)
+                    _compactHint(Icons.bookmark_border, '添加书签后，常用网站会出现在这里')
+                  else
+                    _buildFrequentGrid(home.quickSites),
+                  _sectionGap(),
+                  const AppSectionHeader(title: '快捷入口'),
+                  const SizedBox(height: AppTokens.headerGap),
+                  _buildQuickEntries(),
+                  if (home.tags.isNotEmpty) ...[
+                    _sectionGap(),
+                    AppSectionHeader(
+                      title: '标签',
+                      actionLabel: '管理',
+                      onAction: () => Navigator.pushNamed(context, '/browser/tags'),
+                    ),
+                    const SizedBox(height: AppTokens.headerGap),
+                    Wrap(
+                      spacing: AppTokens.spaceSm,
+                      runSpacing: AppTokens.spaceSm,
+                      children: home.tags.map((tag) {
+                        final color = AppPalette.parseHex(tag.color);
+                        return AppChip(
+                          label: tag.name,
+                          icon: Icons.label_outlined,
+                          color: color,
+                          onTap: () => Navigator.pushNamed(
+                            context,
+                            '/browser/bookmarks',
+                            arguments: BrowserBookmarksArgs(tagId: tag.id),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                  if (home.recentVisits.isNotEmpty) ...[
+                    _sectionGap(),
+                    AppSectionHeader(
+                      title: '最近访问',
+                      actionLabel: '查看全部',
+                      onAction: () => Navigator.pushNamed(context, '/browser/history'),
+                    ),
+                    const SizedBox(height: AppTokens.headerGap),
+                    ...home.recentVisits.take(6).map(_buildRecentTile),
+                  ],
+                  if (home.favoriteVideos.isNotEmpty) ...[
+                    _sectionGap(),
+                    AppSectionHeader(
+                      title: '视频收藏',
+                      actionLabel: '更多',
+                      onAction: () => Navigator.pushNamed(context, '/browser/history'),
+                    ),
+                    const SizedBox(height: AppTokens.headerGap),
+                    _buildFavoriteVideos(home.favoriteVideos),
+                  ],
+                ],
               ],
             ),
           ),
-          if (_showSuggestions && _suggestions.isNotEmpty)
-            Positioned(
-              left: AppTokens.screenPadding,
-              right: AppTokens.screenPadding,
-              top: kToolbarHeight + 16 + AppTokens.searchHeight + 4,
-              child: _buildSuggestionsOverlay(settings.autocompleteEnabled),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionGap() => const SizedBox(height: AppTokens.sectionGap);
+
+  Widget _compactHint(IconData icon, String text) {
+    final palette = AppPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spaceMd,
+        vertical: AppTokens.spaceLg,
+      ),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(AppTokens.radiusControl),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: AppTokens.iconMd, color: palette.textTertiary),
+          const SizedBox(width: AppTokens.spaceSm),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textTertiary),
             ),
+          ),
         ],
       ),
     );
@@ -267,25 +282,28 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
     AppPalette palette,
   ) {
     return AppBar(
-      title: const Text('浏览器'),
+      toolbarHeight: 56,
+      centerTitle: false,
+      titleSpacing: AppTokens.screenPadding,
+      title: Text(
+        '浏览器',
+        style: TextStyle(
+          fontSize: AppTokens.textTitleLg,
+          fontWeight: AppTokens.weightSemiBold,
+          color: palette.textPrimary,
+        ),
+      ),
       flexibleSpace: ClipRect(
-        child: AnimatedContainer(
-          duration: AppTokens.motionNormal,
-          curve: AppTokens.motionCurve,
-          color: _scrolled
-              ? palette.glass
-              : palette.background.withValues(alpha: 0.0),
-          child: BackdropFilter(
-            filter: _scrolled
-                ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
-                : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-            child: AnimatedContainer(
-              duration: AppTokens.motionNormal,
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: _scrolled ? palette.border : Colors.transparent,
-                  ),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: AnimatedContainer(
+            duration: AppTokens.motionNormal,
+            curve: AppTokens.motionCurve,
+            decoration: BoxDecoration(
+              color: _scrolled ? palette.glass : Colors.transparent,
+              border: Border(
+                bottom: BorderSide(
+                  color: _scrolled ? palette.border : Colors.transparent,
                 ),
               ),
             ),
@@ -314,36 +332,77 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
     );
   }
 
-  Widget _buildSearchBox(bool autocomplete) {
-    return AppTextField(
-      controller: _inputCtrl,
-      focusNode: _focusNode,
-      height: AppTokens.searchHeight,
-      hintText: '搜索关键词或输入网址',
-      prefixIcon: Icons.search,
-      keyboardType: TextInputType.url,
-      textInputAction: TextInputAction.search,
-      onSubmitted: (_) => _submit(),
-      suffix: Padding(
-        padding: const EdgeInsets.only(right: AppTokens.spaceSm),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_inputCtrl.text.isNotEmpty)
-              AppIconButton(
-                icon: Icons.close,
-                size: 32,
-                iconSize: 18,
-                tooltip: '清空输入',
-                onPressed: () {
-                  _inputCtrl.clear();
-                  _focusNode.requestFocus();
-                },
-              ),
-            const SizedBox(width: AppTokens.spaceXs),
-            _buildSubmitButton(),
-          ],
+  Widget _buildSearchHero(AppPalette palette) {
+    final focused = _focusNode.hasFocus;
+    return AnimatedContainer(
+      duration: AppTokens.motionFast,
+      curve: AppTokens.motionCurve,
+      height: 56,
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.spaceLg,
+        0,
+        AppTokens.spaceSm,
+        0,
+      ),
+      decoration: BoxDecoration(
+        color: palette.surfaceElevated,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: focused ? palette.primary : palette.border,
+          width: focused ? 1.3 : 1,
         ),
+        boxShadow: AppTokens.shadows(
+          palette.shadowBase,
+          raised: focused,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.search_rounded,
+            size: 21,
+            color: focused ? palette.primary : palette.textTertiary,
+          ),
+          const SizedBox(width: AppTokens.spaceMd),
+          Expanded(
+            child: TextField(
+              controller: _inputCtrl,
+              focusNode: _focusNode,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.search,
+              style: TextStyle(
+                fontSize: AppTokens.textBody,
+                color: palette.textPrimary,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                hintText: '搜索或输入网址',
+                hintStyle: TextStyle(
+                  fontSize: AppTokens.textBody,
+                  color: palette.textTertiary,
+                ),
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ),
+          if (_inputCtrl.text.isNotEmpty)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              padding: EdgeInsets.zero,
+              tooltip: '清空输入',
+              icon: Icon(Icons.close, size: 17, color: palette.textTertiary),
+              onPressed: () {
+                _inputCtrl.clear();
+                _focusNode.requestFocus();
+              },
+            ),
+          const SizedBox(width: AppTokens.spaceXs),
+          _buildSubmitButton(),
+        ],
       ),
     );
   }
@@ -457,54 +516,93 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
   Widget _buildEngineSwitcher(
     List<SearchEngine> engines,
     SearchEngine? defaultEngine,
+    bool autoDefaultEngine,
   ) {
     final palette = AppPalette.of(context);
-    return Stack(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 40,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            itemCount: engines.length,
-            separatorBuilder: (_, __) => const SizedBox(width: AppTokens.spaceSm),
-            itemBuilder: (_, index) {
-              final engine = engines[index];
-              final selected = engine.id == defaultEngine?.id;
-              return AppChip(
-                label: engine.name,
-                selected: selected,
-                checkmark: selected,
-                compact: true,
-                leading: _engineMark(engine, selected, palette),
-                onTap: () async {
-                  await ref.read(searchEngineProvider.notifier).setDefault(engine.id);
-                  await ref.read(browserHomeProvider.notifier).load();
-                },
-              );
-            },
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppTokens.spaceSm),
+          child: Row(
+            children: [
+              Text(
+                '搜索引擎',
+                style: TextStyle(
+                  fontSize: AppTokens.textCaption,
+                  color: palette.textTertiary,
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceSm),
+              if (autoDefaultEngine)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.primarySoft,
+                    borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+                  ),
+                  child: Text(
+                    '随网络自动',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: palette.primaryText,
+                      fontWeight: AppTokens.weightMedium,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
-        // 右侧渐隐遮罩，提示可横向滑动
-        Positioned(
-          right: 0,
-          top: 0,
-          bottom: 0,
-          width: 24,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    palette.background.withValues(alpha: 0),
-                    palette.background,
-                  ],
+        Stack(
+          children: [
+            SizedBox(
+              height: 38,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                itemCount: engines.length,
+                separatorBuilder: (_, __) => const SizedBox(width: AppTokens.spaceSm),
+                itemBuilder: (_, index) {
+                  final engine = engines[index];
+                  final selected = engine.id == defaultEngine?.id;
+                  return AppChip(
+                    label: engine.name,
+                    selected: selected,
+                    checkmark: selected,
+                    compact: true,
+                    leading: _engineMark(engine, selected, palette),
+                    onTap: () async {
+                      await ref.read(searchEngineProvider.notifier).setDefault(engine.id);
+                      await ref.read(browserHomeProvider.notifier).load();
+                    },
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 24,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        palette.background.withValues(alpha: 0),
+                        palette.background,
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ],
     );
@@ -744,7 +842,6 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
       const MapEntry('书签', Icons.bookmark_border): () => Navigator.pushNamed(context, '/browser/bookmarks'),
       const MapEntry('浏览历史', Icons.history): () => Navigator.pushNamed(context, '/browser/history'),
       const MapEntry('下载管理', Icons.download_outlined): () => Navigator.pushNamed(context, '/browser/downloads'),
-      const MapEntry('Google 打不开？', Icons.help_outline): () => _showGoogleFallback(),
     };
     return SizedBox(
       height: 44,
@@ -983,45 +1080,4 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen> {
     );
   }
 
-  /// Google 不可访问时的兜底：切换百度、重试、复制链接、系统浏览器打开
-  Future<void> _showGoogleFallback() async {
-    final keyword = _inputCtrl.text.trim();
-    final engines = ref.read(searchEngineProvider);
-    final google = engines.firstWhere(
-      (e) => e.id == 'google',
-      orElse: () => SearchEngine.defaults()[0],
-    );
-    final query = keyword.isEmpty ? '测试' : keyword;
-    final googleUrl = google.buildSearchUrl(query);
-    final actions = <MapEntry<String, IconData>, VoidCallback>{
-      const MapEntry('切换到百度', Icons.swap_horiz): () async {
-        await ref.read(searchEngineProvider.notifier).setDefault('baidu');
-        await ref.read(browserHomeProvider.notifier).load();
-        if (keyword.isNotEmpty) await _submit(keyword);
-      },
-      const MapEntry('重试 Google', Icons.refresh): () => _openUrl(googleUrl),
-      const MapEntry('复制搜索链接', Icons.copy): () => BrowserFallback.copyLink(googleUrl),
-      const MapEntry('用系统浏览器打开', Icons.open_in_browser): () =>
-          BrowserFallback.openInSystemBrowser(googleUrl),
-    };
-    if (!mounted) return;
-    await AppBottomSheet.show(
-      context,
-      title: 'Google 访问受限时可选择',
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppTokens.spaceLg, 0, AppTokens.spaceLg, AppTokens.spaceLg,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: actions.entries
-              .map((e) => _sheetAction(e.key.value, e.key.key, () {
-                    Navigator.pop(context);
-                    e.value();
-                  }))
-              .toList(),
-        ),
-      ),
-    );
-  }
 }

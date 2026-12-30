@@ -98,16 +98,11 @@ class BrowserUrlParser {
   static String? inferMediaFormat(String url) {
     final uri = Uri.tryParse(url);
     final path = (uri?.path ?? url).toLowerCase();
-    if (path.contains('.m3u8')) return 'm3u8';
-    if (path.contains('.mp4')) return 'mp4';
-    if (path.contains('.m4v')) return 'm4v';
-    if (path.contains('.webm')) return 'webm';
-    if (path.contains('.mov')) return 'mov';
-    if (path.contains('.mkv')) return 'mkv';
-    if (path.contains('.ogv')) return 'ogv';
-    if (path.contains('.flv')) return 'flv';
-    if (path.contains('.m4s')) return 'm4s';
-    if (path.contains('.ts')) return 'ts';
+    // 仅按路径末尾扩展名判断，避免 .html/.tsx/.js 等页面或脚本误判为视频
+    final ext = RegExp(r'\.(m3u8|mp4|m4v|webm|mov|mkv|ogv|flv|m4s|ts)$')
+        .firstMatch(path)
+        ?.group(1);
+    if (ext != null) return ext;
     // 部分站点把格式放在查询参数中（如 ?format=mp4 / ?mime=video/mp4）
     final query = (uri?.query ?? '').toLowerCase();
     final paramFormat = RegExp(r'(?:format|mime|type)=[^&]*?(mp4|m4v|webm|mkv|mov|m3u8|ogv|flv)')

@@ -23,6 +23,13 @@ class TabManagerProvider extends StateNotifier<TabManagerState> {
     return state.tabs.isEmpty ? null : state.tabs.last;
   }
 
+  BrowserTab? tab(String id) {
+    for (final tab in state.tabs) {
+      if (tab.id == id) return tab;
+    }
+    return null;
+  }
+
   Future<void> restore() async {
     final tabs = await _dao.getTabs();
     if (tabs.isEmpty) {

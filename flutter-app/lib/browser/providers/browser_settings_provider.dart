@@ -10,6 +10,9 @@ class BrowserSettingsProvider extends StateNotifier<BrowserSettings> {
 
   final BrowserDao _dao;
 
+  /// 只读访问当前设置（避免在外部直接读取受保护的 state）
+  BrowserSettings get current => state;
+
   Future<void> load() async {
     state = await _dao.getSettings();
   }
