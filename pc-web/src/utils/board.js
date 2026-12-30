@@ -1253,7 +1253,26 @@ export function normalizeBoard(input) {
     }
     edges.push(edge)
   }
-  return { v: 1, type: input.type === 'flow' ? 'flow' : 'mind', nodes, edges, settings: normalizeBoardSettings(input.settings) }
+  const result = { v: 1, type: input.type === 'flow' ? 'flow' : 'mind', nodes, edges, settings: normalizeBoardSettings(input.settings) }
+  // 文档内画板视图状态（可选）：pinned 表示用户已手动调整位置/画布，按保存坐标展示；pan 为画布平移
+  const rawView = input.view && typeof input.view === 'object' ? input.view : null
+  if (rawView) {
+    const view = {}
+    if (rawView.pinned === true) view.pinned = true
+    const rawPan = rawView.pan && typeof rawView.pan === 'object' ? rawView.pan : null
+    if (rawPan) {
+      const px = Number(rawPan.x)
+      const py = Number(rawPan.y)
+      if (Number.isFinite(px) && Number.isFinite(py) && (px || py)) {
+        view.pan = {
+          x: Math.max(-100000, Math.min(100000, Math.round(px * 100) / 100)),
+          y: Math.max(-100000, Math.min(100000, Math.round(py * 100) / 100)),
+        }
+      }
+    }
+    if (Object.keys(view).length) result.view = view
+  }
+  return result
 }
 
 export function parseBoard(text) {

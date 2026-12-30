@@ -172,7 +172,7 @@ export const FX_EFFECTS = [
 ]
 
 export const FX_PARAM_DEFAULTS = {
-  trail: { length: 90, life: 0.55, style: 'line' },
+  trail: { length: 90, life: 0.2, style: 'line' },
   spotlight: { radius: 80, intensity: 25, feather: 60, mask: 0, scope: 'scope' },
   click: {
     rings: 1,

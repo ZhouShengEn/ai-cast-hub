@@ -58,6 +58,15 @@ describe('画板数据与结构操作', () => {
     expect(board.edges).toHaveLength(0)
     expect(board.type).toBe('flow')
   })
+
+  it('视图状态：解析保留画布平移/手动定位标记，默认画板不产生 view 字段', () => {
+    const plain = parseBoard(serializeBoard(createBoard('mind')))
+    expect(plain.view).toBeUndefined()
+    const withView = parseBoard(JSON.stringify({ ...createBoard('mind'), view: { pinned: true, pan: { x: -48.4, y: 30.2 } } }))
+    expect(withView.view).toEqual({ pinned: true, pan: { x: -48.4, y: 30.2 } })
+    const zeroPan = parseBoard(JSON.stringify({ ...createBoard('mind'), view: { pan: { x: 0, y: 0 } } }))
+    expect(zeroPan.view).toBeUndefined()
+  })
 })
 
 describe('画板布局与渲染', () => {

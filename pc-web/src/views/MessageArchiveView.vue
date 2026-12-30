@@ -1607,20 +1607,25 @@ function markEntering(id) {
 }
 
 async function download(id) {
+  let url = ''
   try {
     const blob = await archiveApi.downloadFile(id)
     const inMsg = msgFiles({ fileId: id })[0]
     const name = (inMsg && inMsg.fileName !== '文件' && inMsg.fileName) || fileById(id)?.name || 'download'
-    const url = URL.createObjectURL(blob)
+    url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
     a.download = name
+    a.rel = 'noopener'
+    a.style.display = 'none'
     document.body.appendChild(a)
     a.click()
     a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    // 移动端浏览器开始下载较慢，延长 Blob URL 生命周期避免提前释放导致下载失败
+    setTimeout(() => { if (url) { try { URL.revokeObjectURL(url) } catch (_) {} } }, 60000)
     flash('已开始下载')
   } catch (err) {
+    if (url) { try { URL.revokeObjectURL(url) } catch (_) {} }
     flash('下载失败：' + err.message, true)
   }
 }
@@ -1677,6 +1682,35 @@ async function copyText() {
     flash('复制失败，请手动选择文字复制', true)
   }
 }
+/** 把任意图片 Blob 统一转为 PNG：Chrome 的异步剪贴板只接受 image/png（JPEG 直接写入会报 not supported） */
+async function blobToPng(blob) {
+  if (!blob) throw new Error('图片内容为空')
+  if ((blob.type || '').toLowerCase() === 'image/png') return blob
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('图片解析失败'))
+      el.src = url
+    })
+    const width = img.naturalWidth || img.width
+    const height = img.naturalHeight || img.height
+    if (!width || !height) throw new Error('图片尺寸无效')
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('画布不可用')
+    ctx.drawImage(img, 0, 0, width, height)
+    const png = await new Promise((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('转换为 PNG 失败'))), 'image/png')
+    })
+    return png
+  } finally {
+    try { URL.revokeObjectURL(url) } catch (_) {}
+  }
+}
 /** 复制图片：可直接粘贴到聊天窗口、文档等（浏览器需支持剪贴板写入） */
 async function copyImages() {
   const msg = menu.value.message
@@ -1690,7 +1724,8 @@ async function copyImages() {
     const payloads = []
     for (const f of items.slice(0, 1)) {
       const blob = await archiveApi.downloadFile(f.id)
-      payloads.push(new ClipboardItem({ [blob.type || 'image/png']: blob }))
+      const png = await blobToPng(blob)
+      payloads.push(new ClipboardItem({ 'image/png': png }))
     }
     await navigator.clipboard.write(payloads)
     flash('图片已复制，可直接粘贴')

@@ -1017,7 +1017,7 @@ export function useDarkroomFx() {
     const sig = colors.sig
     const acc = colors.acc
     const p = fxParamsOf('trail')
-    const lifeMs = clamp(numOr(p.life, 0.55), 0.2, 2) * 1000
+    const lifeMs = clamp(numOr(p.life, 0.2), 0.2, 2) * 1000
     const length = clamp(numOr(p.length, 90), 20, 200)
     const style = p.style || 'line'
     ctx.clearRect(0, 0, W, H)
@@ -1412,7 +1412,7 @@ export function useDarkroomFx() {
     const fieldStyle = fieldStyleOf(fxParamsOf('field'))
     // 引力轨道为持续动画（公转/漂浮），保持常驻绘制；散漫粒子仍按需唤醒
     const ambientField = eff.field && fieldStyle === 'orbit'
-    const trailLifeMs = clamp(numOr(fxParamsOf('trail').life, 0.55), 0.2, 2) * 1000
+    const trailLifeMs = clamp(numOr(fxParamsOf('trail').life, 0.2), 0.2, 2) * 1000
     const trailAlive = eff.trail && trail.length > 1 && t - trail[trail.length - 1].t < trailLifeMs + 60
     if (!eff.active || ((t > until) && !ambientField && !trailAlive) || document.hidden || darkroom.themeSwitching) {
       clearCanvases()
@@ -1585,7 +1585,7 @@ export function useDarkroomFx() {
     updateSpotlight(ev.target, ev.x, ev.y, eff)
     if (eff.active) {
       const cfg = PERF_LEVELS[darkroom.perfLevel || 'balanced'] || PERF_LEVELS.balanced
-      const lifeMs = eff.trail ? clamp(numOr(fxParamsOf('trail').life, 0.55), 0.2, 2) * 1000 : 0
+      const lifeMs = eff.trail ? clamp(numOr(fxParamsOf('trail').life, 0.2), 0.2, 2) * 1000 : 0
       wake(Math.max(cfg.idle || 320, lifeMs + 80))
     }
   }

@@ -126,7 +126,7 @@
         </div>
       </div>
 
-      <p class="mt-1.5 sm:mt-2 text-[10px] sm:text-[11px] text-gray-300 shrink-0 text-center px-2">轻点画面关闭 · Ctrl + 滚轮缩放 · 放大后可拖拽平移 · Esc 关闭</p>
+      <p class="mt-1.5 sm:mt-2 text-[10px] sm:text-[11px] text-gray-300 shrink-0 text-center px-2">双指捏合缩放 · 轻点画面关闭 · Ctrl + 滚轮缩放 · 放大后可拖拽平移 · Esc 关闭</p>
     </div>
   </Teleport>
 </template>
@@ -164,6 +164,9 @@ let dragState = null
 let observer = null
 /** 轻点关闭检测状态（触屏轻点画面 / 遮罩关闭；拖动平移、裁剪框选不关闭） */
 let tapState = null
+/** 多指触控：双指捏合缩放 */
+const activePointers = new Map()
+let pinchState = null
 
 function trackUrl(url) {
   if (url) ownedUrls.push(url)
@@ -254,6 +257,8 @@ function resetState() {
   dragging.value = false
   dragState = null
   tapState = null
+  activePointers.clear()
+  pinchState = null
 }
 
 function initFromProps() {
@@ -364,9 +369,66 @@ function onRootPointerDown(e) {
   if (!props.open) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   if (isUiTarget(e.target)) return
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (activePointers.size >= 2) {
+    tapState = null
+    if (!cropMode.value && !processing.value) startPinch()
+    return
+  }
   tapState = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false }
 }
+function startPinch() {
+  const pts = [...activePointers.values()]
+  const stage = stageEl.value
+  if (pts.length < 2 || !stage) return
+  const rect = stage.getBoundingClientRect()
+  const a = pts[0]
+  const b = pts[1]
+  const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const cx = rect.left + rect.width / 2
+  const cy = rect.top + rect.height / 2
+  pinchState = {
+    startDist: dist,
+    startZoom: zoom.value,
+    rect,
+    cx,
+    cy,
+    anchorX: ((mid.x - cx) - panX.value) / zoom.value,
+    anchorY: ((mid.y - cy) - panY.value) / zoom.value,
+  }
+  dragging.value = true
+  dragState = null
+}
+function updatePinch() {
+  if (!pinchState) return
+  const pts = [...activePointers.values()]
+  if (pts.length < 2) return
+  const [a, b] = pts
+  const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const st = pinchState
+  const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, st.startZoom * (dist / st.startDist)))
+  zoom.value = Math.round(nextZoom * 100) / 100
+  if (zoom.value <= 1) {
+    panX.value = 0
+    panY.value = 0
+  } else {
+    panX.value = (mid.x - st.cx) - st.anchorX * zoom.value
+    panY.value = (mid.y - st.cy) - st.anchorY * zoom.value
+  }
+}
+function endPinch() {
+  if (!pinchState) return
+  pinchState = null
+  if (!dragState) dragging.value = false
+}
 function onRootPointerUp(e) {
+  activePointers.delete(e.pointerId)
+  if (pinchState) {
+    endPinch()
+    return
+  }
   if (!tapState || e.pointerId !== tapState.id) return
   const st = tapState
   tapState = null
@@ -383,7 +445,9 @@ function onRootPointerUp(e) {
   // 鼠标：点击遮罩空白处关闭（点击图片/舞台不关闭，避免误触）
   if (e.target === e.currentTarget) close()
 }
-function onRootPointerCancel() {
+function onRootPointerCancel(e) {
+  activePointers.delete(e.pointerId)
+  if (pinchState) endPinch()
   tapState = null
 }
 
@@ -431,6 +495,7 @@ async function rotate(delta) {
 function onStagePointerDown(e) {
   if (!props.open) return
   if (isUiTarget(e.target)) return
+  if (activePointers.size >= 2 || pinchState) return
   if (cropMode.value) {
     startCropSelection(e)
     return
@@ -450,6 +515,14 @@ function onStagePointerDown(e) {
   if (e.cancelable) e.preventDefault()
 }
 function onWindowPointerMove(e) {
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  }
+  if (pinchState) {
+    updatePinch()
+    if (e.cancelable) e.preventDefault()
+    return
+  }
   if (tapState && e.pointerId === tapState.id) {
     if (Math.hypot(e.clientX - tapState.x, e.clientY - tapState.y) > 10) tapState.moved = true
   }
@@ -465,6 +538,11 @@ function onWindowPointerMove(e) {
   }
 }
 function onWindowPointerUp(e) {
+  activePointers.delete(e.pointerId)
+  if (pinchState) {
+    endPinch()
+    return
+  }
   if (!dragState) return
   if (dragState.pointerId != null && e.pointerId !== dragState.pointerId) return
   if (dragState.mode === 'pan') {

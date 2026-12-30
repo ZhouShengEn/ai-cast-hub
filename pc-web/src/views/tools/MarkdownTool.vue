@@ -1677,6 +1677,7 @@ const BOARD_CLIPBOARD_PREFIX = 'AICAST_BOARD_CLIPBOARD:'
 let boardClipboard = null
 let boardClipboardArmed = false
 let savedEditorRange = null
+let boardEditorScrollSnap = null
 const rowBlock = ref(null)
 const rowBlockTag = ref('')
 const rowMode = ref('line')
@@ -4456,16 +4457,46 @@ const INLINE_BOARD_ZOOM_MAX = 2.6
 const INLINE_SVG_NS = 'http://www.w3.org/2000/svg'
 let inlineBoardCleanup = null
 
-/** 为自动布局的画板补齐显式坐标，确保文档内拖动后位置可稳定持久化 */
-function positionedInlineBoard(board) {
+/** 画板已保存的画布平移量（未平移时为 0,0） */
+function boardViewPan(board) {
+  const p = board?.view?.pan
+  const x = Number(p?.x)
+  const y = Number(p?.y)
+  return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 }
+}
+
+/**
+ * 为自动布局的画板补齐显式坐标：
+ * 1. 默认（未手动调整过）图形按画布可用区域居中展示；
+ * 2. 用户拖动过图形 / 连线 / 画布（view.pinned）后按保存的变更坐标展示，不再重新居中。
+ */
+function positionedInlineBoard(board, boardEl = null, fixedViewBox = '') {
   if (!board?.nodes?.length) return board
-  const layout = layoutBoard(board)
+  const explicit = board.nodes.every((n) => Number.isFinite(Number(n.x)) && Number.isFinite(Number(n.y)))
+  const pinned = board.view?.pinned === true && explicit
+  const minRawX = explicit ? Math.min(...board.nodes.map((n) => Number(n.x) || 0)) : 0
+  const minRawY = explicit ? Math.min(...board.nodes.map((n) => Number(n.y) || 0)) : 0
+  // 坐标落入画布外（如向左/上拖出负坐标）时归一化回左上安全原点，避免图形被裁掉
+  const origin = !explicit || minRawX < 0 || minRawY < 0 ? { x: 24, y: 24 } : { x: minRawX, y: minRawY }
+  const layout = layoutBoard(board, explicit ? { fixedOrigin: origin } : {})
+  if (!layout.nodes.length) return board
   const byId = new Map(layout.nodes.map((n) => [n.id, n]))
+  let offX = 0
+  let offY = 0
+  if (!pinned) {
+    const canvas = inlineBoardCanvasSize(boardEl, fixedViewBox)
+    const minX = Math.min(...layout.nodes.map((n) => n.x))
+    const maxX = Math.max(...layout.nodes.map((n) => n.x + n.w))
+    const minY = Math.min(...layout.nodes.map((n) => n.y))
+    const maxY = Math.max(...layout.nodes.map((n) => n.y + n.h))
+    offX = Math.round((canvas.w - (maxX - minX)) / 2 - minX)
+    offY = Math.round((canvas.h - (maxY - minY)) / 2 - minY)
+  }
   return {
     ...board,
     nodes: board.nodes.map((n) => {
       const l = byId.get(n.id)
-      return l ? { ...n, x: l.x, y: l.y, w: l.w, h: l.h } : { ...n }
+      return l ? { ...n, x: l.x + offX, y: l.y + offY, w: l.w, h: l.h } : { ...n }
     }),
   }
 }
@@ -4603,9 +4634,13 @@ function renderInlineBoard(boardEl, board, selectedId = '', fixedViewBox = '', f
   if (!boardEl || !board) return
   if (!boardEl.dataset.fxMarker) boardEl.dataset.fxMarker = `b${Math.random().toString(36).slice(2, 7)}`
   // 拖拽/缩放锁定期间取消布局归一化位移（原点=当前最小坐标），让图形严格跟随鼠标 1:1
-  const zeroOrigin = fixedScale > 0 && board.nodes?.length
-    ? { x: Math.min(...board.nodes.map((n) => Number(n.x) || 0)), y: Math.min(...board.nodes.map((n) => Number(n.y) || 0)) }
-    : fixedOrigin || undefined
+  const nodeMin = board.nodes?.length
+    ? {
+        x: Math.min(...board.nodes.map((n) => Number(n.x) || 0)),
+        y: Math.min(...board.nodes.map((n) => Number(n.y) || 0)),
+      }
+    : null
+  const zeroOrigin = fixedScale > 0 && nodeMin ? nodeMin : (fixedOrigin || nodeMin || undefined)
   const active = inlineBoard.el === boardEl
   const canvas = inlineBoardCanvasSize(boardEl, fixedViewBox)
   const svgHtml = boardSvg(board, {
@@ -4641,8 +4676,11 @@ function renderInlineBoard(boardEl, board, selectedId = '', fixedViewBox = '', f
       svg.style.height = `${pxH}px`
       svg.dataset.baseVb = vbStr
       svg.style.transform = ''
-      // 右键平移：viewBox 位移（画布背景随视口延展，始终连贯）
-      if (!fixedViewBox && active) applyInlineBoardPan(svg, inlineBoard.pan, zoomScale)
+      // 平移：viewBox 位移（画布背景随视口延展，始终连贯）；未选中的画板按已保存平移量展示
+      if (!fixedViewBox) {
+        const viewPan = active ? inlineBoard.pan : boardViewPan(board)
+        applyInlineBoardPan(svg, viewPan, zoomScale)
+      }
     }
     if (active && inlineBoard.guides?.length) renderInlineBoardGuides(svg, inlineBoard.guides)
   }
@@ -4668,7 +4706,7 @@ function upgradeInlineBoards(root) {
     let parsed = null
     try { parsed = parseBoard(raw) } catch (_) { parsed = null }
     if (!parsed) continue
-    const board = positionedInlineBoard(parsed)
+    const board = positionedInlineBoard(parsed, boardEl)
     if (!board) continue
     renderInlineBoard(boardEl, board, '')
   }
@@ -4697,10 +4735,10 @@ function selectInlineBoardBlank(boardEl) {
   if (inlineBoard.el && inlineBoard.el !== boardEl) clearInlineBoardSelection()
   const first = inlineBoard.el !== boardEl
   inlineBoard.el = boardEl
-  inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
   if (first) {
     inlineBoard.zoom = 1
-    inlineBoard.pan = { x: 0, y: 0 }
+    inlineBoard.pan = boardViewPan(inlineBoard.board)
     inlineBoard.markerId = `b${Math.random().toString(36).slice(2, 7)}`
   }
   const hadSelection = !!inlineBoard.selectedId || inlineBoard.selectedEdgeIndex >= 0
@@ -4716,12 +4754,15 @@ function startInlineBoardRightPan(boardEl, event) {
   if (inlineBoard.el && inlineBoard.el !== boardEl) clearInlineBoardSelection()
   if (inlineBoard.el !== boardEl) {
     inlineBoard.el = boardEl
-    inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+    inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
     inlineBoard.zoom = 1
-    inlineBoard.pan = { x: 0, y: 0 }
+    inlineBoard.pan = boardViewPan(inlineBoard.board)
     inlineBoard.markerId = `b${Math.random().toString(36).slice(2, 7)}`
   }
-  if (!inlineBoard.board) inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  if (!inlineBoard.board) {
+    inlineBoard.board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
+    inlineBoard.pan = boardViewPan(inlineBoard.board)
+  }
   const start = { x: event.clientX, y: event.clientY, px: inlineBoard.pan.x, py: inlineBoard.pan.y, moved: false }
   const onMove = (e) => {
     if (!boardEl.isConnected) return
@@ -4746,6 +4787,18 @@ function startInlineBoardRightPan(boardEl, event) {
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
     inlineBoardCleanup = null
+    if (start.moved && boardEl.isConnected && inlineBoard.el === boardEl && inlineBoard.board) {
+      // 画布平移按用户拖动后的位置持久化（pinned：后续渲染不再重新居中）
+      const prevView = inlineBoard.board.view && typeof inlineBoard.board.view === 'object' ? inlineBoard.board.view : {}
+      const pan = { x: Math.round(Number(inlineBoard.pan.x) || 0), y: Math.round(Number(inlineBoard.pan.y) || 0) }
+      const view = { ...prevView, pinned: true }
+      if (pan.x || pan.y) view.pan = pan
+      else delete view.pan
+      inlineBoard.board = { ...inlineBoard.board, view }
+      boardEl.setAttribute('data-board', serializeBoard(inlineBoard.board))
+      renderInlineBoard(boardEl, inlineBoard.board, inlineBoard.selectedId)
+      syncAfterRowChange(boardEl)
+    }
   }
   inlineBoardCleanup = onUp
   window.addEventListener('pointermove', onMove)
@@ -4773,7 +4826,7 @@ function onInlineBoardWheel(event) {
 
 function startInlineBoardDrag(boardEl, nodeEl, event) {
   if (readOnly.value) return
-  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
   if (!board) return
   const nodeId = nodeEl?.getAttribute('data-node-id') || ''
   const node = board.nodes.find((n) => String(n.id) === nodeId)
@@ -4783,7 +4836,7 @@ function startInlineBoardDrag(boardEl, nodeEl, event) {
   if (inlineBoard.el && inlineBoard.el !== boardEl) clearInlineBoardSelection()
   if (inlineBoard.el !== boardEl) {
     inlineBoard.zoom = 1
-    inlineBoard.pan = { x: 0, y: 0 }
+    inlineBoard.pan = boardViewPan(board)
     inlineBoard.markerId = `b${Math.random().toString(36).slice(2, 7)}`
   }
   inlineBoard.el = boardEl
@@ -4882,6 +4935,8 @@ function startInlineBoardDrag(boardEl, nodeEl, event) {
     inlineBoard.guides = []
     inlineBoardCleanup = null
     if (d?.moved && inlineBoard.el?.isConnected && inlineBoard.board) {
+      // 标记为已手动调整：保存变更后的位置，重新渲染时不再自动居中
+      inlineBoard.board = { ...inlineBoard.board, view: { ...(inlineBoard.board.view || {}), pinned: true } }
       inlineBoard.el.setAttribute('data-board', serializeBoard(inlineBoard.board))
       renderInlineBoard(inlineBoard.el, inlineBoard.board, inlineBoard.selectedId, '', d.fixedOrigin, d.scale)
       syncAfterRowChange(inlineBoard.el)
@@ -4896,7 +4951,7 @@ function startInlineBoardDrag(boardEl, nodeEl, event) {
 /** 文档内选中连接线并拖拽折线路径（调整 pathOffset；轻点仅选中并高亮） */
 function startInlineBoardEdgeDrag(boardEl, edgeIndex, event) {
   if (readOnly.value) return
-  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
   if (!board) return
   const idx = Number(edgeIndex)
   const edge = (board.edges || [])[idx]
@@ -4906,7 +4961,7 @@ function startInlineBoardEdgeDrag(boardEl, edgeIndex, event) {
   if (inlineBoard.el && inlineBoard.el !== boardEl) clearInlineBoardSelection()
   if (inlineBoard.el !== boardEl) {
     inlineBoard.zoom = 1
-    inlineBoard.pan = { x: 0, y: 0 }
+    inlineBoard.pan = boardViewPan(board)
     inlineBoard.markerId = `b${Math.random().toString(36).slice(2, 7)}`
   }
   inlineBoard.el = boardEl
@@ -5012,6 +5067,7 @@ function startInlineBoardEdgeDrag(boardEl, edgeIndex, event) {
     inlineBoard.guides = []
     inlineBoardCleanup = null
     if (d?.moved && inlineBoard.el?.isConnected && inlineBoard.board) {
+      inlineBoard.board = { ...inlineBoard.board, view: { ...(inlineBoard.board.view || {}), pinned: true } }
       inlineBoard.el.setAttribute('data-board', serializeBoard(inlineBoard.board))
       renderInlineBoard(inlineBoard.el, inlineBoard.board, '', '', d.fixedOrigin, d.scale)
       syncAfterRowChange(inlineBoard.el)
@@ -5026,7 +5082,7 @@ function startInlineBoardEdgeDrag(boardEl, edgeIndex, event) {
 /** 选中连线后拖拽端点重新连接图形（与画板编辑器端点重连同语义） */
 function startInlineBoardReconnect(boardEl, edgeIndex, end, event) {
   if (readOnly.value) return
-  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+  const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
   if (!board) return
   const idx = Number(edgeIndex)
   const edge = (board.edges || [])[idx]
@@ -5034,6 +5090,7 @@ function startInlineBoardReconnect(boardEl, edgeIndex, end, event) {
   event.preventDefault()
   event.stopPropagation?.()
   hideBoardMenu()
+  inlineBoard.pan = boardViewPan(board)
   inlineBoard.el = boardEl
   inlineBoard.board = board
   inlineBoard.selectedId = ''
@@ -5086,6 +5143,7 @@ function startInlineBoardReconnect(boardEl, edgeIndex, end, event) {
     inlineBoard.reconnect = null
     inlineBoardCleanup = null
     if (r?.previewId && inlineBoard.el?.isConnected && inlineBoard.board) {
+      inlineBoard.board = { ...inlineBoard.board, view: { ...(inlineBoard.board.view || {}), pinned: true } }
       boardEl.setAttribute('data-board', serializeBoard(inlineBoard.board))
       renderInlineBoard(boardEl, inlineBoard.board, '', '', r.fixedOrigin, r.scale)
       syncAfterRowChange(boardEl)
@@ -5099,6 +5157,7 @@ function startInlineBoardReconnect(boardEl, edgeIndex, end, event) {
 
 function openBoardEditor(boardEl, anchorAfter = null) {
   const ed = editorRef.value
+  boardEditorScrollSnap = captureDocScroll()
   savedEditorRange = null
   try {
     const sel = window.getSelection()
@@ -5117,11 +5176,40 @@ function openBoardEditor(boardEl, anchorAfter = null) {
   boardEditor.open = true
 }
 
-/** 画板关闭 / 应用后恢复文档焦点与光标，避免回到文档无可编辑光标 */
+/** 画板关闭 / 应用后恢复文档焦点与光标，避免回到文档无可编辑光标；全程不改变文档滚动位置避免跳转 */
+function captureDocScroll() {
+  const ed = editorRef.value
+  let scroller = null
+  try { scroller = ed?.closest?.('[data-md-scroll]') || null } catch (_) { scroller = null }
+  return {
+    scroller,
+    top: scroller ? scroller.scrollTop : 0,
+    left: scroller ? scroller.scrollLeft : 0,
+    winX: typeof window !== 'undefined' ? window.scrollX : 0,
+    winY: typeof window !== 'undefined' ? window.scrollY : 0,
+  }
+}
+
+function restoreDocScroll(snap) {
+  if (!snap) return
+  if (snap.scroller?.isConnected) {
+    if (snap.scroller.scrollTop !== snap.top) snap.scroller.scrollTop = snap.top
+    if (snap.scroller.scrollLeft !== snap.left) snap.scroller.scrollLeft = snap.left
+  }
+  if (typeof window !== 'undefined' && (window.scrollX !== snap.winX || window.scrollY !== snap.winY)) {
+    try { window.scrollTo(snap.winX, snap.winY) } catch (_) { /* 忽略滚动恢复异常 */ }
+  }
+}
+
 function focusEditorWithCaret(preferEl = null) {
   const ed = editorRef.value
   if (!ed) return
-  ed.focus()
+  const scrollSnap = captureDocScroll()
+  try { ed.focus({ preventScroll: true }) } catch (_) { ed.focus() }
+  const finish = () => {
+    restoreDocScroll(scrollSnap)
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => restoreDocScroll(scrollSnap))
+  }
   let target = preferEl && ed.contains(preferEl) ? preferEl : null
   if (!target && savedEditorRange) {
     try {
@@ -5134,6 +5222,7 @@ function focusEditorWithCaret(preferEl = null) {
       if (cur && cur.anchorNode && ed.contains(cur.anchorNode)) {
         savedEditorRange = null
         ed.dataset.lastBoardFocus = '1'
+        finish()
         return
       }
     } catch (_) { /* 忽略选区恢复异常 */ }
@@ -5168,6 +5257,7 @@ function focusEditorWithCaret(preferEl = null) {
     } catch (_) { /* 忽略 */ }
   }
   ed.dataset.lastBoardFocus = '1'
+  finish()
 }
 
 function restoreEditorFocusAfterBoard(preferEl = null) {
@@ -5187,6 +5277,8 @@ function onBoardEditorClose() {
   boardEditor.open = false
   boardEditor.target = null
   boardEditor.anchorAfter = null
+  restoreDocScroll(boardEditorScrollSnap)
+  boardEditorScrollSnap = null
   restoreEditorFocusAfterBoard()
 }
 
@@ -5197,8 +5289,17 @@ function buildBoardElement(board) {
   el.setAttribute('contenteditable', 'false')
   el.setAttribute('data-board', serializeBoard(board))
   // 单一容器内渲染 SVG：与画板编辑器同款电流流线，默认 1:1 尺寸（不再拉伸占满文档宽度）
+  // 默认图形按画布居中展示；已手动调整过的画板（view.pinned）按保存坐标展示
   const canvas = inlineBoardCanvasSize(null)
-  el.innerHTML = boardSvg(board, { exactSize: true, scale: 1, markerId: `b${Math.random().toString(36).slice(2, 7)}`, themed: true, fx: true, canvasW: canvas.w, canvasH: canvas.h, edgeHit: true })
+  const renderBoard = positionedInlineBoard(board, null)
+  const nodes = renderBoard?.nodes || []
+  const fixedOrigin = nodes.length
+    ? {
+        x: Math.min(...nodes.map((n) => Number(n.x) || 0)),
+        y: Math.min(...nodes.map((n) => Number(n.y) || 0)),
+      }
+    : undefined
+  el.innerHTML = boardSvg(renderBoard, { exactSize: true, scale: 1, markerId: `b${Math.random().toString(36).slice(2, 7)}`, themed: true, fx: true, canvasW: canvas.w, canvasH: canvas.h, edgeHit: true, fixedOrigin })
   const svg = el.querySelector('svg')
   if (svg) {
     const vb = svg.getAttribute('viewBox')?.split(' ').map(Number)
@@ -5246,6 +5347,8 @@ function applyBoard(board) {
   if (!ed || !board?.nodes?.length) {
     boardEditor.target = null
     boardEditor.anchorAfter = null
+    restoreDocScroll(boardEditorScrollSnap)
+    boardEditorScrollSnap = null
     restoreEditorFocusAfterBoard()
     return
   }
@@ -5283,6 +5386,8 @@ function applyBoard(board) {
   boardEditor.target = null
   boardEditor.anchorAfter = null
   syncFromEditorImmediate()
+  restoreDocScroll(boardEditorScrollSnap)
+  boardEditorScrollSnap = null
   restoreEditorFocusAfterBoard(focusEl)
 }
 
@@ -6597,6 +6702,19 @@ function resetTablePickerHover() {
   tablePicker.cols = 3
 }
 
+/** 在插入的块级模块后确保存在一个空段落：下一行可点击出现光标（自动换行），避免标题/列表/引用/代码块/高亮块后无法继续输入 */
+function ensureTrailingEditableParagraph(node) {
+  const ed = editorRef.value
+  if (!ed || !node || node.parentNode !== ed) return null
+  const isEditableP = node.tagName === 'P' && !node.querySelector('img,.md-board,.md-doc-table,.md-mermaid')
+  if (isEditableP) return node.nextElementSibling
+  if (node.nextElementSibling) return node.nextElementSibling
+  const tail = document.createElement('p')
+  tail.innerHTML = '<br>'
+  node.insertAdjacentElement('afterend', tail)
+  return tail
+}
+
 function insertRowBlock(kind, rows, cols) {
   const ed = editorRef.value
   const block = rowInsertMenu.block
@@ -6604,7 +6722,13 @@ function insertRowBlock(kind, rows, cols) {
   if (!ed || !block || !block.isConnected || !ed.contains(block)) return
   if (kind === 'board') {
     const anchor = rowInsertAnchor(block)
-    openBoardEditor(null, anchor)
+    const base = anchor && ed.contains(anchor) ? anchor : block
+    // 默认即插入真实画板（无需再点「插入画板」按钮确认），随后打开画板编辑器
+    const created = insertBoardAt(base, true)
+    if (created) {
+      openBoardEditor(created)
+      flashNotice('已插入画板并打开编辑')
+    }
     return
   }
   if (kind === 'image') {
@@ -6647,6 +6771,7 @@ function insertRowBlock(kind, rows, cols) {
       })
     }
   }
+  ensureTrailingEditableParagraph(nodes[nodes.length - 1])
   syncAfterRowChange(created.focus)
   hideRowBar()
 }
@@ -6677,6 +6802,7 @@ function insertImageAfterRow(block) {
           if (anchor?.parentNode) anchor.insertAdjacentElement('afterend', p)
           else editorRef.value.appendChild(p)
         }
+        ensureTrailingEditableParagraph(p)
         syncAfterRowChange(p)
         flashNotice('已插入图片')
       }
@@ -6735,7 +6861,7 @@ function onEditorContextMenu(event) {
     const nodeEl = target.closest?.('.board-node')
     if (nodeEl) {
       clearSelectedBoard()
-      const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+      const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
       if (board) {
         inlineBoard.el = boardEl
         inlineBoard.board = board
@@ -6753,7 +6879,7 @@ function onEditorContextMenu(event) {
     // 空白处右击：仅当已选中画布内某个图形时显示菜单，否则不展示
     const selected = inlineBoard.el === boardEl ? inlineBoard.selectedId : ''
     if (!selected) { hideBoardMenu(); return }
-    const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''))
+    const board = positionedInlineBoard(parseBoard(boardEl.getAttribute('data-board') || ''), boardEl)
     if (!board || !board.nodes?.some((n) => String(n.id) === String(selected))) { hideBoardMenu(); return }
     inlineBoard.board = board
     renderInlineBoard(boardEl, board, selected)

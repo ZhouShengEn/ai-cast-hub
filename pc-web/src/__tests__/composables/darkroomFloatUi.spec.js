@@ -278,6 +278,13 @@ describe('第七轮贴形光粒子四方向消散 / 无行程面板 / 快捷键�
     expect(boardJs).toContain('board-edge-handles')
     expect(boardJs).toContain('selectedEdgeIndex')
     expect(boardJs).toContain('canvasW')
+    // 第十九轮：文档内画板默认居中 / 拖拽平移后按变更位置展示 / 插入即落盘且不跳滚动 / 模块后自动换行
+    expect(mdVue).toContain('function boardViewPan(')
+    expect(mdVue).toContain('pinned: true')
+    expect(mdVue).toContain('function captureDocScroll(')
+    expect(mdVue).toContain('preventScroll: true')
+    expect(mdVue).toContain('function ensureTrailingEditableParagraph(')
+    expect(boardJs).toContain('rawView.pinned === true')
   })
 })
 
@@ -664,5 +671,88 @@ describe('第十七轮：会话拖拽/右键菜单 + 跨页续传与全格式预
     expect(fxJs).toContain('document.createDocumentFragment()')
     expect(shellVue).toContain('function slipTrailStroke(')
     expect(shellVue).toContain('if (x < -80 || x > vw + 80 || y < -80 || y > vh + 80) continue')
+  })
+})
+
+describe('第十九轮：移动端菜单/弹层适配与 PC 端细节修复（静态断言）', () => {
+  const read = (rel) => fs.readFileSync(path.resolve(src, rel), 'utf8')
+  it('移动端菜单：点击一级菜单仅在屏内展开二级菜单、小屏去除星尘坍缩、点击外部才关闭', () => {
+    expect(shellVue).toContain('function updateMobileSubPos(')
+    expect(shellVue).toContain("position: 'fixed'")
+    expect(shellVue).toContain('mobileSubPos.value = null')
+    expect(shellVue).toContain('if (isMobileViewport()) return')
+    expect(shellVue).toContain("const inRail = !!t.closest('[data-darkroom-rail]')")
+    // 小屏二级菜单以 top 偏移替代 translateY(-50%)，避免 transform 成为 fixed 子元素包含块导致错位
+    expect(themeCss).toContain('top: calc(50% + 20px - 255px); transform: none;')
+    expect(themeCss).toContain('.darkroom-root .rail-sub.is-mobile')
+    expect(themeCss).toContain('overscroll-behavior: contain')
+  })
+  it('朴素主题抽屉：不透明背景、遮罩与层叠、安全区与关闭按钮', () => {
+    const layoutVue = read('layout/MainLayout.vue')
+    expect(layoutVue).toContain('plain-drawer')
+    expect(layoutVue).toContain('plain-mask')
+    expect(layoutVue).toContain('drawer-mobile-head')
+    expect(layoutVue).toContain('background-color: #1e293b !important;')
+    expect(layoutVue).toContain('env(safe-area-inset-bottom, 0px)')
+  })
+  it('移动端弹层与页面：HTTP 发送按钮换行、磁力历史弹窗独立滚动、PDF 预览层级与下载', () => {
+    const httpVue = read('views/HttpToolView.vue')
+    expect(httpVue).toContain('flex: 1 0 100%;')
+    expect(httpVue).toContain('min-height: 42px;')
+    const magnetVue = read('views/tools/MagnetTool.vue')
+    expect(magnetVue).toContain('magnet-history-list')
+    expect(magnetVue).toContain('max-height: min(82dvh, calc(100dvh - 24px))')
+    expect(magnetVue).toContain('overscroll-behavior: contain;')
+    const previewVue = read('components/common/FilePreviewModal.vue')
+    expect(previewVue).toContain('z-[2000]')
+    expect(previewVue).toContain('100dvh')
+    const archiveVue = read('views/MessageArchiveView.vue')
+    expect(archiveVue).toContain('}, 60000)')
+  })
+  it('图片预览双指捏合缩放与聊天气泡移动端收起次要参数', () => {
+    const imgVue = read('components/common/ImagePreviewModal.vue')
+    expect(imgVue).toContain('function startPinch(')
+    expect(imgVue).toContain('function updatePinch(')
+    expect(imgVue).toContain('activePointers')
+    const chatVue = read('components/chat/ChatPanel.vue')
+    expect(chatVue).toContain('data-toggle-chat-tools')
+    expect(chatVue).toContain('mobileToolsOpen')
+  })
+  it('消息留存复制图片统一转 PNG 写入剪贴板', () => {
+    const archiveVue = read('views/MessageArchiveView.vue')
+    expect(archiveVue).toContain('async function blobToPng(')
+    expect(archiveVue).toContain("new ClipboardItem({ 'image/png': png })")
+    expect(archiveVue).not.toContain("new ClipboardItem({ [mime]: blob })")
+  })
+})
+
+
+describe('第二十轮：移除主题切换引导特效 / 品牌 favicon / 拖尾默认寿命', () => {
+  const read = (rel) => fs.readFileSync(path.resolve(src, rel), 'utf8')
+  it('不再渲染「点此切换主题」流光胶囊组件与样式，且不残留引导定位脚本', () => {
+    expect(shellVue).not.toContain('点此切换主题')
+    expect(shellVue).not.toContain('theme-hint')
+    expect(shellVue).not.toContain('scheduleHintPosition')
+    expect(themeCss).not.toContain('theme-hint')
+    // 其余引导状态仍保留（自动淡出与只展示一次）
+    expect(shellVue).toContain('function dismissHint()')
+    expect(shellVue).toContain('function ensureHintTimer()')
+  })
+  it('favicon 使用顶栏 brand-mark 图标（深底圆角 + 三根青色竖条）', () => {
+    const root = path.resolve(src, '..')
+    const html = fs.readFileSync(path.resolve(root, 'index.html'), 'utf8')
+    expect(html).toContain('rel="icon"')
+    expect(html).toContain('/favicon.svg')
+    const svg = fs.readFileSync(path.resolve(root, 'public/favicon.svg'), 'utf8')
+    expect(svg).toContain('<svg')
+    expect(svg).toContain('#00f0d4')
+    expect((svg.match(/<rect /g) || []).length).toBe(4) // 1 个圆角底 + 3 根竖条
+  })
+  it('鼠标拖尾寿命默认 0.2s（引擎兜底一致）', () => {
+    const fxParams = read('utils/fxParams.js')
+    expect(fxParams).toContain("trail: { length: 90, life: 0.2, style: 'line' }")
+    const fxJs = read('composables/useDarkroomFx.js')
+    expect(fxJs).toContain("numOr(fxParamsOf('trail').life, 0.2)")
+    expect(fxJs).not.toContain("numOr(fxParamsOf('trail').life, 0.55)")
   })
 })

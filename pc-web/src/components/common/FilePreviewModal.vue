@@ -3,12 +3,12 @@
     <Transition name="fp-fade">
       <div
         v-if="open"
-        class="fixed inset-0 z-[90] flex flex-col bg-black/75 backdrop-blur-sm"
+        class="file-preview-root fixed inset-0 z-[2000] flex flex-col bg-black/75 backdrop-blur-sm"
         data-file-preview
         @click.self="$emit('close')"
       >
         <!-- 顶栏 -->
-        <div class="flex items-center gap-2 px-3 py-2.5 bg-surface-900/95 text-white shrink-0">
+        <div class="file-preview-bar flex items-center gap-2 px-3 py-2.5 bg-surface-900/95 text-white shrink-0">
           <FileTypeIcon v-if="file" :name="file.name" :mime-type="file.mimeType" size="sm" />
           <div class="flex-1 min-w-0">
             <p class="text-sm truncate" :title="file?.name">{{ file?.name || '预览' }}</p>
@@ -143,7 +143,7 @@ async function renderPdf(blob) {
   pdfTruncated.value = doc.numPages > PDF_PAGE_LIMIT
   pdfPages.value = Math.min(doc.numPages, PDF_PAGE_LIMIT)
   await nextTick()
-  const width = Math.min(900, (bodyEl.value?.clientWidth || 600) - 32)
+  const width = Math.max(240, Math.min(900, (bodyEl.value?.clientWidth || window.innerWidth || 600) - 32))
   for (let pageNo = 1; pageNo <= pdfPages.value; pageNo += 1) {
     const canvas = bodyEl.value?.querySelector(`[data-pdf-page="${pageNo}"]`)
     if (!canvas) break
@@ -211,5 +211,19 @@ onUnmounted(release)
 .fp-fade-enter-from,
 .fp-fade-leave-to {
   opacity: 0;
+}
+.file-preview-root {
+  height: 100dvh;
+  max-height: 100dvh;
+}
+.file-preview-bar {
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+@media (max-width: 640px) {
+  .file-preview-bar {
+    padding-bottom: 10px;
+  }
 }
 </style>

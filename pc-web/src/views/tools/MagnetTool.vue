@@ -324,15 +324,22 @@
 
     <!-- ==================== 下载历史弹窗 ==================== -->
     <Teleport to="body">
-      <div v-if="historyOpen" class="fixed inset-0 z-[70] flex items-center justify-center p-4">
+      <div
+        v-if="historyOpen"
+        class="magnet-history-overlay fixed inset-0 z-[2000] flex items-center justify-center"
+        role="dialog"
+        aria-modal="true"
+        aria-label="下载历史"
+        @click.self="historyOpen = false"
+      >
         <div class="absolute inset-0 bg-black/50" @click="historyOpen = false"></div>
-        <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[82vh] flex flex-col overflow-hidden">
-          <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-surface-100">
-            <div>
+        <div class="magnet-history-panel relative bg-white rounded-2xl shadow-xl w-full max-w-4xl flex flex-col overflow-hidden">
+          <div class="magnet-history-head flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-4 border-b border-surface-100">
+            <div class="min-w-0">
               <h2 class="font-semibold text-surface-900">下载历史</h2>
               <p class="text-xs text-gray-500 mt-0.5">历史记录保存在服务端，共 {{ tasks.length }} 条（最多保留 100 条）</p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 class="tool-btn-sm-danger"
@@ -345,34 +352,34 @@
             </div>
           </div>
 
-          <div class="flex-1 overflow-y-auto p-4">
+          <div class="magnet-history-list flex-1 min-h-0 overflow-y-auto p-3 sm:p-4">
             <div v-if="!tasks.length" class="py-12 text-center text-sm text-gray-400">暂无下载历史</div>
             <div v-else class="space-y-2">
               <div
                 v-for="(task, taskIndex) in tasks"
                 :key="`history-${task.id}`"
-                class="flex flex-wrap items-start justify-between gap-3 p-3 rounded-xl border border-surface-200"
+                class="magnet-history-item flex flex-wrap items-start justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-surface-200"
               >
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span class="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-md bg-surface-100 text-[11px] font-semibold text-gray-500">#{{ taskIndex + 1 }}</span>
                     <span class="px-2 py-0.5 rounded-full border text-[11px] font-medium shrink-0" :class="statusMeta(task).cls">
                       {{ statusMeta(task).label }}
                     </span>
-                    <span class="text-sm font-medium text-surface-900 truncate">{{ taskTitle(task) }}</span>
+                    <span class="magnet-history-title text-sm font-medium text-surface-900 break-words min-w-0">{{ taskTitle(task) }}</span>
                   </div>
                   <div class="mt-1 text-[11px] text-gray-500 space-y-0.5">
-                    <div class="font-mono truncate" :title="task.infoHash">
+                    <div class="font-mono break-all" :title="task.infoHash">
                       {{ task.infoHash }} · {{ formatSize(task.totalLength || task.downloaded) }} · {{ percent(task.progress) }}%
                     </div>
-                    <div>
+                    <div class="break-words">
                       创建：{{ formatTime(task.createdAt) }}
                       <span v-if="task.finishedAt"> · 结束：{{ formatTime(task.finishedAt) }}</span>
                     </div>
                     <div v-if="task.error" class="text-red-500 break-words">{{ task.error }}</div>
                   </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="magnet-history-actions flex items-center gap-2 flex-wrap shrink-0">
                   <button v-if="isActive(task)" type="button" class="tool-btn-sm" @click="pauseTask(task)">暂停</button>
                   <button
                     v-if="task.status === 'paused' || task.status === 'error' || task.status === 'interrupted'"
@@ -977,3 +984,93 @@ onUnmounted(() => {
 </script>
 
 <style scoped src="./tools-ui.css"></style>
+
+<style scoped>
+/* 下载历史弹窗：固定视口居中、独立列表滚动、安全区适配、移动端条目纵向排布 */
+.magnet-history-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top, 0px)) 12px max(12px, env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+.magnet-history-panel {
+  position: relative;
+  z-index: 1;
+  max-height: min(82dvh, calc(100dvh - 24px));
+  background-color: var(--panel, #ffffff) !important;
+  color: var(--text, #0f172a);
+  border: 1px solid var(--line-strong, rgba(148, 163, 184, 0.35));
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.45);
+}
+.magnet-history-head {
+  flex: 0 0 auto;
+  min-height: 0;
+  background-color: var(--panel, #ffffff);
+}
+.magnet-history-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong, #cbd5e1) transparent;
+}
+.magnet-history-list::-webkit-scrollbar { width: 6px; }
+.magnet-history-list::-webkit-scrollbar-thumb {
+  background: var(--line-strong, #cbd5e1);
+  border-radius: 3px;
+}
+.magnet-history-item {
+  background-color: var(--panel, #ffffff);
+  border-color: var(--line-strong, #e2e8f0);
+}
+.magnet-history-title { line-height: 1.35; }
+
+@media (max-width: 640px) {
+  .magnet-history-overlay {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .magnet-history-panel {
+    width: 100%;
+    max-height: calc(100dvh - max(24px, env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px) + 16px));
+    border-radius: 16px;
+  }
+  .magnet-history-head {
+    padding: 12px 14px;
+  }
+  .magnet-history-head > div:last-child {
+    width: 100%;
+  }
+  .magnet-history-head .tool-btn-sm,
+  .magnet-history-head .tool-btn-sm-danger {
+    flex: 1 1 0;
+    min-height: 38px;
+  }
+  .magnet-history-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px;
+  }
+  .magnet-history-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--line, rgba(148, 163, 184, 0.22));
+  }
+  .magnet-history-actions .tool-btn-sm,
+  .magnet-history-actions .tool-btn-sm-primary,
+  .magnet-history-actions .tool-btn-sm-danger {
+    min-height: 38px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+</style>

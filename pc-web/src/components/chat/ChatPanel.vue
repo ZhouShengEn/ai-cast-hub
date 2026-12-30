@@ -19,23 +19,24 @@
 
     <!-- 中间：消息区（手机上与左侧列表二选一显示，各自占满整行） -->
     <div v-show="!isMobile || !showSidebar" class="flex-1 flex flex-col min-w-0">
-      <!-- 顶部工具栏：小屏自动换行，避免模型配置挤压重叠 -->
-      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 sm:px-4 py-2 border-b border-gray-100 bg-white shrink-0">
-        <div class="flex items-center gap-2 min-w-0">
+      <!-- 顶部工具栏：桌面端一行排布；小屏折叠次要参数，优先保证消息区高度 -->
+      <div class="chat-toolbar flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 sm:px-4 py-1.5 sm:py-2 border-b border-gray-100 bg-white shrink-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <!-- 对话列表已收起时，在顶部保留展开按钮；收起按钮已移到列表内新建对话旁 -->
           <button
             v-if="!showSidebar"
-            class="w-8 h-8 rounded flex items-center justify-center hover:bg-gray-100 text-gray-500 shrink-0"
+            class="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-gray-100 text-gray-500 shrink-0"
             title="展开对话列表"
+            aria-label="展开对话列表"
             data-toggle-conversations
             @click="showSidebar = true"
           >▸</button>
-          <h2 class="text-sm font-semibold text-gray-700 truncate max-w-[120px] sm:max-w-[200px]" data-chat-title>
+          <h2 class="text-sm font-semibold text-gray-700 truncate max-w-[84px] sm:max-w-[200px]" data-chat-title>
             {{ store.activeConversation?.title || 'AI 对话' }}
           </h2>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+        <div class="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
           <ModelSelector
             :models="models"
             :selected-model="store.effectiveModel"
@@ -46,6 +47,25 @@
             @open="handleModelDropdownOpen"
             @refresh="refreshModels"
           />
+          <button
+            v-if="isMobile"
+            type="button"
+            class="chat-tools-toggle h-9 px-2.5 rounded-lg border border-gray-300 text-xs text-gray-600 hover:bg-surface-50 active:bg-surface-100 flex items-center gap-1 shrink-0"
+            :aria-expanded="mobileToolsOpen"
+            aria-controls="chat-toolbar-more"
+            data-toggle-chat-tools
+            @click="mobileToolsOpen = !mobileToolsOpen"
+          >
+            ⚙ {{ mobileToolsOpen ? '收起' : '参数' }}
+          </button>
+        </div>
+
+        <div
+          id="chat-toolbar-more"
+          class="chat-toolbar-more flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto"
+          :class="isMobile && !mobileToolsOpen ? 'hidden' : ''"
+          data-chat-toolbar-more
+        >
           <ChatParams
             :context-window="store.config.contextWindow"
             :max-context="currentModelMaxContext"
@@ -66,7 +86,7 @@
             >{{ configuredProviders.length }}</span>
           </button>
           <button
-            class="w-8 h-8 rounded flex items-center justify-center hover:bg-gray-100 text-gray-500 relative shrink-0"
+            class="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-gray-100 text-gray-500 relative shrink-0"
             data-toggle-token
             @click="showTokenUsage = !showTokenUsage"
             title="Token 用量"
@@ -75,14 +95,14 @@
           </button>
           <div class="relative shrink-0" data-chat-bg-menu>
             <button
-              class="w-8 h-8 rounded flex items-center justify-center hover:bg-gray-100 text-gray-500"
+              class="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-gray-100 text-gray-500"
               data-chat-bg-toggle
               title="对话背景"
               @click="bgMenuOpen = !bgMenuOpen"
             >🎨</button>
             <div
               v-if="bgMenuOpen"
-              class="absolute right-0 top-9 z-40 w-36 rounded-xl border border-gray-200 bg-white shadow-lg p-1.5"
+              class="absolute right-0 top-10 z-40 w-36 rounded-xl border border-gray-200 bg-white shadow-lg p-1.5"
               data-chat-bg-picker
             >
               <div class="px-2 py-1 text-[10px] text-gray-400">背景与气泡配色</div>
@@ -119,6 +139,7 @@
           </div>
         </div>
       </div>
+      <!-- /chat-toolbar-more 结束位置：上面的背景选择器结构保持不变 -->
 
       <!-- Token 用量面板（可折叠） -->
       <div v-if="showTokenUsage" class="px-4 py-2 bg-white border-b border-gray-100">
@@ -236,6 +257,8 @@ const ui = useUiStore()
 const isMobile = computed(() => (ui.viewportWidth > 0 ? ui.isMobile : window.innerWidth < 768))
 const showSidebar = ref(!isMobile.value)
 const showTokenUsage = ref(false)
+/** 小屏：模型参数/API Key/背景等次要工具默认折叠，点「参数」展开，优先保证消息区可视高度 */
+const mobileToolsOpen = ref(false)
 const models = ref([])
 const providers = ref([])
 const apiKeys = ref([])
@@ -585,5 +608,19 @@ function scrollToBottom() {
 .slide-leave-to {
   transform: translateX(-100%);
   width: 0;
+}
+@media (max-width: 767px) {
+  .chat-toolbar-more {
+    padding-top: 8px;
+    border-top: 1px solid #f1f5f9;
+    row-gap: 8px;
+  }
+  .chat-toolbar-more :deep(.temp-control) {
+    max-width: 120px;
+  }
+  .chat-toolbar :deep([data-chat-params]) {
+    gap: 8px 12px;
+    width: 100%;
+  }
 }
 </style>

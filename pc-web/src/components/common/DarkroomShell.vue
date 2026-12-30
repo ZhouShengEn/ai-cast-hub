@@ -61,8 +61,8 @@
         <div
           v-if="subItems.length"
           class="rail-sub"
-          :class="{ on: subOpen }"
-          :style="{ '--sub-y': subY + 'px' }"
+          :class="{ on: subOpen, 'is-mobile': isNarrowViewport }"
+          :style="subMenuStyle"
           data-darkroom-sub
         >
           <div class="rail-sub-title">{{ activeTitle }} / 二级指令</div>
@@ -552,42 +552,6 @@
     <!-- 菜单跳转视图切换能量光束（从点击按钮飞向页面标题） -->
     <div v-if="scenePulseOn" :key="scenePulseSeq" class="energy-beam go" :style="scenePulseStyle" data-scene-pulse data-energy-beam aria-hidden="true"></div>
 
-    <!-- 首次访问 / 每次登录成功的新手引导（不拦截任何点击；朴素主题改为主题坞暗房色聚光虚影呼吸闪烁，不展示引导浮层） -->
-    <div
-      v-if="darkroom.welcomeVisible && !hintHidden && !isPlain"
-      class="theme-hint"
-      :class="['hint-' + (darkroom.welcomeKind || 'first-visit'), { 'hint-below': hintBelow }]"
-      :data-hint-kind="darkroom.welcomeKind || 'first-visit'"
-      data-darkroom-welcome
-      aria-hidden="true"
-      role="presentation"
-      aria-label="点击右上角主题按钮切换主题"
-      :style="{ left: hintPos.left, top: hintPos.top }"
-      ref="hintEl"
-    >
-      <div class="theme-hint-capsule">
-        <span class="th-border" aria-hidden="true"></span>
-        <span class="th-sheen" aria-hidden="true"></span>
-        <span class="th-dragon" aria-hidden="true">
-          <i class="th-halo"></i>
-          <svg viewBox="0 0 46 28" fill="none">
-            <path class="th-dr-main" d="M6 21c5-9 11-13 17-10 4 2 3 7-1 8-5 1-8-3-5-7 3-4 12-5 18-2 3 2 5 5 4 8" />
-            <path class="th-dr-spine" d="M10 22c4-5 8-8 13-8 4 0 7 2 10 1 3-1 5-4 7-7" />
-            <path class="th-dr-fin" d="M20 12l-1-5 4 3M28 14l4-4-1 5M35 17l4-1-2 4" />
-            <circle class="th-dr-star" cx="38" cy="6" r="1.8" />
-            <circle class="th-dr-star" cx="9" cy="8" r="1.1" />
-            <path class="th-dr-whisker" d="M9 22l-4 2M12 23l-3 3" />
-          </svg>
-        </span>
-        <span class="theme-hint-text"><b>点此切换主题</b><em>THEME</em></span>
-        <span class="th-dust" aria-hidden="true"><i v-for="n in 7" :key="n" :style="{ '--di': n }"></i></span>
-      </div>
-      <span class="theme-hint-arrow" aria-hidden="true">
-        <i class="th-arrow-tail"></i>
-        <i class="th-arrow-head"></i>
-      </span>
-    </div>
-
     <!-- 悬浮窗消散/聚合光粒子：单 Canvas 批量绘制贴形曲线粒子（60fps 合成，0 布局回流）+ 入口脉冲光环 -->
     <canvas
       v-if="slipFx.groups.length"
@@ -777,9 +741,6 @@ function showThemeToast(key) {
 }
 
 /* 新手/登录引导状态与定位 */
-const hintPos = reactive({ left: '8px', top: '44px' })
-const hintEl = ref(null)
-const hintBelow = ref(false)
 let hintTimer = 0
 const hintHidden = computed(() => darkroom.focusMode || darkroom.boardOpen || themeMenuOpen.value || userMenuOpen.value)
 /* ---------- 朴素主题首访/首登：去除旧引导特效，主题坞展示暗房青绿聚光虚影高亮呼吸闪烁（5s） ---------- */
@@ -970,7 +931,67 @@ function measureDecor() {
 function updateSubY(index) {
   const p = decorPoints.value[index]
   if (p && Number.isFinite(p.y)) subY.value = p.y
+  nextTick(() => updateMobileSubPos())
 }
+
+/* ---------- 小屏二级菜单：固定定位 + 视口高度自适应 + 内部滚动 ---------- */
+const mobileSubPos = ref(null)
+const isNarrowViewport = computed(() => {
+  void viewportTick.value
+  return typeof window !== 'undefined' && window.innerWidth <= 900
+})
+function updateMobileSubPos() {
+  if (!isMobileViewport() || !subOpen.value || !subItems.value.length) {
+    mobileSubPos.value = null
+    return
+  }
+  const stage = stageRef.value || railEl.value?.querySelector('.star-stage')
+  const btns = stage ? [...stage.querySelectorAll('.spine-btn')] : []
+  const btn = btns[hoverIndex.value] || btns.find((b) => b.classList.contains('on'))
+  if (!btn) { mobileSubPos.value = null; return }
+  const rect = btn.getBoundingClientRect()
+  const vh = window.innerHeight || document.documentElement.clientHeight || 0
+  const safeBottom = 12
+  const safeTop = 10
+  const gap = 8
+  const desired = 26 + subItems.value.length * 44 + 12
+  const availBelow = vh - rect.bottom - gap - safeBottom
+  const availAbove = rect.top - gap - safeTop
+  let dir = 'down'
+  if (availBelow < Math.min(desired, 200) && availAbove > availBelow) dir = 'up'
+  const avail = dir === 'up' ? availAbove : availBelow
+  const maxH = Math.max(84, Math.min(desired, avail))
+  mobileSubPos.value = {
+    dir,
+    top: dir === 'up' ? null : Math.round(rect.bottom + gap),
+    bottom: dir === 'up' ? Math.round(vh - rect.top + gap) : null,
+    maxH: Math.round(maxH),
+  }
+}
+const subMenuStyle = computed(() => {
+  const base = { '--sub-y': subY.value + 'px' }
+  if (!isNarrowViewport.value) return base
+  const pos = mobileSubPos.value
+  if (!subOpen.value || !pos) return base
+  return {
+    ...base,
+    '--sub-y': subY.value + 'px',
+    position: 'fixed',
+    left: '10px',
+    right: '10px',
+    width: 'auto',
+    minWidth: '0',
+    maxWidth: 'none',
+    top: pos.dir === 'up' ? 'auto' : pos.top + 'px',
+    bottom: pos.dir === 'up' ? pos.bottom + 'px' : 'auto',
+    maxHeight: pos.maxH + 'px',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    WebkitOverflowScrolling: 'touch',
+    transform: 'none',
+    zIndex: '260',
+  }
+})
 
 let measureRaf = 0
 const shellTimers = new Set()
@@ -1065,6 +1086,15 @@ function syncActive() {
 function go(path, ev) {
   if (path && route.path !== path) triggerScenePulse(ev)
   router.push(path)
+  if (isMobileViewport() && !isPlain.value) {
+    // 小屏非朴素主题：导航后保留菜单栏，仅收起二级菜单，直到点击外部或菜单按钮
+    subOpen.value = false
+    mobileSubPos.value = null
+    const idx = railItems.value.findIndex((m) => m.path === activeNavItem.value?.path)
+    hoverIndex.value = idx
+    scheduleMeasure(320)
+    return
+  }
   railOpen.value = false
   subOpen.value = false
   darkroom.railOpen = false
@@ -1090,6 +1120,7 @@ function closeMobileRail() {
   if (railOpen.value) railStardustFx(true)
   railOpen.value = false
   subOpen.value = false
+  mobileSubPos.value = null
   hoverIndex.value = -1
   darkroom.railOpen = false
   activeModule.value = activeNavItem.value?.path || ''
@@ -1155,27 +1186,41 @@ function openMobileSubMenu(item, ev) {
       measureDecor()
       updateSubY(idx)
       subOpen.value = true
+      updateMobileSubPos()
     })
   }
   subOpen.value = true
+  nextTick(() => updateMobileSubPos())
   startDust()
   scheduleMeasure(360)
 }
 function onModuleClick(item, ev) {
   const kids = item?.children || []
+  const narrow = isMobileViewport()
+  // 小屏非朴素主题：点击一级菜单不跳转，仅展开二级菜单；菜单栏保持展开直到点击外部或菜单按钮
+  if (narrow && !isPlain.value) {
+    if (kids.length) {
+      if (ev?.preventDefault) ev.preventDefault()
+      openMobileSubMenu(item, ev)
+      return
+    }
+    if (item?.path && route.path !== item.path) triggerScenePulse(ev)
+    activeModule.value = item?.path || activeModule.value
+    subOpen.value = false
+    mobileSubPos.value = null
+    return
+  }
   // 非朴素主题：带二级菜单的一级菜单默认进入其首个二级菜单（如「消息」→「消息留存」）
   if (!isPlain.value && kids.length && kids[0]?.path) {
     if (ev?.preventDefault) ev.preventDefault()
     go(kids[0].path, ev)
     return
   }
-  const narrow = isMobileViewport()
   if (!narrow) {
     if (item && item.path && route.path !== item.path) triggerScenePulse(ev)
     subOpen.value = false
     return
   }
-  // 小屏：无二级菜单的一级菜单正常跳转（router-link 默认导航），跳转后收起侧栏
   if (item?.path && route.path !== item.path) triggerScenePulse(ev)
   subOpen.value = false
   railOpen.value = false
@@ -1184,7 +1229,7 @@ function onModuleClick(item, ev) {
   activeModule.value = activeNavItem.value?.path || ''
   scheduleMeasure(320)
 }
-function runSub(item, ev) { if (item?.path) go(item.path, ev); subOpen.value = false }
+function runSub(item, ev) { if (item?.path) go(item.path, ev); subOpen.value = false; mobileSubPos.value = null }
 function togglePlainExpand() {
   darkroom.plainExpanded = !darkroom.plainExpanded
   if (typeof document !== 'undefined') document.documentElement.style.setProperty('--dr-plain-w', darkroom.plainExpanded ? '236px' : '56px')
@@ -1201,6 +1246,7 @@ function toggleMobileRail() {
     nextTick(() => railStardustFx(false))
   } else {
     subOpen.value = false
+    mobileSubPos.value = null
     hoverIndex.value = -1
     activeModule.value = activeNavItem.value?.path || ''
     scheduleMeasure(320)
@@ -1551,14 +1597,12 @@ function openThemeMenu(opts = {}) {
     darkroom.themeMenuOpen = true
     dismissHint()
     playThemeMorphIn(originRect)
-    scheduleHintPosition()
     return
   }
   if (slipped.sat) ensurePanelVisible('sat')
   themeMenuOpen.value = true
   darkroom.themeMenuOpen = true
   dismissHint()
-  scheduleHintPosition()
 }
 function closeThemeMenu(opts = {}) {
   clearThemeHoverTimers()
@@ -1775,6 +1819,8 @@ function triggerScenePulse(ev) {
 /** 菜单（左侧星链导航）展示/隐藏：星尘坍缩粒子沿曲线收束进侧边栏，展示时由侧边栏星尘反向聚合成菜单 */
 function railStardustFx(hidden) {
   if (isPlain.value || darkroom.focusMode || isReducedMotion()) return
+  // 小屏移动端菜单展示/隐藏不做星尘坍缩特效（仅保留桌面端效果）
+  if (isMobileViewport()) return
   const el = panelEl('rail')
   if (!el) return
   const vw = window.innerWidth
@@ -1999,7 +2045,6 @@ function onSearchFocus() {
   searchOpen.value = true
   searchActiveIdx.value = 0
   scheduleDocsLoad(true)
-  scheduleHintPosition()
 }
 function onSearchInput() {
   searchOpen.value = true
@@ -2100,14 +2145,16 @@ function onRailClickCapture(e) {
   if (!item || !kids.length) return
   const firstPath = kids[0]?.path
   if (!firstPath) return
-  // 非朴素主题下点击带二级菜单的一级菜单，默认进入首个二级菜单（消息 → 消息留存）
-  e.preventDefault()
-  e.stopPropagation()
-  // 小屏已处于默认二级菜单页时再次点击：展开二级菜单便于切换到其它子项
-  if (isMobileViewport() && route.path === firstPath && railOpen.value) {
+  if (isMobileViewport()) {
+    // 小屏：点击一级菜单不跳转，仅展开二级菜单
+    e.preventDefault()
+    e.stopPropagation()
     openMobileSubMenu(item, e)
     return
   }
+  // 非朴素主题下点击带二级菜单的一级菜单，默认进入首个二级菜单（消息 → 消息留存）
+  e.preventDefault()
+  e.stopPropagation()
   go(firstPath, e)
 }
 
@@ -4019,38 +4066,7 @@ function onVisibilityChange() {
   }
 }
 
-/* ---------- 新手引导 / 登录引导：定位、自动淡出、按会话展示一次 ---------- */
-function scheduleHintPosition() {
-  nextTick(() => updateHintPosition())
-}
-function updateHintPosition() {
-  if (!darkroom.welcomeVisible) return
-  const btn = satEl.value?.querySelector?.('[data-darkroom-theme-btn]')
-  if (!btn) return
-  const r = btn.getBoundingClientRect()
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  // 以提示真实宽度定位（含箭头），并将整块限制在视口内，避免过渡期间按钮坐标偏移导致溢出
-  const measured = hintEl.value?.getBoundingClientRect?.().width || 0
-  const hw = clamp(Math.round(measured) || 286, 180, Math.max(180, vw - 16))
-  let left = r.left - hw - 34
-  let top = r.top + r.height / 2 - 20
-  let below = false
-  if (left < 8) {
-    below = true
-    left = 8
-    top = r.bottom + 14
-  }
-  left = clamp(left, 8, Math.max(8, vw - hw - 8))
-  top = clamp(top, 8, Math.max(8, vh - 64))
-  hintBelow.value = below
-  hintPos.left = `${Math.round(left)}px`
-  hintPos.top = `${Math.round(top)}px`
-}
-/* 登录/路由切换时右上角坞有滑入过渡：在稳定前后多次复测，保证提示最终贴合按钮且在视口内 */
-function scheduleHintSettle() {
-  for (const ms of [0, 120, 260, 440, 680]) addShellTimer(updateHintPosition, ms)
-}
+/* ---------- 新手引导 / 登录引导：自动淡出、按会话展示一次（不再渲染浮层提示） ---------- */
 function ensureHintTimer() {
   if (hintTimer) return
   hintTimer = setTimeout(() => {
@@ -4068,8 +4084,6 @@ function showHint(kind) {
   if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0 }
   ensureHintTimer()
   beginGuideHold()
-  scheduleHintPosition()
-  scheduleHintSettle()
 }
 function dismissHint() {
   if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0 }
@@ -4097,17 +4111,14 @@ function initHintOnMount() {
     else stopPlainGuide()
     ensureHintTimer()
     beginGuideHold()
-    scheduleHintPosition()
-    scheduleHintSettle()
   }
 }
 watch(hintHidden, (hidden) => { if (hidden) dismissHint() })
 watch(() => [isPlain.value, darkroom.themeKey], () => {
   if (!isPlain.value) stopPlainGuide()
-  scheduleHintPosition()
 })
 watch(() => darkroom.welcomeVisible, (v) => {
-  if (v) { ensureHintTimer(); beginGuideHold(); scheduleHintPosition(); scheduleHintSettle() }
+  if (v) { ensureHintTimer(); beginGuideHold() }
 })
 
 /* ---------- 键盘：F 切换专注（带触发保护）/ Esc 关闭搜索·菜单·退出专注·关闭引导 ---------- */
@@ -4167,13 +4178,12 @@ function onDocPointerDown(e) {
   const t = e.target
   if (darkroom.welcomeVisible) dismissHint()
   if (!t || !t.closest) return
-  // 小屏移动菜单：点击菜单栏外的任意区域收起菜单；点击菜单栏内空白区域也收起
+  // 小屏移动菜单：点击菜单栏外的任意区域才收起菜单；点击菜单栏内部（含空白区）保持展开
   if (isMobileViewport() && (railOpen.value || subOpen.value) && !isPlain.value) {
     const onMenuBtn = !!t.closest('[data-darkroom-mobile-menu], [data-darkroom-plain-wake], [data-darkroom-rail-wake]')
     if (!onMenuBtn) {
       const inRail = !!t.closest('[data-darkroom-rail]')
-      const onRailItem = !!t.closest('.spine-btn, .rail-sub, .sub-item, .star-grip')
-      if (!inRail || !onRailItem) closeMobileRail()
+      if (!inRail) closeMobileRail()
     }
   }
   if (t.closest('[data-darkroom-cmd]')) {
@@ -4225,7 +4235,7 @@ function onWindowResize() {
     applyPanelPositions()
     scheduleMeasure()
     viewportTick.value += 1
-    updateHintPosition()
+    nextTick(() => updateMobileSubPos())
     stopCrack(true)
     if (typeof window !== 'undefined' && window.innerWidth <= 900) cancelGuideAssist()
     if (guideAssist.value && slipped.sat) {
@@ -4263,8 +4273,7 @@ watch(isPlain, (plain) => {
   } else {
     drawDust(0)
   }
-  nextTick(() => { applyPanelPositions(); scheduleMeasure(); updateHintPosition() })
-  scheduleHintPosition()
+  nextTick(() => { applyPanelPositions(); scheduleMeasure() })
 })
 watch(() => darkroom.focusMode, (on) => {
   if (on) {
@@ -4278,12 +4287,11 @@ watch(() => darkroom.focusMode, (on) => {
   } else {
     if (railOpen.value) startDust()
     else if (!isPlain.value && !hiddenPanels.value.rail) drawDust(0)
-    nextTick(() => { applyPanelPositions(); scheduleMeasure(); updateHintPosition() })
-    scheduleHintPosition()
+    nextTick(() => { applyPanelPositions(); scheduleMeasure() })
   }
 })
 watch(() => darkroom.panelPositions, () => {
-  if (!dragState && !railDrag && !rootDrag) { applyPanelPositions(); updateHintPosition() }
+  if (!dragState && !railDrag && !rootDrag) { applyPanelPositions() }
 }, { deep: true })
 watch(() => railOpen.value, (open) => {
   scheduleMeasure()
@@ -4297,33 +4305,35 @@ watch(() => railOpen.value, (open) => {
 watch(() => darkroom.boardOpen, (open) => {
   if (open) { dismissHint(); hideThemeToast(); closeUserMenu() }
 })
-watch(() => auth.isLoggedIn, () => { consumeLoginHint(); scheduleHintSettle() })
+watch(() => auth.isLoggedIn, () => { consumeLoginHint() })
 watch(() => route.fullPath, () => {
   syncActive()
   cancelGuideAssist()
   stopPlainGuide()
   stopCrack(true)
   subOpen.value = false
+  mobileSubPos.value = null
   hoverIndex.value = -1
   clearThemeHoverTimers()
   closeThemeMenu(); closeSettingsMenu(); closeUserMenu()
   if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-    railOpen.value = false
-    darkroom.railOpen = false
+    // 小屏非朴素主题：路由变化后保持菜单栏展开，直到用户点击菜单外部或菜单按钮
+    if (isPlain.value) {
+      railOpen.value = false
+      darkroom.railOpen = false
+    }
   }
   if (route.path === '/') unshipAll()
   consumeLoginHint()
   nextTick(() => {
     measureDecor()
-    updateHintPosition()
-    scheduleHintSettle()
     // 进入解码动效：切换模块时文字收敛
     addShellTimer(() => fx.decodeNow(), 40)
   })
 })
 
 /* ---------- 生命周期 ---------- */
-function onStreamFontsReady() { scheduleMeasure(); updateHintPosition() }
+function onStreamFontsReady() { scheduleMeasure() }
 onMounted(() => {
   // 初始化主题（首次访问默认 plain 且不写入 localStorage）
   initDarkroom()

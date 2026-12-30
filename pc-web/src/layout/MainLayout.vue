@@ -8,7 +8,7 @@
     -->
     <header
       v-if="narrow"
-      class="fixed top-0 inset-x-0 z-30 h-14 flex items-center gap-3 px-4
+      class="plain-topbar fixed top-0 inset-x-0 z-30 h-14 flex items-center gap-3 px-4
              bg-surface-800 text-white"
     >
       <button
@@ -52,7 +52,7 @@
     <Transition name="fade">
       <div
         v-if="narrow && ui.isSidebarOpen"
-        class="fixed inset-0 z-40 bg-black/50"
+        class="plain-mask fixed inset-0 z-40 bg-black/50"
         @click="ui.closeSidebar()"
       ></div>
     </Transition>
@@ -66,7 +66,7 @@
       <aside
         v-if="sidebarShown"
         id="app-sidebar"
-        class="bg-surface-800 text-white flex flex-col shrink-0"
+        class="plain-drawer bg-surface-800 text-white flex flex-col shrink-0"
         :class="narrow ? 'fixed inset-y-0 left-0 z-50 w-64' : 'static z-auto w-64'"
       >
         <!-- Logo 区域（移动端顶部栏已有标题，这里仅在 PC 显示） -->
@@ -95,7 +95,21 @@
         </div>
 
         <!-- 移动端顶部留白，避免菜单被顶部栏压住 -->
-        <div v-if="narrow" class="h-14 shrink-0"></div>
+        <div v-if="narrow" class="drawer-mobile-head shrink-0 flex items-center justify-between gap-2 px-4 border-b border-white/10">
+          <h1 class="text-base font-bold tracking-wide truncate">
+            <span class="text-primary-500">AI</span> Cast Hub
+          </h1>
+          <button
+            type="button"
+            class="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-300 hover:bg-white/10 hover:text-white active:bg-white/20 transition-colors"
+            aria-label="关闭菜单"
+            @click="ui.closeSidebar()"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
 
         <!-- 导航菜单 -->
         <nav class="flex-1 py-4 overflow-y-auto">
@@ -243,7 +257,7 @@
     -->
     <main
       class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-surface-50 dr-app-main"
-      :class="narrow && isPlain ? 'w-full pt-14' : ''"
+      :class="narrow && isPlain ? 'plain-main w-full pt-14' : ''"
     >
       <div class="dr-page"><slot /></div>
     </main>
@@ -460,6 +474,43 @@ onUnmounted(() => {
 .slide-enter-from,
 .slide-leave-to {
   transform: translateX(-100%);
+}
+
+/* 朴素主题移动端：不透明抽屉 + 遮罩 + 安全区适配，避免菜单透出主内容 */
+@media (max-width: 900px) {
+  .plain-topbar {
+    background-color: #1e293b !important;
+    color: #ffffff;
+    height: calc(3.5rem + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.22);
+  }
+  .plain-drawer {
+    background-color: #1e293b !important;
+    color: #ffffff;
+    width: 16rem;
+    max-width: calc(100vw - 48px);
+    z-index: 60 !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 12px 0 40px rgba(15, 23, 42, 0.48);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .drawer-mobile-head {
+    height: calc(3.5rem + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .plain-drawer nav {
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .plain-mask {
+    background-color: rgba(15, 23, 42, 0.55) !important;
+    z-index: 55 !important;
+  }
+  .plain-main {
+    padding-top: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+  }
 }
 
 /*

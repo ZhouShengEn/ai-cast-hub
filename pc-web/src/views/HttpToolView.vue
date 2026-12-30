@@ -420,24 +420,24 @@
           <!-- 方法 + URL -->
           <div>
             <label class="text-xs text-gray-500">请求地址 URL</label>
-            <div class="flex gap-2 mt-1">
+            <div class="http-url-row flex flex-wrap gap-2 mt-1">
               <select
                 v-model="form.method"
-                class="px-2 py-2 rounded-lg border text-sm font-semibold outline-none focus:border-primary-500"
+                class="http-method-select shrink-0 px-2 py-2 rounded-lg border text-sm font-semibold outline-none focus:border-primary-500"
                 :class="methodClass(form.method)"
               >
                 <option v-for="m in METHODS" :key="m" :value="m">{{ m }}</option>
               </select>
               <input
                 v-model="form.url"
-                class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-surface-200 text-sm font-mono outline-none focus:border-primary-500"
+                class="http-url-input flex-1 min-w-0 px-3 py-2 rounded-lg border border-surface-200 text-sm font-mono outline-none focus:border-primary-500"
                 placeholder="/api/v1/health 或 http://host:3000/api/v1/health"
                 data-url-input
                 @keydown.enter="sendRequest"
               />
               <button
                 type="button"
-                class="shrink-0 px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-medium hover:bg-primary-700 disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                class="http-send-btn shrink-0 px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-medium hover:bg-primary-700 disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
                 :disabled="sending"
                 data-send-request
                 @click="sendRequest"
@@ -2748,3 +2748,20 @@ onMounted(() => {
   window.addEventListener('scroll', closeRecordMenu, true)
 })
 </script>
+
+<style scoped>
+/* 小屏下保证 URL 输入与发送按钮始终可见：按钮换行占满整行，点击区域更大 */
+@media (max-width: 640px) {
+  .http-url-row {
+    align-items: stretch;
+  }
+  .http-url-input {
+    flex: 1 1 calc(100% - 106px);
+    min-width: 0;
+  }
+  .http-send-btn {
+    flex: 1 0 100%;
+    min-height: 42px;
+  }
+}
+</style>

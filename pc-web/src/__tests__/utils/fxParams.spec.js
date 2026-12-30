@@ -52,6 +52,9 @@ describe('第十三轮：特效参数精简与默认值（fxParams）', () => {
     expect(FX_PARAM_DEFAULTS.field.style).toBe('scatter')
     expect(FX_PARAM_DEFAULTS.float.density).toBeUndefined()
     expect(FX_PARAM_DEFAULTS.trail.smooth).toBeUndefined()
+    // 第二十轮：鼠标拖尾寿命默认 0.2s
+    expect(FX_PARAM_DEFAULTS.trail.life).toBe(0.2)
+    expect(normalizeFxEffect('trail', {}).life).toBe(0.2)
     expect(FX_PARAM_DEFAULTS.click.drag).toBeUndefined()
     expect(FX_PARAM_DEFAULTS.decode.density).toBeUndefined()
     expect(FX_PARAM_DEFAULTS.decode.charDelay).toBeUndefined()
