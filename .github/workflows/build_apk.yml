@@ -18,6 +18,15 @@ jobs:
         with:
           flutter-version: '3.41.5'
 
+      # 显式固定 JDK 17：ubuntu-latest 默认已切到 JDK 25，
+      # 而本工程 Gradle 8.12 最高仅支持 JVM 23（Flutter/AGP 8.9.1 推荐 17），
+      # 否则 Gradle 阶段会直接抛出 "25.0.5.1" 并失败。
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       # 安装Android编译SDK
       #
       # 这里【不】使用 android-actions/setup-android@v3：

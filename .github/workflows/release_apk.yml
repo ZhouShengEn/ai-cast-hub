@@ -49,6 +49,13 @@ jobs:
         with:
           flutter-version: ${{ inputs.flutter_version }}
 
+      # 与 build_apk.yml 一致：固定 JDK 17，避免 runner 默认 JDK 25 与 Gradle 8.12 不兼容
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       # 复用 ubuntu-latest 预装的 Android SDK。
       # 不使用 android-actions/setup-android：它会把预装 cmdline-tools 判定为
       # "Wrong version" 后重新下载，并在 `sdkmanager --licenses` 阶段异常退出。
