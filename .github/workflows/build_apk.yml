@@ -16,7 +16,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.0'
+          flutter-version: '3.41.5'
 
       # 安装Android编译SDK
       #
@@ -97,11 +97,11 @@ jobs:
 
       # 缓存依赖，加速重复打包
       #
-      # 注意：key 里的 v2 是「缓存源版本」标记。
+      # 注意：key 里的前缀是「缓存源 / SDK 版本」标记。
       # 早期构建曾用 PUB_HOSTED_URL=pub.flutter-io.cn 填充过该缓存，
       # 混用不同 pub 源会导致 content-hash 校验失败（pub 报
       # "This indicates a problem on the package repository"）。
-      # 一旦更换 pub 源，必须同步改这里的前缀以丢弃旧缓存。
+      # 一旦更换 pub 源或升级 Flutter SDK，必须同步改这里的前缀以丢弃旧缓存。
       - name: Cache Flutter & Gradle deps
         uses: actions/cache@v4
         with:
@@ -110,9 +110,9 @@ jobs:
             ~/.gradle
             flutter-app/.dart_tool
             flutter-app/build
-          key: flutter-v2-${{ hashFiles('flutter-app/pubspec.yaml') }}
+          key: flutter-v3-${{ hashFiles('flutter-app/pubspec.yaml') }}
           restore-keys: |
-            flutter-v2-
+            flutter-v3-
 
       # 解析依赖
       #

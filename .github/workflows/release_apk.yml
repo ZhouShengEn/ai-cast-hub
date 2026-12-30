@@ -19,7 +19,7 @@ on:
       flutter_version:
         description: 'Flutter 版本'
         type: string
-        default: '3.29.0'
+        default: '3.41.5'
 
 # 创建 Release 需要仓库写权限
 permissions:
