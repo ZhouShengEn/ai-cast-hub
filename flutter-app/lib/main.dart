@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'app.dart';
@@ -17,9 +18,16 @@ void main() async {
   // 初始化本地存储（SharedPreferences + sqflite）
   await LocalStorage.instance.init();
 
+  // 初始化浏览器模块自定义播放器内核（media_kit / libmpv，仅原生平台支持）
+  if (!kIsWeb) {
+    MediaKit.ensureInitialized();
+  }
+
   // 首启创建文件接收目录（申请「所有文件访问」权限后落在「我的手机」根目录，
   // 用户无需先传文件即可在文件管理器中看到 ai-cast-hub 文件夹）
-  unawaited(_prepareReceiveDir());
+  if (!kIsWeb) {
+    unawaited(_prepareReceiveDir());
+  }
 
   runApp(
     const ProviderScope(

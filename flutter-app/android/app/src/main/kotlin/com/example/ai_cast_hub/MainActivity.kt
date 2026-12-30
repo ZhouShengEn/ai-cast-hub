@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.graphics.Point
 import android.media.projection.MediaProjection
@@ -293,6 +294,19 @@ class MainActivity : FlutterActivity() {
                 "requestBatteryOptimizationExemption" -> {
                     requestBatteryOptimizationExemption()
                     result.success(null)
+                }
+                "enterPictureInPicture" -> {
+                    val entered = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try {
+                            enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                        } catch (e: Exception) {
+                            Log.w(TAG, "进入画中画失败: ${e.message}")
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                    result.success(entered)
                 }
                 else -> result.notImplemented()
             }

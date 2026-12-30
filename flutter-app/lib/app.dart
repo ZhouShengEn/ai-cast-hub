@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'theme/app_tokens.dart';
 import 'providers/anti_theft_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/scan_screen.dart';
@@ -15,6 +16,15 @@ import 'screens/settings_screen.dart';
 import 'screens/network_tools_screen.dart';
 import 'screens/http_tool_screen.dart';
 import 'screens/anti_theft_screen.dart';
+import 'browser/screens/browser_home_screen.dart';
+import 'browser/screens/browser_view_screen.dart';
+import 'browser/screens/browser_tabs_screen.dart';
+import 'browser/screens/browser_bookmarks_screen.dart';
+import 'browser/screens/browser_tags_screen.dart';
+import 'browser/screens/browser_history_screen.dart';
+import 'browser/screens/browser_video_player_screen.dart';
+import 'browser/screens/browser_downloads_screen.dart';
+import 'browser/screens/browser_settings_screen.dart';
 import 'services/local_storage.dart';
 import 'services/debug_service.dart';
 import 'services/anti_theft_service.dart';
@@ -36,6 +46,13 @@ enum BackgroundStyle { day, night, eyeCare }
 final ValueNotifier<BackgroundStyle> backgroundStyleNotifier =
     ValueNotifier(BackgroundStyle.day);
 
+/// 映射到统一设计 Token 的外观枚举
+AppAppearance _toAppearance(BackgroundStyle style) => switch (style) {
+      BackgroundStyle.day => AppAppearance.day,
+      BackgroundStyle.night => AppAppearance.night,
+      BackgroundStyle.eyeCare => AppAppearance.eyeCare,
+    };
+
 /// 从存储读取背景风格并初始化
 BackgroundStyle _parseStyle(String s) {
   switch (s) {
@@ -56,6 +73,7 @@ class MyApp extends StatefulWidget {
   /// 供外部设置页切换背景风格
   static void updateBackgroundStyle(BuildContext context, BackgroundStyle style) {
     backgroundStyleNotifier.value = style;
+    appAppearanceNotifier.value = _toAppearance(style);
   }
 
   @override
@@ -68,6 +86,7 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     final saved = LocalStorage.instance.getBackgroundStyle();
     backgroundStyleNotifier.value = _parseStyle(saved);
+    appAppearanceNotifier.value = _toAppearance(backgroundStyleNotifier.value);
     // 启动即建立并保持 WebSocket 长连接。
     // 关键修复：此前 WS 仅在消息/投屏/文件屏才 connect，导致手机回到首页或
     // 后台待机时连接断开，服务端转发防盗指令（响铃/定位）因找不到在线连接而
@@ -135,8 +154,12 @@ class _MyAppState extends State<MyApp> {
         return MaterialApp(
           title: 'AI Cast Hub',
           debugShowCheckedModeBanner: false,
-          theme: style == BackgroundStyle.eyeCare ? _eyeCareTheme : _lightTheme,
-          darkTheme: _darkTheme,
+          theme: switch (style) {
+            BackgroundStyle.day => AppTheme.build(AppAppearance.day),
+            BackgroundStyle.night => AppTheme.build(AppAppearance.night),
+            BackgroundStyle.eyeCare => AppTheme.build(AppAppearance.eyeCare),
+          },
+          darkTheme: AppTheme.build(AppAppearance.night),
           themeMode: style == BackgroundStyle.day
               ? ThemeMode.light
               : style == BackgroundStyle.night
@@ -156,6 +179,16 @@ class _MyAppState extends State<MyApp> {
             '/network-tools': (context) => const NetworkToolsScreen(),
             '/http-tool': (context) => const HttpToolScreen(),
             '/anti-theft': (context) => const AntiTheftScreen(),
+            // 独立浏览器模块（无需登录 / 不依赖服务端）
+            '/browser': (context) => const BrowserHomeScreen(),
+            '/browser/view': (context) => const BrowserViewScreen(),
+            '/browser/tabs': (context) => const BrowserTabsScreen(),
+            '/browser/bookmarks': (context) => const BrowserBookmarksScreen(),
+            '/browser/tags': (context) => const BrowserTagsScreen(),
+            '/browser/history': (context) => const BrowserHistoryScreen(),
+            '/browser/player': (context) => const BrowserVideoPlayerScreen(),
+            '/browser/downloads': (context) => const BrowserDownloadsScreen(),
+            '/browser/settings': (context) => const BrowserSettingsScreen(),
           },
           builder: (context, child) {
             // 丢失模式：全屏锁定提示（App 级，用户始终知情并可自行解除）
@@ -187,53 +220,5 @@ class _MyAppState extends State<MyApp> {
   }
 }
 
-// ============ 白天主题 ============
-final ThemeData _lightTheme = ThemeData(
-  colorSchemeSeed: Colors.blue,
-  useMaterial3: true,
-  brightness: Brightness.light,
-  appBarTheme: const AppBarTheme(
-    centerTitle: true,
-    elevation: 0,
-  ),
-);
-
-// ============ 黑夜主题 ============
-final ThemeData _darkTheme = ThemeData(
-  colorSchemeSeed: Colors.blue,
-  useMaterial3: true,
-  brightness: Brightness.dark,
-);
-
-// ============ 护眼主题 ============
-final ThemeData _eyeCareTheme = ThemeData(
-  useMaterial3: true,
-  brightness: Brightness.light,
-  // 暖色系种子色，模拟纸张/护眼灯的低蓝光暖色调
-  colorSchemeSeed: const Color(0xFF8D6E3F), // 暖棕色
-  scaffoldBackgroundColor: const Color(0xFFF5F0E8), // 米白纸张色
-  cardColor: const Color(0xFFFFFBF0), // 暖白卡片
-  appBarTheme: const AppBarTheme(
-    centerTitle: true,
-    elevation: 0,
-    backgroundColor: Color(0xFFEDE5D8),
-    foregroundColor: Color(0xFF5D4037),
-  ),
-  bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-    backgroundColor: Color(0xFFEDE5D8),
-    selectedItemColor: Color(0xFF8D6E3F),
-    unselectedItemColor: Color(0xFFA1887F),
-  ),
-  floatingActionButtonTheme: const FloatingActionButtonThemeData(
-    backgroundColor: Color(0xFFA1887F),
-    foregroundColor: Colors.white,
-  ),
-  chipTheme: const ChipThemeData(
-    backgroundColor: Color(0xFFEDE5D8),
-    selectedColor: Color(0xFFD7CCC8),
-  ),
-  inputDecorationTheme: const InputDecorationTheme(
-    fillColor: Color(0xFFFFFBF0),
-    filled: true,
-  ),
-);
+// 主题统一由 theme/app_tokens.dart 的 AppTheme.build 构建：
+// 颜色、字号、字重、间距、圆角、阴影、动效与深/护眼模式均来自同一套 Token。
