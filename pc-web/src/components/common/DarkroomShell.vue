@@ -1086,13 +1086,9 @@ function syncActive() {
 function go(path, ev) {
   if (path && route.path !== path) triggerScenePulse(ev)
   router.push(path)
-  if (isMobileViewport() && !isPlain.value) {
-    // 小屏非朴素主题：导航后保留菜单栏，仅收起二级菜单，直到点击外部或菜单按钮
-    subOpen.value = false
-    mobileSubPos.value = null
-    const idx = railItems.value.findIndex((m) => m.path === activeNavItem.value?.path)
-    hoverIndex.value = idx
-    scheduleMeasure(320)
+  // 小屏：点击任意菜单完成跳转后立即收起菜单栏（含二级菜单），无需再点外部或菜单按钮
+  if (isMobileViewport()) {
+    closeMobileRail()
     return
   }
   railOpen.value = false
@@ -1206,8 +1202,7 @@ function onModuleClick(item, ev) {
     }
     if (item?.path && route.path !== item.path) triggerScenePulse(ev)
     activeModule.value = item?.path || activeModule.value
-    subOpen.value = false
-    mobileSubPos.value = null
+    closeMobileRail()
     return
   }
   // 非朴素主题：带二级菜单的一级菜单默认进入其首个二级菜单（如「消息」→「消息留存」）
@@ -4316,13 +4311,8 @@ watch(() => route.fullPath, () => {
   hoverIndex.value = -1
   clearThemeHoverTimers()
   closeThemeMenu(); closeSettingsMenu(); closeUserMenu()
-  if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-    // 小屏非朴素主题：路由变化后保持菜单栏展开，直到用户点击菜单外部或菜单按钮
-    if (isPlain.value) {
-      railOpen.value = false
-      darkroom.railOpen = false
-    }
-  }
+  // 小屏：任意路由跳转后菜单栏自动隐藏（含非朴素主题）
+  if (isMobileViewport()) closeMobileRail()
   if (route.path === '/') unshipAll()
   consumeLoginHint()
   nextTick(() => {

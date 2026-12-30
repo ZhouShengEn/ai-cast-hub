@@ -13,41 +13,57 @@ function newUploadId() {
 }
 
 /**
- * 选择每片的字节数：
- * - 512KB 以内整块发送；
- * - 更大的文件尽量拆成约 32 片（1MB ~ 8MB/16MB），浏览器在上传时每片完成就能推进一次进度，
- *   即使 HTTP/2 下拿不到片内进度事件，进度条也能持续、均匀地前进。
+ * 选择每片的字节数（并发分片模式）：
+ * - 1MB 以内整块发送；
+ * - 更大的文件按 4MB ~ 16MB 分片，保证有足够片数可供并发流同时传输，
+ *   同时每片完成都能推进一次进度（HTTP/2 下不依赖片内进度事件）。
  */
 export function pickChunkSize(size) {
-  if (size <= 512 * 1024) return Math.max(size, 1)
-  const cap = size > 512 * 1024 * 1024 ? 16 * 1024 * 1024 : 8 * 1024 * 1024
-  return Math.min(cap, Math.max(1024 * 1024, Math.ceil(size / 32)))
+  if (size <= 1024 * 1024) return Math.max(size, 1)
+  const cap = 16 * 1024 * 1024
+  return Math.min(cap, Math.max(4 * 1024 * 1024, Math.ceil(size / 64)))
 }
 
 const CHUNK_RETRIES = 2
+/** 同时传输的分片数：高延迟链路上吞吐近似线性提升，又不会把移动端内存/连接打满 */
+const MAX_PARALLEL = 4
 
 /**
- * 分片上传：文件按偏移逐片发送到 POST /message-archive/files/upload（带 uploadId / offset / total）。
- * 每片落盘后即回报已接收字节数，因此无论 HTTP/1.1 还是 HTTP/2 都有连续、准确的进度；
- * 单片网络失败自动重试，会话过期（409）时自动从头重传一次。
+ * 并发分片上传：文件按偏移切分，最多 MAX_PARALLEL 片同时发往
+ * POST /message-archive/files/upload（带 uploadId / offset / total）。
+ * 服务端按绝对偏移乱序落盘并合并已覆盖区间，全片覆盖后提交正式文件。
+ * 单片网络失败只重试该片；会话过期（409）时中止在途请求并换新会话重传一次。
  * @returns {Promise<{file: object}>} 附带 .xhr.abort() 用于中止
  */
 export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
   const total = file?.size || 0
   const chunkSize = pickChunkSize(total)
   let uploadId = newUploadId()
-  let offset = 0
   let aborted = false
-  let currentXhr = null
   let restarted = false
+  let finished = false
+  const activeXhrs = new Set()
+  /** 每片当前已传字节数（offset -> bytes），用于汇总连续、乱序友好的总进度 */
+  const chunkProgress = new Map()
 
-  const report = (loaded) => {
-    const percent = total ? Math.max(0, Math.min(100, Math.floor((loaded / total) * 100))) : 100
-    onProgress?.(Math.min(percent, 100), loaded, total)
+  const report = () => {
+    let loaded = 0
+    for (const bytes of chunkProgress.values()) loaded += bytes
+    const safeLoaded = Math.min(loaded, total)
+    const percent = total ? Math.max(0, Math.min(100, Math.floor((safeLoaded / total) * 100))) : 100
+    onProgress?.(Math.min(percent, 100), safeLoaded, total)
   }
 
-  // 发送一片：resolve 服务端响应 data（含 file 表示整份文件已完成）
-  const sendChunk = (chunk) => new Promise((resolve, reject) => {
+  const abortActive = () => {
+    for (const xhr of [...activeXhrs]) {
+      try { xhr.abort() } catch (_) { /* 已结束则忽略 */ }
+    }
+    activeXhrs.clear()
+  }
+
+  // 发送单个偏移区间：resolve 服务端响应 data（含 file 表示整份文件已完成）
+  const sendChunk = (offset, end) => new Promise((resolve, reject) => {
+    const chunk = file.slice(offset, end)
     const params = new URLSearchParams({
       name: file?.name || '未命名文件',
       mimeType: file?.type || 'application/octet-stream',
@@ -57,7 +73,7 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
     })
     if (conversationId != null && conversationId !== '') params.set('conversationId', String(conversationId))
     const xhr = new XMLHttpRequest()
-    currentXhr = xhr
+    activeXhrs.add(xhr)
     xhr.open('POST', `/api/v1/message-archive/files/upload?${params.toString()}`)
     // 固定为二进制流，避免被全局 JSON 解析中间件当作 JSON 处理
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
@@ -69,19 +85,22 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
     const finish = (fn, value) => {
       if (settled) return
       settled = true
-      if (currentXhr === xhr) currentXhr = null
+      activeXhrs.delete(xhr)
       fn(value)
     }
-    // HTTP/1.1 下片内也会持续上报，叠加起来更丝滑；HTTP/2 下浏览器不上报该事件，靠分片完成推进进度
+    // HTTP/1.1 下片内也会持续上报；HTTP/2 下靠分片完成更新进度
     xhr.upload.onprogress = (event) => {
       if (aborted || !event.lengthComputable) return
-      report(offset + Math.min(event.loaded, chunk.size))
+      chunkProgress.set(offset, Math.min(event.loaded, chunk.size))
+      report()
     }
     xhr.onload = () => {
       noteAuthFailure(xhr)
       let body = {}
       try { body = JSON.parse(xhr.responseText || '{}') } catch (_) { body = {} }
       if (xhr.status >= 200 && xhr.status < 300 && body.code === 0) {
+        chunkProgress.set(offset, chunk.size)
+        report()
         return finish(resolve, body.data || {})
       }
       const err = new Error(body.message || `上传失败（HTTP ${xhr.status}）`)
@@ -103,61 +122,85 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
 
   const run = async () => {
     if (!total) throw new Error('文件内容为空')
-    report(0)
-    while (offset < total) {
-      const end = Math.min(total, offset + chunkSize)
-      const chunk = file.slice(offset, end)
-      let retryable = null
-      for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt += 1) {
-        if (aborted) throw Object.assign(new Error('上传已取消'), { aborted: true })
-        try {
-          const data = await sendChunk(chunk)
-          if (data?.file) {
-            report(total)
-            return data
+    const offsets = []
+    for (let offset = 0; offset < total; offset += chunkSize) offsets.push(offset)
+
+    while (true) {
+      chunkProgress.clear()
+      report()
+      let cursor = 0
+      let restartNeeded = false
+      let fatal = null
+
+      const worker = async () => {
+        while (!aborted && !finished && !restartNeeded && !fatal) {
+          const idx = cursor++
+          if (idx >= offsets.length) return
+          const offset = offsets[idx]
+          const end = Math.min(total, offset + chunkSize)
+          let retryable = null
+          for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt += 1) {
+            if (aborted || finished || restartNeeded) return
+            try {
+              const data = await sendChunk(offset, end)
+              if (data?.file) {
+                finished = true
+                return data
+              }
+              retryable = null
+              break
+            } catch (err) {
+              if (aborted || finished || err.aborted) return
+              // 4xx 中除 409（会话过期/大小不一致）外均为不可重试错误
+              if (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 413) {
+                fatal = err
+                return
+              }
+              retryable = err
+              if (err.status === 409) { restartNeeded = true; return }
+              if (attempt >= CHUNK_RETRIES) { fatal = err; return }
+              await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+            }
           }
-          retryable = null
-          break
-        } catch (err) {
-          if (aborted || err.aborted) throw Object.assign(new Error('上传已取消'), { aborted: true })
-          // 4xx 中除 409（会话过期/位置不匹配）外均为不可重试错误
-          if (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 413) throw err
-          retryable = err
-          if (err.status === 409) break
-          if (attempt >= CHUNK_RETRIES) throw err
-          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+          if (retryable && !restartNeeded && !fatal) fatal = retryable
         }
       }
-      if (retryable) {
-        // 上传会话已失效（如服务端重启）：换一个新会话从头重传一次
-        if (restarted || aborted) throw retryable
+
+      const results = await Promise.all(
+        Array.from({ length: Math.min(MAX_PARALLEL, offsets.length) }, () => worker()),
+      )
+      if (finished) {
+        const done = results.find((r) => r && r.file)
+        if (done) {
+          report()
+          onProgress?.(100, total, total)
+          return done
+        }
+      }
+      if (aborted) throw Object.assign(new Error('上传已取消'), { aborted: true })
+      if (fatal) throw fatal
+      if (restartNeeded) {
+        // 上传会话已失效（如服务端重启）：中止在途分片，换新会话重传一次
+        if (restarted) throw new Error('上传会话多次失效，请重新选择文件')
         restarted = true
+        abortActive()
         uploadId = newUploadId()
-        offset = 0
-        report(0)
         continue
       }
-      offset = end
-      if (offset < total) report(offset)
+      throw new Error('上传未完成')
     }
-    throw new Error('上传未完成')
   }
 
   const request = run()
-  // 暴露中止能力：离开页面或移除发送中的消息时可中断当前分片
-  request.xhr = {
-    abort: () => {
-      aborted = true
-      try { currentXhr?.abort() } catch (_) { /* 已结束则忽略 */ }
-    },
-  }
+  // 暴露中止能力：离开页面或移除发送中的消息时可中断全部在途分片
+  request.xhr = { abort: () => { aborted = true; abortActive() } }
   return request
 }
 
 /** 消息留存 API：会话、消息、文件上传与文件列表 */
 
 /** 消息留存 API：会话、消息、文件上传与文件列表 */
-export default {
+const archiveApi = {
   listConversations() { return client.get('/message-archive/conversations') },
   createConversation(title = '') { return client.post('/message-archive/conversations', { title }) },
   deleteConversation(id) { return client.delete(`/message-archive/conversations/${id}`) },
@@ -200,7 +243,7 @@ export default {
     return uploadFileInChunks(file, options)
   },
 
-  /** 带认证头下载，返回 Blob（<a download> 无法携带自定义头） */
+  /** 带认证头下载，返回 Blob（供图片 / 视频 / 文档在线预览与剪贴板使用） */
   async downloadFile(id) {
     const response = await fetch(`/api/v1/message-archive/files/${encodeURIComponent(id)}/download`, {
       headers: authHeaders(),
@@ -209,4 +252,31 @@ export default {
     if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`)
     return response.blob()
   },
+
+  /** 换取短时下载票据地址（浏览器原生下载无法携带 Authorization 头） */
+  async getDownloadUrl(id) {
+    // client 响应拦截器已解包 { code, data }，这里拿到的是 data 本体
+    const res = await client.get(`/message-archive/files/${encodeURIComponent(id)}/download-ticket`)
+    const url = res?.url
+    if (!url) throw new Error('获取下载链接失败')
+    return url
+  },
 }
+
+/**
+ * 立刻交由浏览器原生下载：只换取一个极小的短时票据，不把文件内容读进内存。
+ * 点击后浏览器下载管理器即刻出现并持续显示进度 / 支持断点续传。
+ */
+export async function triggerBrowserDownload(id, fileName) {
+  const url = await archiveApi.getDownloadUrl(id)
+  const a = document.createElement('a')
+  a.href = url
+  if (fileName) a.download = fileName
+  a.rel = 'noopener'
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+export default archiveApi

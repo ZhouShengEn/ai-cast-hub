@@ -11,15 +11,17 @@
  * POST   /files                      上传文件（JSON base64，兼容旧版）
  * POST   /files/upload               流式上传文件（最大 10GB，支持进度）
  * GET    /files                      文件列表（可按 conversationId 过滤）
- * GET    /files/:id/download         下载文件（前端带认证头 fetch 后转 blob）
+ * GET    /files/:id/download-ticket  换取短时下载票据（供浏览器原生下载使用）
+ * GET    /files/:id/download         下载文件（票据或 Bearer 认证，流式直出）
  */
 
 const { Router } = require('express');
 const fs = require('fs');
 const path = require('path');
 const { Transform } = require('stream');
-const { bindOwner, currentOwner } = require('../../config/database');
+const { bindOwner, currentOwner, runAsOwner } = require('../../config/database');
 const store = require('./store');
+const { issueDownloadTicket, verifyDownloadTicket } = require('./downloadTicket');
 
 const router = Router();
 const ok = (res, data, message = 'ok') => res.json({ code: 0, data, message });
@@ -103,15 +105,40 @@ function parseUploadMeta(req) {
 }
 
 /**
- * 分片上传会话：uploadId -> { id, record, filePath, received, total, owner, timer }
- * 大文件按分片顺序发送，每片一个请求，一片落盘就返回已接收字节数，
- * 前端据此得到稳定精确的进度（浏览器在 HTTP/2 下不上报 xhr.upload 进度事件，
- * 单请求上传时进度条会一直停在 0，直到响应返回才跳到 100%）。
- * 单片失败可直接重试同一片（按 offset 覆盖写入），不影响已接收的分片。
+ * 分片上传会话：uploadId -> { id, record, filePath, ranges, received, written, total, owner, timer }
+ * 支持多片并发、乱序落盘：每片按自己的 offset 定位写入（不依赖上一片的完成确认），
+ * 高延迟网络下可同时跑多条 TCP/HTTP2 流，吞吐不再被单片 RTT 串行卡死。
+ * 用有序不重叠区间合并追踪覆盖情况，只有 [0, total) 全部覆盖才提交正式文件；
+ * 单片失败只需重传该偏移区间，不影响其他并发分片。
  */
 const CHUNK_SESSIONS = new Map();
 const CHUNK_IDLE_MS = 15 * 60 * 1000;
 const CHUNK_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** 合并已覆盖区间 [start, end)，返回是否完整覆盖 [0, session.total) */
+function applyCoveredRange(session, start, end) {
+  const merged = [];
+  let s = start;
+  let e = end;
+  let inserted = false;
+  for (const r of session.ranges) {
+    if (r[1] < s) {
+      merged.push(r);
+      continue;
+    }
+    if (r[0] > e && !inserted) {
+      merged.push([s, e]);
+      inserted = true;
+    }
+    s = Math.min(s, r[0]);
+    e = Math.max(e, r[1]);
+  }
+  if (!inserted) merged.push([s, e]);
+  session.ranges = merged;
+  session.written = merged.reduce((sum, r) => sum + (r[1] - r[0]), 0);
+  session.received = merged[0] && merged[0][0] === 0 ? merged[0][1] : 0;
+  return !!session.total && session.received >= session.total;
+}
 
 function dropChunkSession(id, removeFile = true) {
   const session = CHUNK_SESSIONS.get(id);
@@ -139,13 +166,22 @@ function handleChunkedUpload(req, res, { name, mimeType, conversationId, declare
 
   let session = CHUNK_SESSIONS.get(uploadId);
   if (!session) {
-    if (offset !== 0) return fail(res, 409, '上传会话已过期，请重新发送');
+    // 并发分片可能乱序到达：只要声明了有效的文件大小，允许任意偏移先建会话，
+    // 后续分片按区间补齐，[0, total) 覆盖完整才提交
+    if (offset !== 0 && (!total || total > store.FILE_LIMIT)) {
+      return fail(res, 409, '上传会话已过期，请重新发送');
+    }
     const { record, filePath } = store.openUploadStream({ name, mimeType, conversationId });
-    session = { id: uploadId, record, filePath, received: 0, total, owner, timer: null };
+    // 并发分片可能从任意 offset 先到：先创建空文件，让所有分片统一用 r+ 定位写入
+    try { fs.closeSync(fs.openSync(filePath, 'a')); } catch (_) { /* 后续 createWriteStream 会报错并走 abort */ }
+    session = {
+      id: uploadId, record, filePath, ranges: [], received: 0, written: 0,
+      total, owner, timer: null, committing: false, committedFile: null,
+    };
     CHUNK_SESSIONS.set(uploadId, session);
   }
   if (String(session.owner || '') !== String(owner || '')) return fail(res, 403, '无权继续该上传');
-  if (offset !== session.received) return fail(res, 409, `分片位置不匹配（服务器已接收 ${session.received} 字节）`);
+  if (session.total && total !== session.total) return fail(res, 409, '文件声明大小不一致，请重新上传');
   if (declared > 0 && offset + declared > (session.total || store.FILE_LIMIT)) {
     return fail(res, 413, session.total ? '分片超出文件声明大小' : `文件不能超过 ${store.FILE_LIMIT_LABEL}`);
   }
@@ -153,12 +189,12 @@ function handleChunkedUpload(req, res, { name, mimeType, conversationId, declare
   let written = 0;
   let done = false;
   const limit = session.total || store.FILE_LIMIT;
-  // 按偏移写入：首片用 w 截断重建，其余用 r+ 覆盖写入，
-  // 这样某一片中途断开后重试同一片也不会破坏已写入的内容
+  // 全部并发分片均按绝对偏移定位写入（r+），互不截断、互不覆盖；
+  // 同一分片重试时按相同 offset 覆盖写入，也不会破坏其他分片的内容
   const out = fs.createWriteStream(session.filePath, {
-    flags: offset === 0 ? 'w' : 'r+',
+    flags: 'r+',
     start: offset,
-    highWaterMark: 1024 * 1024,
+    highWaterMark: 2 * 1024 * 1024,
   });
   const limiter = new Transform({
     transform(chunk, _enc, cb) {
@@ -197,16 +233,25 @@ function handleChunkedUpload(req, res, { name, mimeType, conversationId, declare
   out.on('finish', bindOwner(() => {
     if (done) return;
     done = true;
-    session.received = offset + written;
-    if (session.total && session.received < session.total) {
-      touchChunkSession(session);
-      return ok(res, { uploadId, received: session.received, total: session.total }, '分片已接收');
+    const complete = applyCoveredRange(session, offset, offset + written);
+    if (session.committing) {
+      return ok(res, {
+        uploadId, received: session.received, uploaded: session.written,
+        total: session.total, file: session.committedFile,
+      }, '文件已上传');
     }
-    // 全部分片到齐：按声明大小截断（重试覆盖写入可能留下多余字节）后提交为正式文件
+    if (!complete) {
+      touchChunkSession(session);
+      return ok(res, {
+        uploadId, received: session.received, uploaded: session.written, total: session.total,
+      }, '分片已接收');
+    }
+    // [0, total) 全部覆盖：按声明大小截断后提交为正式文件
+    session.committing = true;
     CHUNK_SESSIONS.delete(uploadId);
     clearTimeout(session.timer);
     try {
-      if (session.total) fs.truncateSync(session.filePath, session.received);
+      if (session.total) fs.truncateSync(session.filePath, session.total);
     } catch (_) {
       /* 截断失败时按实际内容提交 */
     }
@@ -215,6 +260,7 @@ function handleChunkedUpload(req, res, { name, mimeType, conversationId, declare
       try { fs.unlinkSync(session.filePath); } catch (_) { /* 已不存在则忽略 */ }
       return fail(res, 400, result.error);
     }
+    session.committedFile = result.file;
     ok(res, { file: result.file }, '文件已上传');
   }));
 
@@ -320,7 +366,17 @@ router.delete('/files/:id', (req, res) => {
   ok(res, result, '文件已清除');
 });
 
-router.get('/files/:id/download', (req, res) => {
+/** 换取短时下载票据：前端拿到 URL 后立刻交给浏览器原生下载，不再全量读入内存 */
+router.get('/files/:id/download-ticket', (req, res) => {
+  const file = store.findFile(req.params.id);
+  const filePath = store.getFilePath(req.params.id);
+  if (!file || !filePath) return fail(res, 404, '文件不存在');
+  const { ticket, expiresAt, ttlMs } = issueDownloadTicket(req.params.id);
+  const url = `/api/v1/message-archive/files/${encodeURIComponent(req.params.id)}/download?ticket=${encodeURIComponent(ticket)}`;
+  ok(res, { ticket, url, expiresAt, ttlMs, fileName: file.file_name });
+});
+
+function sendArchiveFile(req, res) {
   const file = store.findFile(req.params.id);
   const filePath = store.getFilePath(req.params.id);
   if (!file || !filePath) return fail(res, 404, '文件不存在');
@@ -329,7 +385,20 @@ router.get('/files/:id/download', (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.file_name)}`);
   res.setHeader('Content-Length', file.size);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Accept-Ranges', 'bytes');
   res.sendFile(path.resolve(filePath));
+}
+
+router.get('/files/:id/download', (req, res) => {
+  // 浏览器原生下载只带短时票据（无 Authorization 头）：验签并恢复签发票据时的归属
+  if (!req.headers.authorization) {
+    const payload = verifyDownloadTicket(req.query.ticket, req.params.id);
+    if (!payload) return fail(res, 401, '下载链接已失效，请重新点击下载');
+    return runAsOwner(payload.owner || null, () => sendArchiveFile(req, res));
+  }
+  // 兼容旧的带认证头 fetch 下载（图片预览 / 文件预览 / 复制图片）
+  return sendArchiveFile(req, res);
 });
 
 module.exports = router;

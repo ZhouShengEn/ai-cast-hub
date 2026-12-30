@@ -769,7 +769,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import archiveApi from '../api/messageArchive'
+import archiveApi, { triggerBrowserDownload } from '../api/messageArchive'
 import { CHAT_BACKGROUNDS, ARCHIVE_BUBBLE_STYLES, getChatBackgroundId, setChatBackgroundId, getArchiveBubbleStyle, setArchiveBubbleStyle, chatBackgroundStyle } from '../utils/chatBackground'
 import FileTypeIcon from '../components/common/FileTypeIcon.vue'
 import ImagePreviewModal from '../components/common/ImagePreviewModal.vue'
@@ -1607,25 +1607,13 @@ function markEntering(id) {
 }
 
 async function download(id) {
-  let url = ''
   try {
-    const blob = await archiveApi.downloadFile(id)
     const inMsg = msgFiles({ fileId: id })[0]
-    const name = (inMsg && inMsg.fileName !== '文件' && inMsg.fileName) || fileById(id)?.name || 'download'
-    url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = name
-    a.rel = 'noopener'
-    a.style.display = 'none'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    // 移动端浏览器开始下载较慢，延长 Blob URL 生命周期避免提前释放导致下载失败
-    setTimeout(() => { if (url) { try { URL.revokeObjectURL(url) } catch (_) {} } }, 60000)
+    const name = (inMsg && inMsg.fileName !== '文件' && inMsg.fileName) || fileById(id)?.name || ''
+    // 只换短时票据后立刻触发浏览器原生下载，由浏览器接管大文件流式下载与进度展示
+    await triggerBrowserDownload(id, name)
     flash('已开始下载')
   } catch (err) {
-    if (url) { try { URL.revokeObjectURL(url) } catch (_) {} }
     flash('下载失败：' + err.message, true)
   }
 }

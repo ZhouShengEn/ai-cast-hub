@@ -687,6 +687,10 @@ describe('第十九轮：移动端菜单/弹层适配与 PC 端细节修复（�
     expect(themeCss).toContain('.darkroom-root .rail-sub.is-mobile')
     expect(themeCss).toContain('overscroll-behavior: contain')
   })
+  it('小屏点击任意菜单跳转后菜单栏自动隐藏（含非朴素主题）', () => {
+    expect(shellVue).toContain('if (isMobileViewport()) closeMobileRail()')
+    expect(shellVue.match(/closeMobileRail\(\)/g)?.length).toBeGreaterThanOrEqual(3)
+  })
   it('朴素主题抽屉：不透明背景、遮罩与层叠、安全区与关闭按钮', () => {
     const layoutVue = read('layout/MainLayout.vue')
     expect(layoutVue).toContain('plain-drawer')
@@ -707,7 +711,7 @@ describe('第十九轮：移动端菜单/弹层适配与 PC 端细节修复（�
     expect(previewVue).toContain('z-[2000]')
     expect(previewVue).toContain('100dvh')
     const archiveVue = read('views/MessageArchiveView.vue')
-    expect(archiveVue).toContain('}, 60000)')
+    expect(archiveVue).toContain('triggerBrowserDownload(id, name)')
   })
   it('图片预览双指捏合缩放与聊天气泡移动端收起次要参数', () => {
     const imgVue = read('components/common/ImagePreviewModal.vue')
