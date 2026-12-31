@@ -167,11 +167,51 @@ async function openRemoteRequest(raw, { method = 'GET', headers = {}, timeoutMs 
   });
 }
 
+/**
+ * 规范化用户提供的凭据请求头（仅白名单字段，且总长度受限）。
+ * 凭据只保存在内存凭证中、绝不写日志或历史；跨站重定向默认不转发。
+ */
+const ALLOWED_CREDENTIAL_HEADERS = new Set(['cookie', 'authorization', 'referer', 'x-auth-token']);
+function sanitizeExtraHeaders(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  let total = 0;
+  for (const [key, value] of Object.entries(raw)) {
+    const lower = String(key || '').toLowerCase().trim();
+    if (!ALLOWED_CREDENTIAL_HEADERS.has(lower)) continue;
+    const text = String(value ?? '').replace(/[\r\n\0]/g, '').trim();
+    if (!text) continue;
+    total += text.length;
+    if (total > 8192) throw new Error('自定义请求头过长');
+    out[lower] = text;
+  }
+  return out;
+}
+
+/** 判断凭据是否允许发送到当前跳转目标（同源子域或 GitHub 官方 CDN） */
+function credentialScopeAllows(initialHost, targetHost) {
+  const a = String(initialHost || '').toLowerCase();
+  const b = String(targetHost || '').toLowerCase();
+  if (!a || !b || a === b || b.endsWith(`.${a}`)) return true;
+  if (a === 'github.com' || a.endsWith('.github.com')) {
+    return b === 'githubusercontent.com' || b.endsWith('.githubusercontent.com');
+  }
+  return false;
+}
+
 /** 跟随重定向（每一跳都重新做 SSRF 校验），返回最终响应 */
-async function openWithRedirects(raw, { method = 'GET', headers = {}, timeoutMs = 20000, maxRedirects = 5, allowPrivate = false } = {}) {
+async function openWithRedirects(raw, {
+  method = 'GET', headers = {}, extraHeaders = {}, timeoutMs = 20000,
+  maxRedirects = 5, allowPrivate = false,
+} = {}) {
   let current = raw;
+  const initialHost = parseUrl(raw, { allowPrivate }).host;
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
-    const opened = await openRemoteRequest(current, { method, headers, timeoutMs, allowPrivate });
+    const targetHost = parseUrl(current, { allowPrivate }).host;
+    const scoped = credentialScopeAllows(initialHost, targetHost) ? extraHeaders : {};
+    const opened = await openRemoteRequest(current, {
+      method, headers: { ...headers, ...scoped }, timeoutMs, allowPrivate,
+    });
     const status = opened.res.statusCode || 0;
     const location = opened.res.headers.location;
     if (status >= 300 && status < 400 && location) {
@@ -198,6 +238,8 @@ module.exports = {
   resolveSafeTarget,
   openRemoteRequest,
   openWithRedirects,
+  sanitizeExtraHeaders,
+  credentialScopeAllows,
   destroyAgents,
   MAX_URL_LEN,
 };

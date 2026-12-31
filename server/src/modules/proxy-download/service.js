@@ -58,8 +58,8 @@ function guessFileName(urlString, disposition, fallback = 'download') {
 }
 
 function statusMessage(status) {
-  if (status === 401 || status === 403) return `源站返回 ${status}：该链接可能需要登录态或带签名的真实文件直链`;
-  if (status === 404 || status === 410) return `源站返回 ${status}：文件不存在或下载链接已过期`;
+  if (status === 401 || status === 403) return `源站返回 ${status}：该链接需要登录态或带签名的真实文件直链，可在「高级请求头」填写浏览器 Cookie 后重试`;
+  if (status === 404 || status === 410) return `源站返回 ${status}：文件不存在、下载链接已过期，或缺少登录态（浏览器能下载通常是已登录 Cookie 生效，可在「高级请求头」粘贴该站点 Cookie 后重试）`;
   if (status === 429) return '源站返回 429：已被源站限流，请稍后重试';
   return `源站返回 HTTP ${status}，无法下载`;
 }
@@ -73,11 +73,13 @@ function headerText(headers, key) {
  * 探测远端地址：返回文件名、大小、媒体类型、是否支持 Range 及风险提示。
  * HEAD 被拒绝或缺少长度信息时，自动用 GET Range: bytes=0-0 补齐。
  */
-async function probeRemote(rawUrl, { allowPrivate = false } = {}) {
+async function probeRemote(rawUrl, { allowPrivate = false, extraHeaders = {} } = {}) {
   await resolveSafeTarget(rawUrl, { allowPrivate });
   let opened = null;
   try {
-    opened = await openWithRedirects(rawUrl, { method: 'HEAD', timeoutMs: PROBE_TIMEOUT_MS, allowPrivate });
+    opened = await openWithRedirects(rawUrl, {
+      method: 'HEAD', timeoutMs: PROBE_TIMEOUT_MS, allowPrivate, extraHeaders,
+    });
   } catch (_) {
     opened = null;
   }
@@ -96,6 +98,7 @@ async function probeRemote(rawUrl, { allowPrivate = false } = {}) {
         headers: { Range: 'bytes=0-0' },
         timeoutMs: PROBE_TIMEOUT_MS,
         allowPrivate,
+        extraHeaders,
       });
       res = probe.res;
       status = res.statusCode || 0;
@@ -166,11 +169,12 @@ async function readSegment(response, maxBytes) {
 }
 
 /** 单连接流式透传：源站边产、浏览器边下，服务器不缓存文件内容 */
-async function streamSingle(url, res, meta, { allowPrivate, signal }) {
+async function streamSingle(url, res, meta, { allowPrivate, signal, extraHeaders = {} }) {
   const opened = await openWithRedirects(url, {
     method: 'GET',
     timeoutMs: STREAM_TIMEOUT_MS,
     allowPrivate,
+    extraHeaders,
   });
   const { req, response } = { req: opened.req, response: opened.res };
   const onClose = () => { try { req.destroy(); } catch (_) {} };
@@ -214,14 +218,15 @@ async function streamSingle(url, res, meta, { allowPrivate, signal }) {
 }
 
 /** 多连接 Range 加速：并行从源站拉取分段，按序写入浏览器 */
-async function streamMulti(url, res, meta, { allowPrivate, signal, connections }) {
-  const head = await openWithRedirects(url, { method: 'HEAD', timeoutMs: PROBE_TIMEOUT_MS, allowPrivate })
-    .catch(() => null);
+async function streamMulti(url, res, meta, { allowPrivate, signal, connections, extraHeaders = {} }) {
+  const head = await openWithRedirects(url, {
+    method: 'HEAD', timeoutMs: PROBE_TIMEOUT_MS, allowPrivate, extraHeaders,
+  }).catch(() => null);
   const size = Number(head?.res?.headers?.['content-length']) || meta.size;
   const acceptRanges = headerText(head?.res?.headers, 'accept-ranges').toLowerCase();
   if (head) { head.res.resume(); try { head.req.destroy(); } catch (_) {} }
   if (!size || !(acceptRanges.includes('bytes') || meta.supportsRange)) {
-    return streamSingle(url, res, meta, { allowPrivate, signal });
+    return streamSingle(url, res, meta, { allowPrivate, signal, extraHeaders });
   }
 
   const segmentSize = Math.max(SEGMENT_SIZE, Math.ceil(size / 256));
@@ -263,6 +268,7 @@ async function streamMulti(url, res, meta, { allowPrivate, signal, connections }
       headers: { Range: `bytes=${start}-${end}` },
       timeoutMs: STREAM_TIMEOUT_MS,
       allowPrivate,
+      extraHeaders,
     });
     activeReqs.add(opened.req);
     try {
@@ -326,7 +332,7 @@ async function streamMulti(url, res, meta, { allowPrivate, signal, connections }
     res.end();
   } catch (err) {
     if (err?.code === 'RANGE_UNSUPPORTED' && !headersApplied) {
-      return streamSingle(url, res, meta, { allowPrivate, signal });
+      return streamSingle(url, res, meta, { allowPrivate, signal, extraHeaders });
     }
     if (!res.headersSent) {
       return res.status(502).json({ code: 502, data: null, message: err?.message || '源站中转失败' });
@@ -344,15 +350,15 @@ async function streamMulti(url, res, meta, { allowPrivate, signal, connections }
  * @returns {Promise<void>}
  */
 async function streamRemote(url, res, meta, options = {}) {
-  const { allowPrivate = false } = options;
+  const { allowPrivate = false, extraHeaders = {} } = options;
   await resolveSafeTarget(url, { allowPrivate });
   const controller = new AbortController();
   if (meta.multiConnection && meta.size >= MIN_MULTI_SIZE) {
     return streamMulti(url, res, meta, {
-      allowPrivate, signal: controller.signal, connections: normalizeConnections(meta.connections),
+      allowPrivate, signal: controller.signal, connections: normalizeConnections(meta.connections), extraHeaders,
     });
   }
-  return streamSingle(url, res, meta, { allowPrivate, signal: controller.signal });
+  return streamSingle(url, res, meta, { allowPrivate, signal: controller.signal, extraHeaders });
 }
 
 module.exports = {

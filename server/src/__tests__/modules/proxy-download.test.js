@@ -11,7 +11,7 @@ process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'a'.repeat(64);
 const http = require('http');
 const crypto = require('crypto');
 const express = require('express');
-const { isBlockedIp, parseUrl, destroyAgents } = require('../../modules/proxy-download/urlGuard');
+const { isBlockedIp, parseUrl, destroyAgents, sanitizeExtraHeaders, credentialScopeAllows } = require('../../modules/proxy-download/urlGuard');
 const { probeRemote, streamRemote, parseFileName } = require('../../modules/proxy-download/service');
 const { issueProxyTicket, consumeProxyTicket } = require('../../modules/proxy-download/ticket');
 const router = require('../../modules/proxy-download/routes');
@@ -77,6 +77,16 @@ describe('SSRF 目标校验', () => {
     expect(t.isHttps).toBe(true);
     expect(t.port).toBe(443);
     expect(t.host).toBe('github.com');
+  });
+
+  it('凭据请求头仅允许白名单字段，且不会转发到无关域名', () => {
+    expect(sanitizeExtraHeaders({
+      Cookie: '_gh_sess=abc',
+      Authorization: 'Bearer token',
+      'X-Custom-Evil': '1',
+    })).toEqual({ cookie: '_gh_sess=abc', authorization: 'Bearer token' });
+    expect(credentialScopeAllows('github.com', 'pipelines.actions.githubusercontent.com')).toBe(true);
+    expect(credentialScopeAllows('example.com', 'evil.example.net')).toBe(false);
   });
 });
 

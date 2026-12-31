@@ -20,6 +20,7 @@
         @pointerdown.stop
       >
         <div class="flex items-center gap-2 min-w-0">
+          <span v-if="indexLabel" class="px-1.5 py-0.5 rounded bg-white/10 text-[11px] text-gray-200 shrink-0 tabular-nums" data-preview-index>{{ indexLabel }}</span>
           <span class="text-xs text-gray-300 truncate max-w-[40vw] sm:max-w-xs" :title="name">{{ name || '图片预览' }}</span>
         </div>
         <div class="flex items-center gap-1 flex-wrap">
@@ -77,6 +78,28 @@
           @load="onImageLoad"
         />
         <div v-else class="text-xs text-gray-300">图片加载中…</div>
+
+        <!-- 上一张 / 下一张：独立侧边悬浮按钮，不与裁剪/拖拽区域冲突 -->
+        <button
+          v-if="hasPrev"
+          type="button"
+          class="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-10 h-12 rounded-xl bg-black/60 hover:bg-black/80 text-white text-xl flex items-center justify-center shadow-lg transition-colors"
+          title="上一张 (←)"
+          data-preview-prev
+          @pointerdown.stop
+          @mousedown.stop
+          @click.stop="emit('prev')"
+        >‹</button>
+        <button
+          v-if="hasNext"
+          type="button"
+          class="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-10 h-12 rounded-xl bg-black/60 hover:bg-black/80 text-white text-xl flex items-center justify-center shadow-lg transition-colors"
+          title="下一张 (→)"
+          data-preview-next
+          @pointerdown.stop
+          @mousedown.stop
+          @click.stop="emit('next')"
+        >›</button>
 
         <!-- 裁剪选区 -->
         <template v-if="cropMode && imgRect.width > 0">
@@ -139,8 +162,11 @@ const props = defineProps({
   src: { type: String, default: '' },
   name: { type: String, default: '' },
   mimeType: { type: String, default: '' },
+  hasPrev: { type: Boolean, default: false },
+  hasNext: { type: Boolean, default: false },
+  indexLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'prev', 'next'])
 
 const stageEl = ref(null)
 const imgEl = ref(null)
@@ -315,6 +341,18 @@ function onWindowKeydown(e) {
     e.stopPropagation()
     if (cropMode.value) cancelCrop()
     else close()
+    return
+  }
+  if (!cropMode.value && e.key === 'ArrowLeft' && props.hasPrev) {
+    e.preventDefault()
+    e.stopPropagation()
+    emit('prev')
+    return
+  }
+  if (!cropMode.value && e.key === 'ArrowRight' && props.hasNext) {
+    e.preventDefault()
+    e.stopPropagation()
+    emit('next')
     return
   }
   // Ctrl + +/- 缩放（非必须但便于无鼠标操作）

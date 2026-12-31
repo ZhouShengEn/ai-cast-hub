@@ -55,6 +55,22 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
   bool _progressRestored = false;
   double? _dragRatio;
   Timer? _progressSaveTimer;
+
+  // ---- 手势层状态 ----
+  String? _gestureTip;
+  double? _gestureProgress;
+  IconData? _gestureTipIcon;
+  Timer? _gestureTipTimer;
+  IconData? _centerFlashIcon;
+  Timer? _centerFlashTimer;
+  bool _longPressing = false;
+  double _longPressPrevSpeed = 1.0;
+  bool _dragSeeking = false;
+  double _dragSeekStartRatio = 0;
+  double _dragSeekRatio = 0;
+  double _dragSeekDelta = 0;
+  double _volumeLevel = 1.0;
+  bool _gestureIsBrightness = true;
   DetectedVideo? _video;
   String? _filePath;
   String? _proxyUrl;
@@ -556,6 +572,8 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
       return;
     }
     _progressSaveTimer?.cancel();
+    _gestureTipTimer?.cancel();
+    _centerFlashTimer?.cancel();
     unawaited(_saveProgress());
     for (final sub in _subs) {
       sub.cancel();
@@ -677,7 +695,17 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
                 ],
               ),
         body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _controlsVisible = !_controlsVisible),
+          onDoubleTap: _onDoubleTap,
+          onLongPressStart: _onLongPressStart,
+          onLongPressEnd: _onLongPressEnd,
+          onHorizontalDragStart: _onHorizontalDragStart,
+          onHorizontalDragUpdate: _onHorizontalDragUpdate,
+          onHorizontalDragEnd: _onHorizontalDragEnd,
+          onVerticalDragStart: _onVerticalDragStart,
+          onVerticalDragUpdate: _onVerticalDragUpdate,
+          onVerticalDragEnd: _onVerticalDragEnd,
           child: Stack(
             children: [
               Positioned.fill(
@@ -763,6 +791,21 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
                     ),
                   ),
                 ),
+              if (_gestureTip != null) _buildGestureTipOverlay(),
+              if (_centerFlashIcon != null)
+                Center(
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 84,
+                      height: 84,
+                      decoration: const BoxDecoration(
+                        color: Color(0x99000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(_centerFlashIcon, size: 46, color: Colors.white),
+                    ),
+                  ),
+                ),
               if (_controlsVisible && _errorMessage == null)
                 _buildControls(theme, playerState),
             ],
@@ -771,6 +814,205 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
       ),
     );
   }
+
+  // ==================== 手势控制 ====================
+
+  void _showGestureTip({
+    required IconData icon,
+    required String text,
+    double? progress,
+    int dismissMs = 900,
+  }) {
+    if (!mounted) return;
+    _gestureTipTimer?.cancel();
+    setState(() {
+      _gestureTipIcon = icon;
+      _gestureTip = text;
+      _gestureProgress = progress;
+    });
+    _gestureTipTimer = Timer(Duration(milliseconds: dismissMs), () {
+      if (!mounted) return;
+      setState(() {
+        _gestureTip = null;
+        _gestureProgress = null;
+        _gestureTipIcon = null;
+      });
+    });
+  }
+
+  Widget _buildGestureTipOverlay() {
+    return Center(
+      child: IgnorePointer(
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 160, maxWidth: 260),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_gestureTipIcon != null) ...[
+                    Icon(_gestureTipIcon, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      _gestureTip ?? '',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: AppTokens.textBodySm,
+                        fontWeight: AppTokens.weightMedium,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_gestureProgress != null) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: _gestureProgress!.clamp(0.0, 1.0),
+                    minHeight: 4,
+                    backgroundColor: Colors.white24,
+                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _onDoubleTap() {
+    final settings = ref.read(browserSettingsProvider);
+    if (!settings.playerDoubleTapPause) return;
+    _player.playOrPause();
+    final playingNow = !_playing;
+    _centerFlashTimer?.cancel();
+    setState(() => _centerFlashIcon =
+        playingNow ? Icons.play_arrow_rounded : Icons.pause_rounded);
+    _centerFlashTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) setState(() => _centerFlashIcon = null);
+    });
+  }
+
+  Future<void> _onLongPressStart(LongPressStartDetails details) async {
+    if (_errorMessage != null) return;
+    final settings = ref.read(browserSettingsProvider);
+    final current = ref.read(playerProvider).speed;
+    _longPressPrevSpeed = current <= 0 ? 1.0 : current;
+    _longPressing = true;
+    final target = settings.playerLongPressSpeed;
+    await _player.setRate(target);
+    _showGestureTip(
+      icon: Icons.fast_forward_rounded,
+      text: '${target.toStringAsFixed(1)}x 倍速播放中',
+      dismissMs: 4000,
+    );
+  }
+
+  Future<void> _onLongPressEnd(LongPressEndDetails details) async {
+    if (!_longPressing) return;
+    _longPressing = false;
+    await _player.setRate(_longPressPrevSpeed);
+    _showGestureTip(
+      icon: Icons.play_arrow_rounded,
+      text: '已恢复 ${_longPressPrevSpeed.toStringAsFixed(2)}x 播放',
+    );
+  }
+
+  void _onHorizontalDragStart(DragStartDetails details) {
+    final settings = ref.read(browserSettingsProvider);
+    if (!settings.playerSwipeSeekEnabled || _duration.inMilliseconds <= 0) {
+      _dragSeeking = false;
+      return;
+    }
+    _dragSeeking = true;
+    _dragSeekStartRatio =
+        (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0);
+    _dragSeekRatio = _dragSeekStartRatio;
+    _dragSeekDelta = 0;
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    if (!_dragSeeking) return;
+    final settings = ref.read(browserSettingsProvider);
+    final width = MediaQuery.of(context).size.width;
+    if (width <= 0) return;
+    final sensitivity = settings.playerGestureSensitivity.clamp(0.5, 2.0);
+    _dragSeekDelta += details.primaryDelta ?? 0;
+    final deltaRatio = (_dragSeekDelta / (width * 0.9)) * sensitivity;
+    _dragSeekRatio = (_dragSeekStartRatio + deltaRatio).clamp(0.0, 1.0);
+    final targetMs = (_dragSeekRatio * _duration.inMilliseconds).round();
+    final label = _dragSeekDelta >= 0 ? '快进' : '快退';
+    _showGestureTip(
+      icon: _dragSeekDelta >= 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+      text: '$label ${formatDuration(Duration(milliseconds: targetMs))} / ${formatDuration(_duration)} · ${(_dragSeekRatio * 100).round()}%',
+      progress: _dragSeekRatio,
+      dismissMs: 6000,
+    );
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    if (!_dragSeeking) return;
+    _dragSeeking = false;
+    final ms = (_dragSeekRatio * _duration.inMilliseconds).round();
+    if (_duration.inMilliseconds > 0) {
+      _player.seek(Duration(milliseconds: ms));
+    }
+  }
+
+  void _onVerticalDragStart(DragStartDetails details) {
+    final settings = ref.read(browserSettingsProvider);
+    final width = MediaQuery.of(context).size.width;
+    _gestureIsBrightness = details.localPosition.dx < width / 2;
+    if (_gestureIsBrightness) {
+      if (!settings.playerBrightnessGesture) return;
+    } else {
+      if (!settings.playerVolumeGesture) return;
+      _volumeLevel = ref.read(playerProvider).volume;
+    }
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails details) {
+    final settings = ref.read(browserSettingsProvider);
+    final height = MediaQuery.of(context).size.height;
+    if (height <= 0) return;
+    final sensitivity = settings.playerGestureSensitivity.clamp(0.5, 2.0);
+    final delta = -(details.primaryDelta ?? 0) / (height * 0.65) * sensitivity;
+    if (_gestureIsBrightness) {
+      if (!settings.playerBrightnessGesture) return;
+      final next = (_brightness + delta).clamp(0.2, 1.5);
+      setState(() => _brightness = next);
+      _showGestureTip(
+        icon: Icons.brightness_6,
+        text: '亮度 ${((next - 0.2) / 1.3 * 100).round()}%',
+        progress: ((next - 0.2) / 1.3).clamp(0.0, 1.0),
+      );
+    } else {
+      if (!settings.playerVolumeGesture) return;
+      final next = (_volumeLevel + delta).clamp(0.0, 1.0);
+      _volumeLevel = next;
+      unawaited(_player.setVolume(next));
+      ref.read(playerProvider.notifier).setVolume(next);
+      _showGestureTip(
+        icon: next <= 0.01 ? Icons.volume_off : Icons.volume_up,
+        text: '音量 ${(next * 100).round()}%',
+        progress: next,
+      );
+    }
+  }
+
+  void _onVerticalDragEnd(DragEndDetails details) {}
 
   Widget _buildControls(ThemeData theme, PlayerState playerState) {
     final maxMs = _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1.0;
@@ -785,7 +1027,30 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
       left: 0,
       right: 0,
       bottom: 0,
-      child: Container(
+      child: LayoutBuilder(
+        builder: (ctx, boxConstraints) {
+          // 窄屏时收紧按钮与左右边距，避免 9 个控制按钮横向溢出（RIGHT OVERFLOWED）
+          final compact = boxConstraints.maxWidth < 420;
+          return _buildControlsContent(
+            theme, playerState, maxMs, progress, bufferRatio, palette, compact,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildControlsContent(
+    ThemeData theme,
+    PlayerState playerState,
+    double maxMs,
+    double progress,
+    double bufferRatio,
+    AppPalette palette,
+    bool compact,
+  ) {
+    final horizontalPad = compact ? AppTokens.spaceMd : AppTokens.spaceLg;
+    final iconMinWidth = compact ? 32.0 : 40.0;
+    return Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -794,10 +1059,10 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
           ),
         ),
         padding: EdgeInsets.fromLTRB(
-          AppTokens.spaceLg,
+          horizontalPad,
           40,
-          AppTokens.spaceLg,
-          AppTokens.spaceLg + MediaQuery.of(context).padding.bottom,
+          horizontalPad,
+          AppTokens.spaceMd + MediaQuery.of(context).padding.bottom,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -937,11 +1202,13 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
                           _openCurrent();
                         }
                       : null,
+                  minWidth: iconMinWidth,
                 ),
                 _controlIcon(
                   _playing ? Icons.pause : Icons.play_arrow,
                   () => _player.playOrPause(),
-                  size: 30,
+                  size: compact ? 26 : 30,
+                  minWidth: iconMinWidth,
                 ),
                 _controlIcon(
                   Icons.skip_next,
@@ -951,47 +1218,67 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
                           _openCurrent();
                         }
                       : null,
+                  minWidth: iconMinWidth,
                 ),
-                const Spacer(),
-                _controlIcon(Icons.speed, _showSpeedMenu, tooltip: '倍速'),
-                _controlIcon(Icons.high_quality_outlined, _showTracksMenu, tooltip: '清晰度 / 轨道'),
-                _controlIcon(
-                  playerState.subtitleEnabled ? Icons.subtitles : Icons.subtitles_off,
-                  () async {
-                    final enabled = !playerState.subtitleEnabled;
-                    ref.read(playerProvider.notifier).setSubtitleEnabled(enabled);
-                    await _player.setSubtitleTrack(
-                      enabled
-                          ? const mk.SubtitleTrack('auto', null, null)
-                          : const mk.SubtitleTrack('no', null, null),
-                    );
-                  },
-                  tooltip: '字幕',
-                ),
-                _controlIcon(Icons.brightness_6, _showBrightnessMenu, tooltip: '亮度'),
-                _controlIcon(Icons.volume_up, _showVolumeMenu, tooltip: '音量'),
-                _controlIcon(
-                  _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-                  _toggleFullscreen,
-                  tooltip: '全屏 / 横屏锁定',
+                // 右侧工具组放进可缩放的 FittedBox：窄屏再多按钮也不会横向溢出（RIGHT OVERFLOWED）
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _controlIcon(Icons.speed, _showSpeedMenu,
+                              tooltip: '倍速', minWidth: iconMinWidth),
+                          _controlIcon(Icons.high_quality_outlined, _showTracksMenu,
+                              tooltip: '清晰度 / 轨道', minWidth: iconMinWidth),
+                          _controlIcon(
+                            playerState.subtitleEnabled ? Icons.subtitles : Icons.subtitles_off,
+                            () async {
+                              final enabled = !playerState.subtitleEnabled;
+                              ref.read(playerProvider.notifier).setSubtitleEnabled(enabled);
+                              await _player.setSubtitleTrack(
+                                enabled
+                                    ? const mk.SubtitleTrack('auto', null, null)
+                                    : const mk.SubtitleTrack('no', null, null),
+                              );
+                            },
+                            tooltip: '字幕',
+                            minWidth: iconMinWidth,
+                          ),
+                          _controlIcon(Icons.brightness_6, _showBrightnessMenu,
+                              tooltip: '亮度', minWidth: iconMinWidth),
+                          _controlIcon(Icons.volume_up, _showVolumeMenu,
+                              tooltip: '音量', minWidth: iconMinWidth),
+                          _controlIcon(
+                            _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                            _toggleFullscreen,
+                            tooltip: '全屏 / 横屏锁定',
+                            minWidth: iconMinWidth,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 
   Widget _controlIcon(IconData icon, VoidCallback? onPressed,
-      {double size = 22, String? tooltip}) {
+      {double size = 22, String? tooltip, double minWidth = 40}) {
     return Tooltip(
       message: tooltip ?? '',
       child: IconButton(
         icon: Icon(icon, size: size),
         color: onPressed == null ? Colors.white38 : Colors.white,
         onPressed: onPressed,
-        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        constraints: BoxConstraints(minWidth: minWidth, minHeight: 36),
         padding: EdgeInsets.zero,
       ),
     );
@@ -1176,76 +1463,96 @@ class _BrowserVideoPlayerScreenState extends ConsumerState<BrowserVideoPlayerScr
   Future<void> _showTracksMenu() async {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF1C222D),
       barrierColor: const Color(0x66000000),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppTokens.radiusSheet)),
       ),
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppTokens.spaceLg, AppTokens.spaceMd, AppTokens.spaceLg, AppTokens.spaceSm,
-              ),
-              child: Text(
-                '清晰度 / 音轨 / 字幕',
-                style: TextStyle(
-                  fontSize: AppTokens.textTitle,
-                  fontWeight: AppTokens.weightSemiBold,
-                  color: Colors.white,
+        child: ConstrainedBox(
+          // 限制最大高度并允许滚动，避免多轨道时 Bottom overflowed by 47px
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppTokens.spaceLg, AppTokens.spaceMd, AppTokens.spaceLg, AppTokens.spaceSm,
+                  ),
+                  child: Text(
+                    '清晰度 / 音轨 / 字幕',
+                    style: TextStyle(
+                      fontSize: AppTokens.textTitle,
+                      fontWeight: AppTokens.weightSemiBold,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
-              ),
+                if (_tracks.video.length > 1)
+                  _trackSection(
+                    '清晰度',
+                    _tracks.video.asMap().entries.map((e) {
+                      final t = e.value;
+                      final label = t.title ?? (t.w != null && t.h != null && t.w! > 0 && t.h! > 0
+                          ? '${t.w}x${t.h}' : '画质 ${e.key + 1}');
+                      return MapEntry(t.id, label);
+                    }).toList(),
+                    _track.video.id,
+                    (id) => _player.setVideoTrack(
+                      _tracks.video.firstWhere((t) => t.id == id),
+                    ),
+                  ),
+                if (_tracks.audio.length > 1)
+                  _trackSection(
+                    '音轨',
+                    _tracks.audio
+                        .map((t) => MapEntry(t.id, _trackLabel(t.title ?? t.language ?? t.id)))
+                        .toList(),
+                    _track.audio.id,
+                    (id) => _player.setAudioTrack(
+                      _tracks.audio.firstWhere((t) => t.id == id),
+                    ),
+                  ),
+                if (_tracks.subtitle.length > 1)
+                  _trackSection(
+                    '字幕',
+                    _tracks.subtitle
+                        .map((t) => MapEntry(t.id, _trackLabel(t.title ?? t.language ?? t.id)))
+                        .toList(),
+                    _track.subtitle.id,
+                    (id) => _player.setSubtitleTrack(
+                      _tracks.subtitle.firstWhere((t) => t.id == id),
+                    ),
+                  ),
+                if (_variants.isNotEmpty)
+                  _trackSection(
+                    'M3U8 清晰度',
+                    _variants.map((v) => MapEntry(v.url, v.quality ?? '默认')).toList(),
+                    _video?.url ?? '',
+                    (url) async {
+                      final headers = _buildHeaders();
+                      await _player.open(mk.Media(url, httpHeaders: headers), play: true);
+                    },
+                  ),
+                const SizedBox(height: 8),
+              ],
             ),
-            if (_tracks.video.length > 1)
-              _trackSection(
-                '清晰度',
-                _tracks.video
-                    .map((t) => MapEntry(t.id, t.title ?? '${t.w}x${t.h}'))
-                    .toList(),
-                _track.video.id,
-                (id) => _player.setVideoTrack(
-                  _tracks.video.firstWhere((t) => t.id == id),
-                ),
-              ),
-            if (_tracks.audio.length > 1)
-              _trackSection(
-                '音轨',
-                _tracks.audio
-                    .map((t) => MapEntry(t.id, t.title ?? t.language ?? t.id))
-                    .toList(),
-                _track.audio.id,
-                (id) => _player.setAudioTrack(
-                  _tracks.audio.firstWhere((t) => t.id == id),
-                ),
-              ),
-            if (_tracks.subtitle.length > 1)
-              _trackSection(
-                '字幕',
-                _tracks.subtitle
-                    .map((t) => MapEntry(t.id, t.title ?? t.language ?? t.id))
-                    .toList(),
-                _track.subtitle.id,
-                (id) => _player.setSubtitleTrack(
-                  _tracks.subtitle.firstWhere((t) => t.id == id),
-                ),
-              ),
-            if (_variants.isNotEmpty)
-              _trackSection(
-                'M3U8 清晰度',
-                _variants.map((v) => MapEntry(v.url, v.quality ?? '默认')).toList(),
-                _video?.url ?? '',
-                (url) async {
-                  final headers = _buildHeaders();
-                  await _player.open(mk.Media(url, httpHeaders: headers), play: true);
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );
+  }
+
+  /// 轨道原始 id 常为 auto / no，转换为可读中文标签
+  String _trackLabel(String raw) {
+    switch (raw.toLowerCase()) {
+      case 'auto': return '自动';
+      case 'no': return '关闭';
+      case 'default': return '默认';
+      default: return raw;
+    }
   }
 
   Widget _trackSection(

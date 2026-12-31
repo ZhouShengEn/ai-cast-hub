@@ -2,11 +2,31 @@
 import { describe, expect, it, vi } from 'vitest'
 import { NAV_ITEMS } from '../../config/nav'
 import { triggerProxyDownload, formatSize } from '../../api/proxyDownload'
+import { detectInputKind, extractDownloadLink, parseExtraHeaders } from '../../utils/downloadInput'
 
-describe('反向代理下载菜单', () => {
-  it('工具二级菜单包含反向代理下载入口', () => {
+describe('下载工具菜单', () => {
+  it('工具二级菜单合并为「下载工具」', () => {
     const tools = NAV_ITEMS.find((n) => n.path === '/tools')
-    expect(tools?.children?.some((c) => c.path === '/tools/proxy-download' && c.label === '反向代理下载')).toBe(true)
+    expect(tools?.children?.some((c) => c.path === '/tools/download' && c.label === '下载工具')).toBe(true)
+    expect(tools?.children?.some((c) => c.path === '/tools/magnet' || c.path === '/tools/proxy-download')).toBe(false)
+  })
+})
+
+describe('链接自动识别与凭据解析', () => {
+  it('识别磁力链接、下载链接与非法输入', () => {
+    expect(detectInputKind('magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10')).toBe('magnet')
+    expect(detectInputKind('https://github.com/ZhouShengEn/ai-cast-hub/actions/runs/52748913620/artifacts/18240642225')).toBe('url')
+    expect(detectInputKind('随便一段文字')).toBe('unknown')
+    expect(detectInputKind('  ')).toBe('empty')
+    expect(extractDownloadLink('请下载 magnet:?xt=urn:btih:ABC 谢谢')).toBe('magnet:?xt=urn:btih:ABC')
+    expect(extractDownloadLink('链接：https://example.com/a.zip')).toBe('https://example.com/a.zip')
+  })
+
+  it('只解析白名单请求头', () => {
+    expect(parseExtraHeaders('Cookie: a=1; b=2\nAuthorization: Bearer xyz\nX-Evil: drop\n坏行')).toEqual({
+      cookie: 'a=1; b=2',
+      authorization: 'Bearer xyz',
+    })
   })
 })
 

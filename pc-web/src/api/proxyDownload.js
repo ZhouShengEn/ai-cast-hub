@@ -3,8 +3,18 @@ import client from './client'
 /** 反向代理下载 API：探测目标地址并换取短时浏览器下载凭证 */
 const proxyDownloadApi = {
   /** POST /proxy-download/probe → { fileName, size, mimeType, multiConnection, connections, warning, isHtml, downloadUrl, ... } */
-  probe(url) {
-    return client.post('/proxy-download/probe', { url })
+  probe(url, extraHeaders = {}) {
+    return client.post('/proxy-download/probe', { url, extraHeaders })
+  },
+  /** 下载链接历史（与磁力历史在「下载工具」页合并展示） */
+  listHistory() {
+    return client.get('/proxy-download/history')
+  },
+  deleteHistory(id) {
+    return client.delete(`/proxy-download/history/${encodeURIComponent(id)}`)
+  },
+  clearHistory() {
+    return client.post('/proxy-download/history/clear')
   },
 }
 

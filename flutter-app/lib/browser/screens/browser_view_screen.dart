@@ -17,6 +17,7 @@ import '../models/bookmark.dart';
 import '../models/download.dart';
 import '../models/tab.dart';
 import '../models/video.dart';
+import '../providers/ad_block_provider.dart';
 import '../providers/bookmark_provider.dart';
 import '../providers/browser_dependencies.dart';
 import '../providers/browser_home_provider.dart';
@@ -25,11 +26,15 @@ import '../providers/browser_settings_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/search_engine_provider.dart';
+import '../providers/site_health_provider.dart';
 import '../providers/tab_manager_provider.dart';
 import '../providers/video_detection_provider.dart';
+import '../services/ad_block_service.dart';
 import '../services/browser_error_mapper.dart';
 import '../services/browser_fallback.dart';
 import '../services/download_service.dart';
+import '../services/external_app_guard.dart';
+import '../services/navigation_guard.dart';
 import '../services/url_parser.dart';
 import '../services/video_detector.dart';
 import '../services/webview_injection.dart';
@@ -65,15 +70,42 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
   bool _webCanGoBack = false;
   bool _webCanGoForward = false;
 
+  // 广告拦截规则 / 导航守卫 / 外部 App 守卫
+  final AdBlockRuleSet _adRules = AdBlockRuleSet.defaults();
+  NavigationGuard get _navGuard => ref.read(navigationGuardProvider);
+  final ExternalAppGuard _externalGuard = ExternalAppGuard();
+  DateTime? _lastUserGestureAt;
+  bool _guardsLoaded = false;
+  bool _showingExternalDialog = false;
+  String? _dismissedVideoOverlayUrl;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 地址栏聚焦态与清空按钮需要随焦点/文本变化重建
+    _addressFocus.addListener(_onAddressFieldChanged);
+    _addressCtrl.addListener(_onAddressFieldChanged);
     Future.microtask(_bootstrap);
+  }
+
+  void _onAddressFieldChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _bootstrap() async {
     ref.read(browserInitProvider);
+    if (!_guardsLoaded) {
+      _guardsLoaded = true;
+      try {
+        await _navGuard.load();
+        await _externalGuard.load();
+        await ref.read(siteHealthProvider.notifier).load();
+      } catch (e) {
+        debugPrint('[BrowserView] 守卫初始化异常: $e');
+      }
+    }
+    if (!mounted) return;
     final args = ModalRoute.of(context)?.settings.arguments as BrowserViewArgs?;
     final tabsNotifier = ref.read(tabManagerProvider.notifier);
     await tabsNotifier.restore();
@@ -175,6 +207,14 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
         ..addJavaScriptChannel(
           'BrowserDownloadChannel',
           onMessageReceived: (message) => _onDownloadLinkMessage(tabId, message.message),
+        )
+        ..addJavaScriptChannel(
+          'BrowserAdBlockChannel',
+          onMessageReceived: (message) => _onAdBlockMessage(tabId, message.message),
+        )
+        ..addJavaScriptChannel(
+          'BrowserUserGestureChannel',
+          onMessageReceived: (_) => _lastUserGestureAt = DateTime.now(),
         );
 
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -308,6 +348,8 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     if (controller != null) {
       final canBack = await controller.canGoBack().catchError((_) => false);
       if (canBack) {
+        // 记录「从哪里离开」，用于识别返回后又被自动带回的返回死循环
+        _navGuard.noteBack(tab.id, tab.url);
         await controller.goBack();
         return;
       }
@@ -404,6 +446,18 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
       }
       unawaited(controller.runJavaScript(WebViewInjection.openInNewTabScript).catchError((_) {}));
       unawaited(controller.runJavaScript(WebViewInjection.downloadLinkScript).catchError((_) {}));
+      unawaited(controller.runJavaScript(WebViewInjection.userGestureHookScript).catchError((_) {}));
+      if (settings.adBlockEnabled) {
+        ref.read(adBlockProvider.notifier).onPageChanged(currentUrl);
+        try {
+          final adScript = AdBlockService.buildScript(_adRules, currentUrl);
+          unawaited(controller.runJavaScript(adScript).catchError((_) {}));
+        } catch (e) {
+          debugPrint('[BrowserView] 广告拦截注入失败: $e');
+        }
+      }
+      // 页面打开成功即清除该站点之前的失败置灰标记
+      unawaited(ref.read(siteHealthProvider.notifier).recordSuccess(currentUrl, title: title ?? ''));
       await notifier.persist();
     } catch (e) {
       debugPrint('[BrowserView] onPageFinished 异常: $e');
@@ -466,16 +520,202 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
           errorMessage: error.reason,
           errorCode: error.code,
         );
+    final failedUrl = ref.read(tabManagerProvider.notifier).tab(tabId)?.url ?? '';
+    if (failedUrl.isNotEmpty) {
+      unawaited(ref.read(siteHealthProvider.notifier).recordFailure(
+            url: failedUrl,
+            category: error.category,
+            code: error.code,
+            httpStatus: error.httpStatus,
+          ));
+    }
     if (mounted) setState(() {});
   }
 
   NavigationDecision _onNavigationRequest(String tabId, NavigationRequest request) {
-    if (!BrowserUrlParser.isHttpUrl(request.url)) {
-      // 非 http(s) 协议不允许在 WebView 内加载，兜底提示系统浏览器
-      unawaited(BrowserFallback.openInSystemBrowser(request.url));
+    final target = request.url;
+    if (BrowserUrlParser.isHttpUrl(target)) {
+      if (!request.isMainFrame) return NavigationDecision.navigate;
+      final settings = ref.read(browserSettingsProvider);
+      if (!settings.redirectGuardEnabled) return NavigationDecision.navigate;
+      final fromUrl = ref.read(tabManagerProvider.notifier).tab(tabId)?.url ?? '';
+      final lastGesture = _lastUserGestureAt;
+      final userGesture = lastGesture != null &&
+          DateTime.now().difference(lastGesture) < const Duration(milliseconds: 1800);
+      final decision = _navGuard.check(
+        tabId: tabId,
+        fromUrl: fromUrl,
+        toUrl: target,
+        trigger: userGesture ? NavTrigger.userClick : NavTrigger.redirect,
+        isUserGesture: userGesture,
+      );
+      if (decision.blocked) {
+        final reason = decision.reason?.name ?? 'blocked';
+        debugPrint('[BrowserView] 跳转拦截 reason=$reason');
+        _showLightToast(decision.message);
+        return NavigationDecision.prevent;
+      }
+      return NavigationDecision.navigate;
+    }
+    if (target.startsWith('about:') || target.startsWith('javascript:') || target.startsWith('data:')) {
       return NavigationDecision.prevent;
     }
-    return NavigationDecision.navigate;
+    if (ExternalAppGuard.isExternal(target)) {
+      unawaited(_handleExternalApp(target));
+      return NavigationDecision.prevent;
+    }
+    unawaited(BrowserFallback.openInSystemBrowser(target));
+    return NavigationDecision.prevent;
+  }
+
+  /// 外部 App 拉起：强制确认弹窗 + 域名级始终允许/禁止
+  Future<void> _handleExternalApp(String url) async {
+    final settings = ref.read(browserSettingsProvider);
+    if (!settings.externalAppConfirmEnabled) {
+      await BrowserFallback.openInSystemBrowser(url);
+      return;
+    }
+    if (_showingExternalDialog || !mounted) return;
+    final sourceUrl = _activeTab()?.url ?? '';
+    final req = ExternalAppGuard.describe(url, sourceUrl: sourceUrl);
+    final sourceHost = Uri.tryParse(sourceUrl)?.host ?? '';
+    final policy = _externalGuard.policyFor(sourceHost, sensitive: req.isSensitive);
+    if (policy == ExternalAppPolicy.allow) {
+      await BrowserFallback.openInSystemBrowser(url);
+      return;
+    }
+    if (policy == ExternalAppPolicy.block) {
+      _showLightToast('已阻止打开外部应用');
+      return;
+    }
+    _showingExternalDialog = true;
+    try {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (dialogCtx) {
+          final palette = AppPalette.of(dialogCtx);
+          return AlertDialog(
+            title: Row(
+              children: [
+                Icon(Icons.open_in_new, size: 20, color: palette.primary),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('打开外部应用？')),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('目标应用：${req.appName}'),
+                const SizedBox(height: 6),
+                Text('用途：${req.purpose}'),
+                const SizedBox(height: 6),
+                Text('来源网站：${req.sourceHost.isEmpty ? "未知" : req.sourceHost}'),
+                const SizedBox(height: 6),
+                Text('目标链接：${req.displayUrl}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                if (req.isSensitive) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '该操作涉及电话 / 短信 / 支付等敏感能力，请确认来源可信。',
+                    style: TextStyle(fontSize: 12, color: palette.dangerText),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogCtx, 'cancel'), child: const Text('取消')),
+              TextButton(onPressed: () => Navigator.pop(dialogCtx, 'copy'), child: const Text('复制链接')),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx, 'always_block'),
+                child: const Text('始终禁止该网站'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx, 'block'),
+                child: const Text('禁止'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx, 'always_allow'),
+                child: const Text('始终允许'),
+              ),
+              FilledButton(onPressed: () => Navigator.pop(dialogCtx, 'allow'), child: const Text('允许')),
+            ],
+          );
+        },
+      );
+      if (choice == null || choice == 'cancel') return;
+      if (choice == 'allow' || choice == 'always_allow') {
+        if (choice == 'always_allow' && sourceHost.isNotEmpty) {
+          await _externalGuard.setRule(sourceHost, ExternalAppPolicy.allow);
+        }
+        try {
+          await BrowserFallback.openInSystemBrowser(url);
+        } catch (e) {
+          _showLightToast('未找到可打开该链接的应用');
+        }
+        return;
+      }
+      if (choice == 'always_block' && sourceHost.isNotEmpty) {
+        await _externalGuard.setRule(sourceHost, ExternalAppPolicy.block);
+      }
+      _showLightToast('已阻止打开外部应用');
+    } catch (e) {
+      debugPrint('[BrowserView] 外部应用确认弹窗异常: $e');
+    } finally {
+      _showingExternalDialog = false;
+    }
+  }
+
+  void _onAdBlockMessage(String tabId, String message) {
+    try {
+      final data = jsonDecode(message) as Map<String, dynamic>;
+      final removed = (data['removed'] as num?)?.toInt() ?? 0;
+      final pageUrl = (data['pageUrl'] as String?) ?? _activeTab()?.url ?? '';
+      final rawSamples = data['samples'];
+      final samples = rawSamples is List
+          ? rawSamples.map((e) => e?.toString() ?? '').where((e) => e.isNotEmpty).toList()
+          : const <String>[];
+      final changed = ref
+          .read(adBlockProvider.notifier)
+          .recordRemoved(pageUrl, removed, samples);
+      if (changed && removed > 0) {
+        _showLightToast('已拦截 $removed 个广告');
+      }
+    } catch (_) {}
+  }
+
+  void _showLightToast(String message) {
+    if (!mounted || message.isEmpty) return;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: 0,
+        right: 0,
+        bottom: 96 + MediaQuery.of(context).padding.bottom,
+        child: IgnorePointer(
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.78),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                message,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    overlay.insert(entry);
+    Future.delayed(const Duration(milliseconds: 2000), () {
+      try {
+        entry.remove();
+      } catch (_) {}
+    });
   }
 
   void _onVideoMessage(String tabId, String message) {
@@ -817,7 +1057,24 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
                   ),
                 ),
               Expanded(
-                child: _buildTabStack(tabState.tabs, active, settings.maxActiveWebViews),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: _buildTabStack(tabState.tabs, active, settings.maxActiveWebViews),
+                    ),
+                    if (settings.videoAutoOpenPlayer &&
+                        _error == null &&
+                        active != null &&
+                        detection.videos.isNotEmpty &&
+                        _dismissedVideoOverlayUrl != active.url)
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 12,
+                        child: _buildVideoOverlay(detection.videos),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -847,8 +1104,11 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     }
     const double primaryRow = 54;
     const double toolRow = 44;
+    // +1 为底部 1px 描边：Container 的边框会叠加在子组件高度之外，
+    // 原先 54 + 44 = 98 会导致 BOTTOM OVERFLOWED BY 1.00 PIXELS。
+    const double borderBottom = 1;
     return PreferredSize(
-      preferredSize: const Size.fromHeight(primaryRow + toolRow),
+      preferredSize: const Size.fromHeight(primaryRow + toolRow + borderBottom),
       child: ClipRect(
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -995,60 +1255,86 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
     bool isSecure,
   ) {
     final palette = AppPalette.of(context);
-    return Container(
+    final focused = _addressFocus.hasFocus;
+    // 自绘 Row（图标 + 输入框 + 清空按钮），避免 InputDecoration 的
+    // prefix/suffix 约束导致图标与文字基线错位、胶囊被裁切。
+    return AnimatedContainer(
+      duration: AppTokens.motionFast,
+      curve: AppTokens.motionCurve,
       height: 40,
+      padding: const EdgeInsets.only(left: 12, right: 4),
       decoration: BoxDecoration(
-        color: palette.surfaceMuted,
+        color: palette.inputFill,
         borderRadius: BorderRadius.circular(AppTokens.radiusPill),
         border: Border.all(
-          color: _addressFocus.hasFocus ? palette.primary : Colors.transparent,
-          width: 1.2,
+          color: focused ? palette.primary : palette.border,
+          width: focused ? 1.2 : 1,
         ),
       ),
-      child: TextField(
-        controller: _addressCtrl,
-        focusNode: _addressFocus,
-        textAlignVertical: TextAlignVertical.center,
-        decoration: InputDecoration(
-          isDense: true,
-          filled: false,
-          contentPadding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceSm),
-          prefixIcon: SizedBox(
-            width: 24,
-            child: Icon(
-              isSecure ? Icons.lock_outline : Icons.public,
-              size: 14,
-              color: isSecure ? palette.success : palette.textTertiary,
+      child: Row(
+        children: [
+          Icon(
+            isSecure ? Icons.lock_outline : Icons.public,
+            size: 14,
+            color: isSecure ? palette.success : palette.textTertiary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: _addressCtrl,
+              focusNode: _addressFocus,
+              textInputAction: TextInputAction.go,
+              textAlignVertical: TextAlignVertical.center,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: AppTokens.textBodySm,
+                color: palette.textPrimary,
+                height: 1.2,
+              ),
+              decoration: InputDecoration(
+                isCollapsed: true,
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: '搜索或输入网址',
+                hintStyle: TextStyle(
+                  fontSize: AppTokens.textBodySm,
+                  color: palette.textTertiary,
+                  height: 1.2,
+                ),
+              ),
+              onTap: () {
+                _addressCtrl.text = url;
+                _addressCtrl.selection =
+                    TextSelection(baseOffset: 0, extentOffset: url.length);
+              },
+              onSubmitted: (value) {
+                _addressFocus.unfocus();
+                if (tab != null) _navigate(value, tabId: tab.id);
+              },
             ),
           ),
-          prefixIconConstraints: const BoxConstraints(minWidth: 24),
-          suffixIcon: _addressFocus.hasFocus && _addressCtrl.text.isNotEmpty
-              ? IconButton(
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  padding: EdgeInsets.zero,
-                  icon: Icon(Icons.close, size: 16, color: palette.textTertiary),
-                  tooltip: '清除地址',
-                  onPressed: () {
-                    _addressCtrl.clear();
-                    _addressFocus.unfocus();
-                  },
-                )
-              : null,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          hintStyle: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textTertiary),
-        ),
-        style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textPrimary),
-        onTap: () {
-          _addressCtrl.text = url;
-          _addressCtrl.selection = TextSelection(baseOffset: 0, extentOffset: url.length);
-        },
-        onSubmitted: (value) {
-          _addressFocus.unfocus();
-          if (tab != null) _navigate(value, tabId: tab.id);
-        },
+          SizedBox(
+            width: 32,
+            height: 32,
+            child: focused && _addressCtrl.text.isNotEmpty
+                ? AppPressable(
+                    onTap: () {
+                      _addressCtrl.clear();
+                      _addressFocus.requestFocus();
+                    },
+                    borderRadius: BorderRadius.circular(16),
+                    semanticLabel: '清除地址',
+                    child: Center(
+                      child: Icon(Icons.close_rounded, size: 16, color: palette.textTertiary),
+                    ),
+                  )
+                : null,
+          ),
+        ],
       ),
     );
   }
@@ -1451,6 +1737,78 @@ class _BrowserViewScreenState extends ConsumerState<BrowserViewScreen>
       case 'system':
         await BrowserFallback.openInSystemBrowser(url);
     }
+  }
+
+  // ==================== 视频自动拉起浮层 ====================
+
+  /// 识别到视频后在当前网页上方展示轻量浮层，不离开网页即可一键打开自定义播放器
+  Widget _buildVideoOverlay(List<DetectedVideo> videos) {
+    final palette = AppPalette.of(context);
+    final first = videos.first;
+    final title = (first.title ?? '').trim().isNotEmpty
+        ? first.title!.trim()
+        : BrowserUrlParser.fileNameFromUrl(first.url);
+    return AppCard(
+      raised: true,
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceMd, vertical: AppTokens.spaceSm + 2),
+      child: Row(
+        children: [
+          AppPressable(
+            onTap: () => _openDetectedVideo(first, videos),
+            borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+            semanticLabel: '播放识别到的视频',
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: palette.primary, shape: BoxShape.circle),
+              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
+            ),
+          ),
+          const SizedBox(width: AppTokens.spaceSm + 2),
+          Expanded(
+            child: AppPressable(
+              onTap: () => _openDetectedVideo(first, videos),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '已识别到 ${videos.length} 个视频 · 点击播放',
+                    style: TextStyle(
+                      fontSize: AppTokens.textCaption,
+                      fontWeight: AppTokens.weightMedium,
+                      color: palette.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textPrimary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AppPressable(
+            onTap: () => setState(() => _dismissedVideoOverlayUrl = _activeTab()?.url),
+            borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+            padding: const EdgeInsets.all(AppTokens.spaceSm),
+            semanticLabel: '关闭视频提示',
+            child: Icon(Icons.close_rounded, size: 18, color: palette.textTertiary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openDetectedVideo(DetectedVideo video, List<DetectedVideo> playlist) {
+    Navigator.pushNamed(
+      context,
+      '/browser/player',
+      arguments: BrowserPlayerArgs(video: video, playlist: playlist),
+    );
   }
 
   // ==================== 视频列表面板 ====================

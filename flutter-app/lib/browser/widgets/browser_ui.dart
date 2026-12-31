@@ -139,6 +139,154 @@ class AppFavicon extends StatelessWidget {
   }
 }
 
+/// 浏览器统一搜索输入框（书签 / 浏览历史 / 搜索历史共用）
+///
+/// 用自绘 Row 取代 InputDecoration 的 prefix/suffix，
+/// 保证图标、光标、文字、清空按钮纵向严格居中，且各页面左右边距完全一致。
+class BrowserSearchField extends StatefulWidget {
+  const BrowserSearchField({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    this.onChanged,
+    this.padding = const EdgeInsets.fromLTRB(
+      AppTokens.screenPadding,
+      AppTokens.spaceMd,
+      AppTokens.screenPadding,
+      AppTokens.spaceSm,
+    ),
+    this.autofocus = false,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final EdgeInsetsGeometry padding;
+  final bool autofocus;
+
+  @override
+  State<BrowserSearchField> createState() => _BrowserSearchFieldState();
+}
+
+class _BrowserSearchFieldState extends State<BrowserSearchField> {
+  late final FocusNode _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocus);
+    widget.controller.addListener(_onText);
+  }
+
+  @override
+  void didUpdateWidget(covariant BrowserSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onText);
+      widget.controller.addListener(_onText);
+    }
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
+
+  void _onText() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocus);
+    widget.controller.removeListener(_onText);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final focused = _focus.hasFocus;
+    final hasText = widget.controller.text.isNotEmpty;
+    return Padding(
+      padding: widget.padding,
+      child: AnimatedContainer(
+        duration: AppTokens.motionFast,
+        curve: AppTokens.motionCurve,
+        height: 46,
+        padding: const EdgeInsets.only(left: 14, right: 6),
+        decoration: BoxDecoration(
+          color: palette.inputFill,
+          borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+          border: Border.all(
+            color: focused ? palette.primary : palette.border,
+            width: focused ? 1.3 : 1,
+          ),
+          boxShadow: focused
+              ? [BoxShadow(color: palette.focusGlow, blurRadius: 14, spreadRadius: 1)]
+              : AppTokens.shadows(palette.shadowBase),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              size: 19,
+              color: focused ? palette.primary : palette.textTertiary,
+            ),
+            const SizedBox(width: AppTokens.spaceSm + 2),
+            Expanded(
+              child: TextField(
+                controller: widget.controller,
+                focusNode: _focus,
+                autofocus: widget.autofocus,
+                textInputAction: TextInputAction.search,
+                textAlignVertical: TextAlignVertical.center,
+                onChanged: widget.onChanged,
+                style: TextStyle(
+                  fontSize: AppTokens.textBodySm,
+                  color: palette.textPrimary,
+                  height: 1.2,
+                ),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  errorBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: widget.hintText,
+                  hintStyle: TextStyle(
+                    fontSize: AppTokens.textBodySm,
+                    color: palette.textTertiary,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 34,
+              height: 34,
+              child: hasText
+                  ? AppPressable(
+                      onTap: widget.controller.clear,
+                      borderRadius: BorderRadius.circular(17),
+                      semanticLabel: '清空搜索内容',
+                      child: Center(
+                        child: Icon(Icons.close_rounded, size: 17, color: palette.textTertiary),
+                      ),
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 统一空状态引导（精致图标底托 + 标题 + 说明 + 行动按钮）
 class BrowserEmptyState extends StatelessWidget {
   const BrowserEmptyState({

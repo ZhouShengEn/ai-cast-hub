@@ -6,6 +6,7 @@ import '../../theme/app_tokens.dart';
 import '../models/history.dart';
 import '../providers/browser_dependencies.dart';
 import '../providers/history_provider.dart';
+import '../providers/site_health_provider.dart';
 import '../services/url_parser.dart';
 import '../widgets/browser_ui.dart';
 import 'browser_args.dart';
@@ -32,10 +33,6 @@ class _BrowserHistoryScreenState extends ConsumerState<BrowserHistoryScreen>
       ref.read(historyProvider.notifier).refreshBrowse();
       ref.read(historyProvider.notifier).refreshSearch();
     });
-    _browseCtrl.addListener(() =>
-        ref.read(historyProvider.notifier).refreshBrowse(query: _browseCtrl.text));
-    _searchCtrl.addListener(() =>
-        ref.read(historyProvider.notifier).refreshSearch(query: _searchCtrl.text));
   }
 
   @override
@@ -102,28 +99,17 @@ class _BrowserHistoryScreenState extends ConsumerState<BrowserHistoryScreen>
   }
 
   Widget _buildSearchBar(TextEditingController controller, String hint) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppTokens.screenPadding,
-        AppTokens.spaceMd,
-        AppTokens.screenPadding,
-        AppTokens.spaceSm,
-      ),
-      child: AppTextField(
-        controller: controller,
-        hintText: hint,
-        prefixIcon: Icons.search,
-        height: 44,
-        suffix: controller.text.isNotEmpty
-            ? AppIconButton(
-                icon: Icons.close,
-                size: 32,
-                iconSize: 16,
-                tooltip: '清空',
-                onPressed: controller.clear,
-              )
-            : null,
-      ),
+    // 浏览历史与搜索历史共用同一组件，左右边距、高度、圆角、清空按钮位置完全一致
+    return BrowserSearchField(
+      controller: controller,
+      hintText: hint,
+      onChanged: (value) {
+        if (identical(controller, _browseCtrl)) {
+          ref.read(historyProvider.notifier).refreshBrowse(query: value);
+        } else {
+          ref.read(historyProvider.notifier).refreshSearch(query: value);
+        }
+      },
     );
   }
 
@@ -218,7 +204,8 @@ class _BrowserHistoryScreenState extends ConsumerState<BrowserHistoryScreen>
 
   Widget _buildBrowseItem(BrowserHistoryItem item, AppPalette palette) {
     final host = BrowserUrlParser.displayHost(item.url);
-    return AppCard(
+    final failure = ref.watch(siteHealthProvider).failureFor(item.url);
+    final card = AppCard(
       margin: const EdgeInsets.only(bottom: AppTokens.itemGap),
       padding: const EdgeInsets.symmetric(
         horizontal: AppTokens.spaceMd,
@@ -250,10 +237,15 @@ class _BrowserHistoryScreenState extends ConsumerState<BrowserHistoryScreen>
                 ),
                 const SizedBox(height: AppTokens.spaceXs),
                 Text(
-                  '$host · ${formatRelativeTime(item.visitedAt)}',
+                  failure == null
+                      ? '$host · ${formatRelativeTime(item.visitedAt)}'
+                      : '$host · ${formatRelativeTime(item.visitedAt)} · ${failure.label}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: AppTokens.textCaption, color: palette.textTertiary),
+                  style: TextStyle(
+                    fontSize: AppTokens.textCaption,
+                    color: failure == null ? palette.textTertiary : palette.dangerText,
+                  ),
                 ),
               ],
             ),
@@ -268,6 +260,8 @@ class _BrowserHistoryScreenState extends ConsumerState<BrowserHistoryScreen>
         ],
       ),
     );
+    // 最近访问失败的站点置灰显示（仍可点击重试）
+    return failure == null ? card : Opacity(opacity: 0.58, child: card);
   }
 
   Widget _buildSearchTab(HistoryState state) {

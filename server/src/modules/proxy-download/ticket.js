@@ -23,7 +23,7 @@ function prune(now = Date.now()) {
 }
 
 /** 签发短时下载凭证 */
-function issueProxyTicket({ url, fileName, mimeType, size, multiConnection, connections }) {
+function issueProxyTicket({ url, fileName, mimeType, size, multiConnection, connections, extraHeaders = {}, historyId = null }) {
   const now = Date.now();
   prune(now);
   const token = crypto.randomBytes(18).toString('base64url');
@@ -35,6 +35,9 @@ function issueProxyTicket({ url, fileName, mimeType, size, multiConnection, conn
     size: Number(size) || 0,
     multiConnection: !!multiConnection,
     connections: Number(connections) || 1,
+    // 凭据仅驻留内存并随凭证一次性消费，不写入 store.json / 历史 / 日志
+    extraHeaders,
+    historyId,
     owner,
     exp: now + TICKET_TTL_MS,
   };

@@ -15,6 +15,7 @@ import '../../utils/file_download.dart';
 import '../models/bookmark.dart';
 import '../providers/bookmark_provider.dart';
 import '../providers/browser_home_provider.dart';
+import '../providers/site_health_provider.dart';
 import '../providers/tag_provider.dart';
 import '../services/browser_fallback.dart';
 import '../services/url_parser.dart';
@@ -47,13 +48,24 @@ class _BrowserBookmarksScreenState extends ConsumerState<BrowserBookmarksScreen>
   @override
   void initState() {
     super.initState();
+    _searchCtrl.addListener(_refresh);
+  }
+
+  bool _didInit = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_didInit) return;
+    _didInit = true;
+    // 注意：不能在 initState 中调用 ModalRoute.of(context)，否则读取 InheritedWidget
+    // 会触发 dependOnInheritedWidgetOfExactType 断言（书签页红屏）。
     final args = ModalRoute.of(context)?.settings.arguments as BrowserBookmarksArgs?;
     _tagFilter = args?.tagId;
     Future.microtask(() async {
       await ref.read(tagProvider.notifier).load();
       await _refresh();
     });
-    _searchCtrl.addListener(_refresh);
   }
 
   @override
@@ -67,6 +79,7 @@ class _BrowserBookmarksScreenState extends ConsumerState<BrowserBookmarksScreen>
     final palette = AppPalette.of(context);
     final bookmarks = ref.watch(bookmarkProvider);
     final tags = ref.watch(tagProvider);
+    final health = ref.watch(siteHealthProvider);
 
     return PopScope(
       canPop: !_selectionMode,
@@ -126,28 +139,9 @@ class _BrowserBookmarksScreenState extends ConsumerState<BrowserBookmarksScreen>
               ),
         body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppTokens.screenPadding,
-                AppTokens.spaceMd,
-                AppTokens.screenPadding,
-                AppTokens.spaceSm,
-              ),
-              child: AppTextField(
-                controller: _searchCtrl,
-                hintText: '按标题、网址或摘要搜索',
-                prefixIcon: Icons.search,
-                height: 44,
-                suffix: _searchCtrl.text.isNotEmpty
-                    ? AppIconButton(
-                        icon: Icons.close,
-                        size: 32,
-                        iconSize: 16,
-                        tooltip: '清空',
-                        onPressed: () => _searchCtrl.clear(),
-                      )
-                    : null,
-              ),
+            BrowserSearchField(
+              controller: _searchCtrl,
+              hintText: '按标题、网址或摘要搜索',
             ),
             if (tags.isNotEmpty)
               SizedBox(
@@ -217,7 +211,8 @@ class _BrowserBookmarksScreenState extends ConsumerState<BrowserBookmarksScreen>
                         }
                         final bookmark = bookmarks[index];
                         final selected = _selected.contains(bookmark.id);
-                        return AppCard(
+                        final failure = health.failureFor(bookmark.url);
+                        final card = AppCard(
                           margin: const EdgeInsets.only(bottom: AppTokens.itemGap),
                           color: selected ? palette.primarySoft : palette.surface,
                           borderColor: selected
@@ -314,6 +309,7 @@ class _BrowserBookmarksScreenState extends ConsumerState<BrowserBookmarksScreen>
                                           bookmark.summary!,
                                         if (bookmark.tagIds.isNotEmpty)
                                           '${bookmark.tagIds.length} 个标签',
+                                        if (failure != null) failure.label,
                                       ].join(' · '),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -361,6 +357,8 @@ class _BrowserBookmarksScreenState extends ConsumerState<BrowserBookmarksScreen>
                             ],
                           ),
                         );
+                        // 最近访问失败的站点置灰（仍可点击重试）
+                        return failure == null ? card : Opacity(opacity: 0.58, child: card);
                       },
                     ),
             ),

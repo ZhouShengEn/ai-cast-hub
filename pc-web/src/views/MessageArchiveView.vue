@@ -717,13 +717,18 @@
       <button type="button" class="archive-menu-item archive-menu-danger" data-menu-delete @click="removeMessage">删除</button>
     </div>
 
-    <!-- 图片放大预览弹窗（缩放/下载/裁剪/旋转） -->
+    <!-- 图片放大预览弹窗（上一张/下一张/缩放/下载/裁剪/旋转） -->
     <ImagePreviewModal
       :open="previewModal.open"
       :src="previewModal.src"
       :name="previewModal.name"
       :mime-type="previewModal.mimeType"
+      :has-prev="previewHasPrev"
+      :has-next="previewHasNext"
+      :index-label="previewIndexLabel"
       @close="closeImagePreview"
+      @prev="stepImagePreview(-1)"
+      @next="stepImagePreview(1)"
     />
 
     <!-- 会话列表右键菜单：置顶 / 重命名 / 删除 -->
@@ -1021,13 +1026,26 @@ function openImagePreview(msg, file) {
   if (!target || target.cleared) return
   if (!previewUrls[target.id]) {
     ensureImagePreview(target.id, target.fileName, target.mimeType)
-    return
   }
   previewModal.open = true
   previewModal.fileId = target.id
-  previewModal.src = previewUrls[target.id]
+  previewModal.src = previewUrls[target.id] || ''
   previewModal.name = target.fileName
   previewModal.mimeType = target.mimeType
+}
+
+/** 当前会话/文件范围内的全部图片，用于预览弹窗上一张 / 下一张 */
+const previewImages = computed(() => files.value.filter((f) => !f.cleared && fileKind(f) === 'image'))
+const previewIndex = computed(() => previewImages.value.findIndex((f) => String(f.id) === String(previewModal.fileId)))
+const previewHasPrev = computed(() => previewIndex.value > 0)
+const previewHasNext = computed(() => previewIndex.value >= 0 && previewIndex.value < previewImages.value.length - 1)
+const previewIndexLabel = computed(() => (
+  previewIndex.value >= 0 ? `${previewIndex.value + 1} / ${previewImages.value.length}` : ''
+))
+function stepImagePreview(delta) {
+  const next = previewImages.value[previewIndex.value + delta]
+  if (!next) return
+  openImagePreview(null, next)
 }
 function closeImagePreview() {
   previewModal.open = false

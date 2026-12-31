@@ -15,6 +15,7 @@ import '../../utils/file_download.dart';
 import '../../utils/navigator_key.dart';
 import '../models/search_engine.dart';
 import '../models/settings.dart';
+import '../providers/ad_block_provider.dart';
 import '../providers/bookmark_provider.dart';
 import '../providers/browser_dependencies.dart';
 import '../providers/browser_home_provider.dart';
@@ -25,6 +26,7 @@ import '../providers/search_engine_provider.dart';
 import '../providers/tag_provider.dart';
 import '../services/browser_fallback.dart';
 import '../services/download_service.dart';
+import '../services/navigation_guard.dart';
 import '../widgets/browser_ui.dart';
 
 /// 浏览器设置：按「搜索 / 视频与播放 / 下载 / 数据与备份 / 高级」分组
@@ -47,6 +49,110 @@ class _BrowserSettingsScreenState extends ConsumerState<BrowserSettingsScreen> {
 
   Future<void> _update(BrowserSettings next) =>
       ref.read(browserSettingsProvider.notifier).update(next);
+
+  /// 展示广告拦截统计（当前页面 / 当前标签 / 累计）
+  Future<void> _showAdBlockStats() async {
+    final stats = ref.read(adBlockProvider);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('广告拦截统计'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('当前页面：已拦截 ${stats.pageRemoved} 个广告'),
+            const SizedBox(height: 6),
+            Text('当前页面地址：${stats.pageUrl.isEmpty ? "无" : stats.pageUrl}',
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 6),
+            Text('累计拦截：${stats.totalRemoved} 个广告'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              ref.read(adBlockProvider.notifier).reset();
+              Navigator.pop(ctx);
+            },
+            child: const Text('清空统计'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+        ],
+      ),
+    );
+  }
+
+  /// 跳转白名单 / 黑名单管理
+  Future<void> _showNavRulesDialog() async {
+    final guard = ref.read(navigationGuardProvider);
+    await guard.load();
+    if (!mounted) return;
+    final inputCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('跳转白名单 / 黑名单'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('白名单（${guard.whitelist.length}）：${guard.whitelist.isEmpty ? "无" : guard.whitelist.join("、")}'),
+                const SizedBox(height: 6),
+                Text('黑名单（${guard.blacklist.length}）：${guard.blacklist.isEmpty ? "无" : guard.blacklist.join("、")}'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: inputCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    hintText: '输入域名，例如 example.com',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () async {
+                        final host = inputCtrl.text.trim();
+                        if (host.isEmpty) return;
+                        await guard.addWhitelist(host);
+                        inputCtrl.clear();
+                        setDialogState(() {});
+                      },
+                      child: const Text('加入白名单'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final host = inputCtrl.text.trim();
+                        if (host.isEmpty) return;
+                        await guard.addBlacklist(host);
+                        inputCtrl.clear();
+                        setDialogState(() {});
+                      },
+                      child: const Text('加入黑名单'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await guard.clearLists();
+                setDialogState(() {});
+              },
+              child: const Text('清空规则'),
+            ),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('完成')),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -188,6 +294,114 @@ class _BrowserSettingsScreenState extends ConsumerState<BrowserSettingsScreen> {
               max: 36,
               suffix: 'px',
               onChanged: (v) => _update(settings.copyWith(subtitleFontSize: v.toDouble())),
+            ),
+          ]),
+
+          _groupTitle('手势与播放控制'),
+          _groupCard([
+            _switchTile(
+              icon: Icons.auto_awesome_motion_outlined,
+              title: '自动拉起视频播放器',
+              subtitle: '识别到视频时在网页上方展示播放浮层',
+              value: settings.videoAutoOpenPlayer,
+              onChanged: (v) => _update(settings.copyWith(videoAutoOpenPlayer: v)),
+            ),
+            _divider,
+            _selectTile<double>(
+              icon: Icons.touch_app_outlined,
+              title: '长按倍速',
+              value: settings.playerLongPressSpeed,
+              options: const [1.5, 2.0, 2.5, 3.0],
+              labelOf: (v) => '${v}x',
+              onSelected: (v) => _update(settings.copyWith(playerLongPressSpeed: v)),
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.swipe_outlined,
+              title: '横向滑动调节进度',
+              value: settings.playerSwipeSeekEnabled,
+              onChanged: (v) => _update(settings.copyWith(playerSwipeSeekEnabled: v)),
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.brightness_low_outlined,
+              title: '左侧上下滑动调节亮度',
+              value: settings.playerBrightnessGesture,
+              onChanged: (v) => _update(settings.copyWith(playerBrightnessGesture: v)),
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.volume_down_outlined,
+              title: '右侧上下滑动调节音量',
+              value: settings.playerVolumeGesture,
+              onChanged: (v) => _update(settings.copyWith(playerVolumeGesture: v)),
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.touch_app,
+              title: '双击暂停 / 继续播放',
+              value: settings.playerDoubleTapPause,
+              onChanged: (v) => _update(settings.copyWith(playerDoubleTapPause: v)),
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.screen_rotation_outlined,
+              title: '横屏自动全屏',
+              value: settings.playerAutoFullscreen,
+              onChanged: (v) => _update(settings.copyWith(playerAutoFullscreen: v)),
+            ),
+            _divider,
+            _selectTile<double>(
+              icon: Icons.tune,
+              title: '手势灵敏度',
+              value: settings.playerGestureSensitivity,
+              options: const [0.5, 1.0, 1.5, 2.0],
+              labelOf: (v) => '${v}x',
+              onSelected: (v) => _update(settings.copyWith(playerGestureSensitivity: v)),
+            ),
+          ]),
+
+          _groupTitle('拦截与安全'),
+          _groupCard([
+            _switchTile(
+              icon: Icons.block_outlined,
+              title: '广告拦截',
+              subtitle: '自动识别并清除横幅 / 弹窗 / 悬浮广告，默认开启',
+              value: settings.adBlockEnabled,
+              onChanged: (v) => _update(settings.copyWith(adBlockEnabled: v)),
+            ),
+            _divider,
+            AppSettingsTile(
+              icon: Icons.bar_chart_outlined,
+              title: '广告拦截统计',
+              subtitle: '查看当前页面 / 当前标签 / 累计拦截数量',
+              onTap: _showAdBlockStats,
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.shield_outlined,
+              title: '恶意跳转拦截',
+              subtitle: '拦截连续跳转、返回死循环与可疑协议跳转',
+              value: settings.redirectGuardEnabled,
+              onChanged: (v) async {
+                await _update(settings.copyWith(redirectGuardEnabled: v));
+                if (!v) _notify('已关闭跳转拦截，访问陌生站点时可能存在风险');
+              },
+            ),
+            _divider,
+            AppSettingsTile(
+              icon: Icons.rule_outlined,
+              title: '跳转白名单 / 黑名单',
+              subtitle: '可信域名放行，恶意域名拦截',
+              onTap: _showNavRulesDialog,
+            ),
+            _divider,
+            _switchTile(
+              icon: Icons.open_in_new_outlined,
+              title: '外部应用拉起确认',
+              subtitle: '拉起微信 / 支付宝 / 电话等外部 App 前必须确认',
+              value: settings.externalAppConfirmEnabled,
+              onChanged: (v) => _update(settings.copyWith(externalAppConfirmEnabled: v)),
             ),
           ]),
 

@@ -22,6 +22,18 @@ class BrowserSettings {
     this.allowDownloadOnMobileData = false,
     this.autoClearCache = false,
     this.maxActiveWebViews = 3,
+    // ---- 能力开关（长文档：广告拦截 / 跳转拦截 / 外部 App 确认 / 播放器手势）----
+    this.adBlockEnabled = true,
+    this.redirectGuardEnabled = true,
+    this.externalAppConfirmEnabled = true,
+    this.playerLongPressSpeed = 2.0,
+    this.playerSwipeSeekEnabled = true,
+    this.playerBrightnessGesture = true,
+    this.playerVolumeGesture = true,
+    this.playerDoubleTapPause = true,
+    this.playerAutoFullscreen = true,
+    this.playerGestureSensitivity = 1.0,
+    this.videoAutoOpenPlayer = true,
   });
 
   final String defaultEngineId;
@@ -47,6 +59,29 @@ class BrowserSettings {
   final bool autoClearCache;
   final int maxActiveWebViews;
 
+  /// 广告自动识别与清除
+  final bool adBlockEnabled;
+
+  /// 恶意跳转 / 返回死循环拦截
+  final bool redirectGuardEnabled;
+
+  /// 外部 App 拉起强制确认
+  final bool externalAppConfirmEnabled;
+
+  /// 长按倍速（默认 2.0x）
+  final double playerLongPressSpeed;
+  final bool playerSwipeSeekEnabled;
+  final bool playerBrightnessGesture;
+  final bool playerVolumeGesture;
+  final bool playerDoubleTapPause;
+  final bool playerAutoFullscreen;
+
+  /// 手势灵敏度（0.5 ~ 2.0）
+  final double playerGestureSensitivity;
+
+  /// 识别到视频后自动拉起播放器（展示封面/播放浮层）
+  final bool videoAutoOpenPlayer;
+
   BrowserSettings copyWith({
     String? defaultEngineId,
     bool? autoDefaultEngine,
@@ -67,6 +102,17 @@ class BrowserSettings {
     bool? allowDownloadOnMobileData,
     bool? autoClearCache,
     int? maxActiveWebViews,
+    bool? adBlockEnabled,
+    bool? redirectGuardEnabled,
+    bool? externalAppConfirmEnabled,
+    double? playerLongPressSpeed,
+    bool? playerSwipeSeekEnabled,
+    bool? playerBrightnessGesture,
+    bool? playerVolumeGesture,
+    bool? playerDoubleTapPause,
+    bool? playerAutoFullscreen,
+    double? playerGestureSensitivity,
+    bool? videoAutoOpenPlayer,
     bool clearDownloadDir = false,
   }) {
     return BrowserSettings(
@@ -93,6 +139,21 @@ class BrowserSettings {
           allowDownloadOnMobileData ?? this.allowDownloadOnMobileData,
       autoClearCache: autoClearCache ?? this.autoClearCache,
       maxActiveWebViews: maxActiveWebViews ?? this.maxActiveWebViews,
+      adBlockEnabled: adBlockEnabled ?? this.adBlockEnabled,
+      redirectGuardEnabled: redirectGuardEnabled ?? this.redirectGuardEnabled,
+      externalAppConfirmEnabled:
+          externalAppConfirmEnabled ?? this.externalAppConfirmEnabled,
+      playerLongPressSpeed: playerLongPressSpeed ?? this.playerLongPressSpeed,
+      playerSwipeSeekEnabled:
+          playerSwipeSeekEnabled ?? this.playerSwipeSeekEnabled,
+      playerBrightnessGesture:
+          playerBrightnessGesture ?? this.playerBrightnessGesture,
+      playerVolumeGesture: playerVolumeGesture ?? this.playerVolumeGesture,
+      playerDoubleTapPause: playerDoubleTapPause ?? this.playerDoubleTapPause,
+      playerAutoFullscreen: playerAutoFullscreen ?? this.playerAutoFullscreen,
+      playerGestureSensitivity:
+          playerGestureSensitivity ?? this.playerGestureSensitivity,
+      videoAutoOpenPlayer: videoAutoOpenPlayer ?? this.videoAutoOpenPlayer,
     );
   }
 
@@ -116,6 +177,17 @@ class BrowserSettings {
         'allowDownloadOnMobileData': allowDownloadOnMobileData,
         'autoClearCache': autoClearCache,
         'maxActiveWebViews': maxActiveWebViews,
+        'adBlockEnabled': adBlockEnabled,
+        'redirectGuardEnabled': redirectGuardEnabled,
+        'externalAppConfirmEnabled': externalAppConfirmEnabled,
+        'playerLongPressSpeed': playerLongPressSpeed,
+        'playerSwipeSeekEnabled': playerSwipeSeekEnabled,
+        'playerBrightnessGesture': playerBrightnessGesture,
+        'playerVolumeGesture': playerVolumeGesture,
+        'playerDoubleTapPause': playerDoubleTapPause,
+        'playerAutoFullscreen': playerAutoFullscreen,
+        'playerGestureSensitivity': playerGestureSensitivity,
+        'videoAutoOpenPlayer': videoAutoOpenPlayer,
       };
 
   factory BrowserSettings.fromJson(Map<String, dynamic> json) => BrowserSettings(
@@ -140,6 +212,22 @@ class BrowserSettings {
             json['allowDownloadOnMobileData'] as bool? ?? false,
         autoClearCache: json['autoClearCache'] as bool? ?? false,
         maxActiveWebViews: (json['maxActiveWebViews'] as num?)?.toInt() ?? 3,
+        adBlockEnabled: json['adBlockEnabled'] as bool? ?? true,
+        redirectGuardEnabled: json['redirectGuardEnabled'] as bool? ?? true,
+        externalAppConfirmEnabled:
+            json['externalAppConfirmEnabled'] as bool? ?? true,
+        playerLongPressSpeed:
+            (json['playerLongPressSpeed'] as num?)?.toDouble() ?? 2.0,
+        playerSwipeSeekEnabled: json['playerSwipeSeekEnabled'] as bool? ?? true,
+        playerBrightnessGesture:
+            json['playerBrightnessGesture'] as bool? ?? true,
+        playerVolumeGesture: json['playerVolumeGesture'] as bool? ?? true,
+        playerDoubleTapPause: json['playerDoubleTapPause'] as bool? ?? true,
+        playerAutoFullscreen: json['playerAutoFullscreen'] as bool? ?? true,
+        playerGestureSensitivity:
+            ((json['playerGestureSensitivity'] as num?)?.toDouble() ?? 1.0)
+                .clamp(0.5, 2.0),
+        videoAutoOpenPlayer: json['videoAutoOpenPlayer'] as bool? ?? true,
       );
 
   static BrowserSettings decode(String raw) {

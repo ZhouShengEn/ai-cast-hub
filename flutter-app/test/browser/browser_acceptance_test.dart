@@ -17,6 +17,7 @@ import 'package:ai_cast_hub/browser/providers/tab_manager_provider.dart';
 import 'package:ai_cast_hub/browser/services/search_engine_service.dart';
 import 'package:ai_cast_hub/browser/services/search_reachability.dart';
 import 'package:ai_cast_hub/browser/services/video_detector.dart';
+import 'package:ai_cast_hub/browser/widgets/browser_ui.dart';
 import 'package:ai_cast_hub/browser/widgets/mobile_data_guide.dart';
 
 class _MemorySettingsProvider extends BrowserSettingsProvider {
@@ -411,6 +412,144 @@ void main() {
       expect(view, contains('_buildManualInput'));
       expect(view, contains('_buildEmptyVideos'));
       expect(view, isNot(contains("hintText: '粘贴 MP4 / M3U8 视频地址',\n                    prefixIcon")));
+    });
+  });
+
+  group('本轮修复：溢出 / 搜索栏对齐 / 书签页红屏 / 首页精简', () {
+    String readSource(String relativePath) =>
+        File('${Directory.current.path}/$relativePath').readAsStringSync();
+
+    test('首页移除快捷入口与常用网站，右上角保留书签按钮', () {
+      final home = readSource('lib/browser/screens/browser_home_screen.dart');
+      expect(home, isNot(contains('常用网站')));
+      expect(home, isNot(contains('快捷入口')));
+      expect(home, isNot(contains('_buildQuickEntries')));
+      expect(home, isNot(contains('_buildFrequentGrid')));
+      expect(home, contains("tooltip: '书签'"));
+      expect(home, contains("'/browser/bookmarks'"));
+    });
+
+    test('书签页不在 initState 中读取 ModalRoute，避免 ModalScopeStatus 红屏', () {
+      final src = readSource('lib/browser/screens/browser_bookmarks_screen.dart');
+      final initStart = src.indexOf('void initState()');
+      final initEnd = src.indexOf('}', initStart);
+      final initBody = src.substring(initStart, initEnd);
+      expect(initBody, isNot(contains('ModalRoute.of')));
+      expect(src, contains('void didChangeDependencies()'));
+      expect(src, contains("ModalRoute.of(context)?.settings.arguments as BrowserBookmarksArgs?"));
+    });
+
+    test('浏览历史与搜索历史共用同一搜索框，高度/边距/清空按钮一致', () {
+      final history = readSource('lib/browser/screens/browser_history_screen.dart');
+      expect(history, contains('BrowserSearchField('));
+      expect(history, contains("_buildSearchBar(_browseCtrl, '搜索浏览历史')"));
+      expect(history, contains("_buildSearchBar(_searchCtrl, '搜索历史关键词')"));
+      // 两个 tab 都走 _buildSearchBar → BrowserSearchField
+      expect('_buildSearchBar('.allMatches(history).length, greaterThanOrEqualTo(3));
+      final ui = readSource('lib/browser/widgets/browser_ui.dart');
+      expect(ui, contains('class BrowserSearchField'));
+      expect(ui, contains('height: 46'));
+    });
+
+    test('地址栏高度包含底部描边，播放器控制栏可缩放、轨道面板可滚动', () {
+      final view = readSource('lib/browser/screens/browser_view_screen.dart');
+      expect(view, contains('borderBottom'));
+      expect(view, contains('primaryRow + toolRow + borderBottom'));
+      final player = readSource('lib/browser/screens/browser_video_player_screen.dart');
+      expect(player, contains('FittedBox'));
+      expect(player, contains('fit: BoxFit.scaleDown'));
+      expect(player, contains('isScrollControlled: true'));
+      expect(player, contains('SingleChildScrollView'));
+    });
+
+    testWidgets('BrowserSearchField 在 320 宽窄屏不溢出且可清空', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = TextEditingController(text: '海贼王');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                BrowserSearchField(controller: controller, hintText: '搜索历史关键词'),
+                const Expanded(child: SizedBox()),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(controller.text, isEmpty);
+    });
+  });
+
+  group('长文档能力集成：广告拦截 / 跳转拦截 / 外部 App / 手势 / 失败置灰 / 视频浮层', () {
+    String readSource(String relativePath) =>
+        File('${Directory.current.path}/$relativePath').readAsStringSync();
+
+    test('WebView 已接入广告拦截、跳转守卫、外部 App 确认与失败记录', () {
+      final view = readSource('lib/browser/screens/browser_view_screen.dart');
+      expect(view, contains('BrowserAdBlockChannel'));
+      expect(view, contains('BrowserUserGestureChannel'));
+      expect(view, contains('AdBlockService.buildScript'));
+      expect(view, contains('navigationGuardProvider'));
+      expect(view, contains('_handleExternalApp'));
+      expect(view, contains('ExternalAppGuard.describe'));
+      expect(view, contains('siteHealthProvider'));
+      expect(view, contains('_showLightToast'));
+      expect(view, contains('_buildVideoOverlay'));
+      expect(view, contains('noteBack'));
+    });
+
+    test('播放器已实现长按倍速 / 双击 / 横竖滑动 / 亮度音量手势', () {
+      final player = readSource('lib/browser/screens/browser_video_player_screen.dart');
+      expect(player, contains('onLongPressStart'));
+      expect(player, contains('onLongPressEnd'));
+      expect(player, contains('onDoubleTap'));
+      expect(player, contains('onHorizontalDragUpdate'));
+      expect(player, contains('onVerticalDragUpdate'));
+      expect(player, contains('playerLongPressSpeed'));
+      expect(player, contains('playerBrightnessGesture'));
+      expect(player, contains('playerVolumeGesture'));
+      expect(player, contains('_buildGestureTipOverlay'));
+      expect(player, contains('倍速播放中'));
+    });
+
+    test('设置页提供广告拦截 / 跳转拦截 / 外部 App / 手势开关', () {
+      final settings = readSource('lib/browser/screens/browser_settings_screen.dart');
+      expect(settings, contains('广告拦截'));
+      expect(settings, contains('广告拦截统计'));
+      expect(settings, contains('恶意跳转拦截'));
+      expect(settings, contains('跳转白名单 / 黑名单'));
+      expect(settings, contains('外部应用拉起确认'));
+      expect(settings, contains('长按倍速'));
+      expect(settings, contains('横向滑动调节进度'));
+      expect(settings, contains('左侧上下滑动调节亮度'));
+      expect(settings, contains('右侧上下滑动调节音量'));
+      expect(settings, contains('双击暂停 / 继续播放'));
+      expect(settings, contains('横屏自动全屏'));
+      expect(settings, contains('手势灵敏度'));
+      expect(settings, contains('自动拉起视频播放器'));
+    });
+
+    test('历史 / 书签 / 最近访问对失败站点置灰并保留点击', () {
+      final history = readSource('lib/browser/screens/browser_history_screen.dart');
+      final bookmarks = readSource('lib/browser/screens/browser_bookmarks_screen.dart');
+      final home = readSource('lib/browser/screens/browser_home_screen.dart');
+      expect(history, contains('siteHealthProvider'));
+      expect(history, contains('failure.label'));
+      expect(history, contains('Opacity(opacity: 0.58'));
+      expect(bookmarks, contains('siteHealthProvider'));
+      expect(bookmarks, contains('failure.label'));
+      expect(home, contains('siteHealthProvider'));
     });
   });
 }

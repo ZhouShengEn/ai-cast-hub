@@ -20,6 +20,22 @@ class WebViewInjection {
 })();
 ''';
 
+  /// 记录用户点击/触摸手势，供导航守卫区分「用户主动点击」与「脚本自动跳转」
+  static const String userGestureHookScript = r'''
+(function () {
+  if (window.__aiCastGestureHook) return;
+  window.__aiCastGestureHook = true;
+  var report = function () {
+    try {
+      if (window.BrowserUserGestureChannel) window.BrowserUserGestureChannel.postMessage('1');
+    } catch (e) {}
+  };
+  document.addEventListener('click', report, true);
+  document.addEventListener('touchstart', report, { capture: true, passive: true });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') report(); }, true);
+})();
+''';
+
   /// 拦截 <a download> 与常见媒体/压缩包直链点击，交给 App 原生下载管理
   static const String downloadLinkScript = r'''
 (function () {

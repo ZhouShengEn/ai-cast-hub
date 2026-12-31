@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../theme/app_components.dart';
 import '../../theme/app_tokens.dart';
-import '../models/bookmark.dart';
 import '../models/history.dart';
 import '../models/search_engine.dart';
 import '../models/video.dart';
@@ -16,13 +15,14 @@ import '../providers/browser_init_provider.dart';
 import '../providers/browser_settings_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/search_engine_provider.dart';
+import '../providers/site_health_provider.dart';
 import '../providers/tag_provider.dart';
 import '../services/browser_fallback.dart';
 import '../services/url_parser.dart';
 import '../widgets/browser_ui.dart';
 import 'browser_args.dart';
 
-/// 浏览器首页：醒目搜索框 + 搜索引擎切换 + 搜索历史 + 常用网站 + 标签/最近访问/视频收藏/下载入口
+/// 浏览器首页：醒目搜索框 + 搜索引擎切换 + 搜索历史 + 标签/最近访问/视频收藏
 class BrowserHomeScreen extends ConsumerStatefulWidget {
   const BrowserHomeScreen({super.key});
 
@@ -178,21 +178,6 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
                     const SizedBox(height: AppTokens.sectionGap),
                     _buildSearchHistory(home.searchHistory),
                   ],
-                  _sectionGap(),
-                  AppSectionHeader(
-                    title: '常用网站',
-                    actionLabel: '全部书签',
-                    onAction: () => Navigator.pushNamed(context, '/browser/bookmarks'),
-                  ),
-                  const SizedBox(height: AppTokens.headerGap),
-                  if (home.quickSites.isEmpty)
-                    _compactHint(Icons.bookmark_border, '添加书签后，常用网站会出现在这里')
-                  else
-                    _buildFrequentGrid(home.quickSites),
-                  _sectionGap(),
-                  const AppSectionHeader(title: '快捷入口'),
-                  const SizedBox(height: AppTokens.headerGap),
-                  _buildQuickEntries(),
                   if (home.tags.isNotEmpty) ...[
                     _sectionGap(),
                     AppSectionHeader(
@@ -250,32 +235,6 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
 
   Widget _sectionGap() => const SizedBox(height: AppTokens.sectionGap);
 
-  Widget _compactHint(IconData icon, String text) {
-    final palette = AppPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppTokens.spaceMd,
-        vertical: AppTokens.spaceLg,
-      ),
-      decoration: BoxDecoration(
-        color: palette.surfaceMuted.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(AppTokens.radiusControl),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: AppTokens.iconMd, color: palette.textTertiary),
-          const SizedBox(width: AppTokens.spaceSm),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(fontSize: AppTokens.textBodySm, color: palette.textTertiary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   PreferredSizeWidget _buildAppBar(
     BuildContext context,
     int activeDownloads,
@@ -311,6 +270,11 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
         ),
       ),
       actions: [
+        AppIconButton(
+          icon: Icons.bookmark_border,
+          tooltip: '书签',
+          onPressed: () => Navigator.pushNamed(context, '/browser/bookmarks'),
+        ),
         AppIconButton(
           icon: Icons.download_outlined,
           badgeCount: activeDownloads,
@@ -750,122 +714,11 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
     );
   }
 
-  Widget _buildFrequentGrid(List<Bookmark> sites) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 640 ? 6 : 4;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: AppTokens.spaceMd,
-            crossAxisSpacing: AppTokens.spaceSm,
-            childAspectRatio: 0.86,
-          ),
-          itemCount: sites.length,
-          itemBuilder: (_, index) {
-            final site = sites[index];
-            return AppCard(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTokens.spaceXs,
-                vertical: AppTokens.spaceMd,
-              ),
-              onTap: () => _openUrl(site.url, title: site.title),
-              onLongPress: () => _showSiteMenu(site),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AppFavicon(
-                    url: site.favicon,
-                    title: site.title.isEmpty
-                        ? (BrowserUrlParser.displayHost(site.url).isNotEmpty
-                            ? BrowserUrlParser.displayHost(site.url)
-                            : '网')
-                        : site.title,
-                    size: AppTokens.siteIconSize,
-                    radius: AppTokens.radiusCard,
-                  ),
-                  const SizedBox(height: AppTokens.spaceSm),
-                  Text(
-                    site.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: AppTokens.textCaption,
-                      color: AppPalette.of(context).textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _showSiteMenu(Bookmark site) async {
-    await AppBottomSheet.show(
-      context,
-      title: site.title,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppTokens.spaceLg, 0, AppTokens.spaceLg, AppTokens.spaceLg,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _sheetAction(Icons.open_in_new, '打开网站', () {
-              Navigator.pop(context);
-              _openUrl(site.url, title: site.title);
-            }),
-            _sheetAction(Icons.copy, '复制网址', () async {
-              Navigator.pop(context);
-              await BrowserFallback.copyLink(site.url);
-              if (mounted) AppToast.show(context, '已复制网址');
-            }),
-            _sheetAction(Icons.bookmark_border, '管理全部书签', () {
-              Navigator.pop(context);
-              Navigator.pushNamed(context, '/browser/bookmarks');
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickEntries() {
-    final entries = <MapEntry<String, IconData>, VoidCallback>{
-      const MapEntry('标签页', Icons.tab): () => Navigator.pushNamed(context, '/browser/tabs'),
-      const MapEntry('书签', Icons.bookmark_border): () => Navigator.pushNamed(context, '/browser/bookmarks'),
-      const MapEntry('浏览历史', Icons.history): () => Navigator.pushNamed(context, '/browser/history'),
-      const MapEntry('下载管理', Icons.download_outlined): () => Navigator.pushNamed(context, '/browser/downloads'),
-    };
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        separatorBuilder: (_, __) => const SizedBox(width: AppTokens.spaceSm),
-        itemCount: entries.length,
-        itemBuilder: (_, index) {
-          final entry = entries.entries.elementAt(index);
-          return AppChip(
-            label: entry.key.key,
-            icon: entry.key.value,
-            compact: true,
-            onTap: entry.value,
-          );
-        },
-      ),
-    );
-  }
-
   Widget _buildRecentTile(BrowserHistoryItem item) {
     final palette = AppPalette.of(context);
     final host = BrowserUrlParser.displayHost(item.url);
-    return AppCard(
+    final failure = ref.watch(siteHealthProvider).failureFor(item.url);
+    final card = AppCard(
       margin: const EdgeInsets.only(bottom: AppTokens.itemGap),
       padding: const EdgeInsets.symmetric(
         horizontal: AppTokens.spaceMd,
@@ -897,12 +750,14 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
                 ),
                 const SizedBox(height: AppTokens.spaceXs),
                 Text(
-                  '$host · ${formatRelativeTime(item.visitedAt)}',
+                  failure == null
+                      ? '$host · ${formatRelativeTime(item.visitedAt)}'
+                      : '$host · ${formatRelativeTime(item.visitedAt)} · ${failure.label}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: AppTokens.textCaption,
-                    color: palette.textTertiary,
+                    color: failure == null ? palette.textTertiary : palette.dangerText,
                   ),
                 ),
               ],
@@ -918,6 +773,7 @@ class _BrowserHomeScreenState extends ConsumerState<BrowserHomeScreen>
         ],
       ),
     );
+    return failure == null ? card : Opacity(opacity: 0.58, child: card);
   }
 
   Future<void> _showRecentMenu(BrowserHistoryItem item) async {

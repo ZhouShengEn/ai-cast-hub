@@ -1261,6 +1261,9 @@ async function shutdown() {
     history.flushNow()
   } catch (_) {}
   try {
+    require('../proxy-download/history').flushNow()
+  } catch (_) {}
+  try {
     const client = clientPromise
       ? await Promise.race([
         clientPromise,
@@ -1315,6 +1318,7 @@ async function cleanupOwnerData(owner) {
     }
   }
   try { history.dropOwner(owner) } catch (_) {}
+  try { require('../proxy-download/history').dropOwner(owner) } catch (_) {}
 
   // 仍被其它账号任务引用的共用目录必须保留
   const keepDirs = new Set([...tasks.values()].map((task) => path.resolve(task.savePath)))

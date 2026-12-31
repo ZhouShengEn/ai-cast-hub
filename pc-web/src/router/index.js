@@ -26,12 +26,11 @@ const HttpToolView = () => import('../views/HttpToolView.vue')
 // Markdown On（飞书式文档编辑器，文件与正文持久化在服务端）
 const MarkdownTool = () => import('../views/tools/MarkdownTool.vue')
 
-// 工具箱（JSON / 时间戳 / 文本处理 / 磁力下载，各自独立路由，入口在左侧「工具」二级菜单）
+// 工具箱（JSON / 时间戳 / 文本处理 / 下载工具，各自独立路由，入口在左侧「工具」二级菜单）
 const JsonTool = () => import('../views/tools/JsonTool.vue')
 const TimestampTool = () => import('../views/tools/TimestampTool.vue')
 const TextTool = () => import('../views/tools/TextTool.vue')
-const MagnetTool = () => import('../views/tools/MagnetTool.vue')
-const ProxyDownloadTool = () => import('../views/tools/ProxyDownloadTool.vue')
+const DownloadTool = () => import('../views/tools/DownloadTool.vue')
 
 const routes = [
   { path: '/',     name: 'Home',     component: HomeView,     meta: { title: '首页 - 设备绑定', public: true } },
@@ -50,8 +49,9 @@ const routes = [
   { path: '/tools/json', name: 'ToolJson', component: JsonTool, meta: { title: 'JSON 工具', public: true } },
   { path: '/tools/timestamp', name: 'ToolTimestamp', component: TimestampTool, meta: { title: '时间戳转换工具', public: true } },
   { path: '/tools/text', name: 'ToolText', component: TextTool, meta: { title: '文本处理工具', public: true } },
-  { path: '/tools/magnet', name: 'ToolMagnet', component: MagnetTool, meta: { title: '磁力链接下载' } },
-  { path: '/tools/proxy-download', name: 'ToolProxyDownload', component: ProxyDownloadTool, meta: { title: '反向代理下载' } },
+  { path: '/tools/download', name: 'ToolDownload', component: DownloadTool, meta: { title: '下载工具' } },
+  { path: '/tools/magnet', redirect: '/tools/download' },
+  { path: '/tools/proxy-download', redirect: '/tools/download' },
 
   // ---- 服务器运维监控（独立模块） ----
   { path: '/monitor', name: 'MonitorDashboard', component: ServerMonitorDashboard, meta: { title: '服务监控 - 概览', adminOnly: true } },
