@@ -38,6 +38,7 @@ const PROTECTED_PATHS = [
   '/api/v1/magnet-tool',
   '/api/v1/server-monitor',
   '/api/v1/admin',
+  '/api/v1/proxy-download',
 ];
 
 /** 仅平台管理员可访问的接口前缀（服务监控 + 账户管理） */
@@ -63,8 +64,9 @@ function tokenFromRequest(req) {
 /** 导出给前端约定保持一致（也用于单测） */
 const authPolicy = { PUBLIC_PATHS, PROTECTED_PATHS, DEVICE_ALLOWED_PATHS, ADMIN_ONLY_PATHS, matchesPrefix };
 
-/** 带短时票据的文件下载：由消息留存路由自行验签并恢复归属，故在此跳过 Bearer 校验 */
+/** 带短时票据的文件下载：由对应路由自行验签并恢复归属，故在此跳过 Bearer 校验 */
 const TICKET_DOWNLOAD_RE = /^\/api\/v1\/message-archive\/files\/[^/]+\/download$/;
+const PROXY_STREAM_RE = /^\/api\/v1\/proxy-download\/stream$/;
 
 function requestAuth(req, res, next) {
   if (PUBLIC_PATHS.some((p) => (p === '/api/v1/health' ? req.path === p : matchesPrefix(req.path, p)))) {
@@ -74,7 +76,7 @@ function requestAuth(req, res, next) {
   if (
     req.method === 'GET'
     && !req.headers.authorization
-    && TICKET_DOWNLOAD_RE.test(req.path)
+    && (TICKET_DOWNLOAD_RE.test(req.path) || PROXY_STREAM_RE.test(req.path))
     && typeof req.query.ticket === 'string'
     && req.query.ticket.length > 0
   ) {

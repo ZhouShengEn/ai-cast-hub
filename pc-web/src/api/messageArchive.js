@@ -41,6 +41,7 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
   let uploadId = newUploadId()
   let aborted = false
   let restarted = false
+  let finalized = false
   let finished = false
   const activeXhrs = new Set()
   /** 每片当前已传字节数（offset -> bytes），用于汇总连续、乱序友好的总进度 */
@@ -120,6 +121,34 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
     xhr.send(chunk)
   })
 
+  // 所有分片确认接收后主动请求服务端提交，避免并发乱序下最后一次提交被漏掉
+  const finalizeChunk = () => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    activeXhrs.add(xhr)
+    xhr.open('POST', `/api/v1/message-archive/files/upload/finalize?uploadId=${encodeURIComponent(uploadId)}`)
+    for (const [k, v] of Object.entries(authHeaders())) xhr.setRequestHeader(k, v)
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      activeXhrs.delete(xhr)
+      fn(value)
+    }
+    xhr.onload = () => {
+      noteAuthFailure(xhr)
+      let body = {}
+      try { body = JSON.parse(xhr.responseText || '{}') } catch (_) { body = {} }
+      if (xhr.status >= 200 && xhr.status < 300 && body.code === 0) return finish(resolve, body.data || {})
+      const err = new Error(body.message || `提交失败（HTTP ${xhr.status}）`)
+      err.status = xhr.status
+      err.data = body.data
+      finish(reject, err)
+    }
+    xhr.onerror = () => finish(reject, Object.assign(new Error('网络异常，提交失败'), { network: true }))
+    xhr.onabort = () => finish(reject, Object.assign(new Error('上传已取消'), { aborted: true }))
+    xhr.send()
+  })
+
   const run = async () => {
     if (!total) throw new Error('文件内容为空')
     const offsets = []
@@ -127,6 +156,7 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
 
     while (true) {
       chunkProgress.clear()
+      finalized = false
       report()
       let cursor = 0
       let restartNeeded = false
@@ -178,6 +208,50 @@ export function uploadFileInChunks(file, { conversationId, onProgress } = {}) {
         }
       }
       if (aborted) throw Object.assign(new Error('上传已取消'), { aborted: true })
+      if (fatal) throw fatal
+      if (!finalized && !restartNeeded) {
+        finalized = true
+        try {
+          const data = await finalizeChunk()
+          if (data?.file) {
+            onProgress?.(100, total, total)
+            return data
+          }
+          fatal = new Error('上传未完成')
+        } catch (err) {
+          if (err.aborted) throw err
+          const missing = err.status === 409 && Array.isArray(err.data?.missing) ? err.data.missing : []
+          if (missing.length) {
+            // 服务端报告缺失区间：只补传缺口，再提交一次
+            try {
+              for (const [start, end] of missing) {
+                for (let offset = start; offset < end && !aborted; offset += chunkSize) {
+                  const data = await sendChunk(offset, Math.min(end, offset + chunkSize))
+                  if (data?.file) {
+                    onProgress?.(100, total, total)
+                    return data
+                  }
+                }
+              }
+              if (!aborted) {
+                const data = await finalizeChunk()
+                if (data?.file) {
+                  onProgress?.(100, total, total)
+                  return data
+                }
+              }
+              fatal = new Error('上传未完成')
+            } catch (retryErr) {
+              fatal = retryErr
+            }
+          } else if (err.status === 409) {
+            // 会话已失效：换新 uploadId 重传一次
+            restartNeeded = true
+          } else {
+            fatal = err
+          }
+        }
+      }
       if (fatal) throw fatal
       if (restartNeeded) {
         // 上传会话已失效（如服务端重启）：中止在途分片，换新会话重传一次

@@ -31,6 +31,8 @@ const magnetToolModule = require('../modules/magnet-tool');
 const markdownToolModule = require('../modules/markdown-tool');
 // 独立消息留存模块（会话/文字/文件持久化，文件浏览器下载）
 const messageArchiveModule = require('../modules/message-archive');
+// 独立反向代理下载模块（服务器中转拉取 + 客户端浏览器原生下载）
+const proxyDownloadModule = require('../modules/proxy-download');
 // AI 对话附件模块（输入区上传文件/图片，单文件上限 50MB）
 const chatAttachmentsRoutes = require('../modules/chat-attachments/routes');
 // 平台管理员接口（账户列表/删除）
@@ -130,5 +132,8 @@ router.use('/markdown-tool', markdownToolModule.router);
 
 // ---- 消息留存（会话 / 文字 / 文件持久化） ----
 router.use('/message-archive', messageArchiveModule.router);
+
+// ---- 反向代理下载（工具箱二级菜单，服务器中转流式下载） ----
+router.use('/proxy-download', proxyDownloadModule.router);
 
 module.exports = router;

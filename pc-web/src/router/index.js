@@ -31,6 +31,7 @@ const JsonTool = () => import('../views/tools/JsonTool.vue')
 const TimestampTool = () => import('../views/tools/TimestampTool.vue')
 const TextTool = () => import('../views/tools/TextTool.vue')
 const MagnetTool = () => import('../views/tools/MagnetTool.vue')
+const ProxyDownloadTool = () => import('../views/tools/ProxyDownloadTool.vue')
 
 const routes = [
   { path: '/',     name: 'Home',     component: HomeView,     meta: { title: '首页 - 设备绑定', public: true } },
@@ -50,6 +51,7 @@ const routes = [
   { path: '/tools/timestamp', name: 'ToolTimestamp', component: TimestampTool, meta: { title: '时间戳转换工具', public: true } },
   { path: '/tools/text', name: 'ToolText', component: TextTool, meta: { title: '文本处理工具', public: true } },
   { path: '/tools/magnet', name: 'ToolMagnet', component: MagnetTool, meta: { title: '磁力链接下载' } },
+  { path: '/tools/proxy-download', name: 'ToolProxyDownload', component: ProxyDownloadTool, meta: { title: '反向代理下载' } },
 
   // ---- 服务器运维监控（独立模块） ----
   { path: '/monitor', name: 'MonitorDashboard', component: ServerMonitorDashboard, meta: { title: '服务监控 - 概览', adminOnly: true } },

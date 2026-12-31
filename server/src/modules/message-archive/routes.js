@@ -112,32 +112,42 @@ function parseUploadMeta(req) {
  * 单片失败只需重传该偏移区间，不影响其他并发分片。
  */
 const CHUNK_SESSIONS = new Map();
+/** 已提交会话的短时记忆：最后一片响应丢失时，finalize 仍能取回已提交的文件，避免整份重传 */
+const COMPLETED_UPLOADS = new Map();
+const COMPLETED_TTL_MS = 30 * 60 * 1000;
 const CHUNK_IDLE_MS = 15 * 60 * 1000;
 const CHUNK_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** 合并已覆盖区间 [start, end)，返回是否完整覆盖 [0, session.total) */
 function applyCoveredRange(session, start, end) {
+  const list = [...session.ranges, [start, end]]
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const merged = [];
-  let s = start;
-  let e = end;
-  let inserted = false;
-  for (const r of session.ranges) {
-    if (r[1] < s) {
-      merged.push(r);
-      continue;
-    }
-    if (r[0] > e && !inserted) {
+  for (const [s, e] of list) {
+    const last = merged[merged.length - 1];
+    if (last && s <= last[1]) {
+      if (e > last[1]) last[1] = e;
+    } else {
       merged.push([s, e]);
-      inserted = true;
     }
-    s = Math.min(s, r[0]);
-    e = Math.max(e, r[1]);
   }
-  if (!inserted) merged.push([s, e]);
   session.ranges = merged;
-  session.written = merged.reduce((sum, r) => sum + (r[1] - r[0]), 0);
-  session.received = merged[0] && merged[0][0] === 0 ? merged[0][1] : 0;
+  session.written = merged.reduce((sum, [s, e]) => sum + (e - s), 0);
+  session.received = merged.length && merged[0][0] === 0 ? merged[0][1] : 0;
   return !!session.total && session.received >= session.total;
+}
+
+/** 计算 [0, total) 中尚未覆盖的区间，供客户端按缺口精准补传 */
+function missingRanges(session) {
+  const missing = [];
+  let cursor = 0;
+  for (const [s, e] of session.ranges) {
+    if (s > cursor) missing.push([cursor, Math.min(s, session.total)]);
+    cursor = Math.max(cursor, e);
+  }
+  if (cursor < session.total) missing.push([cursor, session.total]);
+  return missing.filter(([s, e]) => e > s);
 }
 
 function dropChunkSession(id, removeFile = true) {
@@ -156,6 +166,39 @@ function touchChunkSession(session) {
   if (typeof session.timer.unref === 'function') session.timer.unref();
 }
 
+/** 提交已完整覆盖的分片会话为正式文件 */
+function commitChunkSession(session, uploadId, res) {
+  session.committing = true;
+  CHUNK_SESSIONS.delete(uploadId);
+  clearTimeout(session.timer);
+  try {
+    if (session.total) fs.truncateSync(session.filePath, session.total);
+  } catch (_) {
+    /* 截断失败时按实际内容提交 */
+  }
+  const result = store.commitUpload(session.record);
+  if (result.error) {
+    try { fs.unlinkSync(session.filePath); } catch (_) { /* 已不存在则忽略 */ }
+    return fail(res, 400, result.error);
+  }
+  session.committedFile = result.file;
+  const now = Date.now();
+  for (const [id, entry] of COMPLETED_UPLOADS) {
+    if (entry.exp < now) COMPLETED_UPLOADS.delete(id);
+  }
+  // 记录已提交结果与归属：最后一片响应丢失、或并发 finalize 到达时可直接返回文件
+  COMPLETED_UPLOADS.set(uploadId, {
+    file: result.file, owner: session.owner, total: session.total, exp: now + COMPLETED_TTL_MS,
+  });
+  return ok(res, {
+    uploadId,
+    file: result.file,
+    received: session.total,
+    uploaded: session.written,
+    total: session.total,
+  }, '文件已上传');
+}
+
 function handleChunkedUpload(req, res, { name, mimeType, conversationId, declared }) {
   const uploadId = String(req.query.uploadId || '');
   if (!CHUNK_ID_RE.test(uploadId)) return fail(res, 400, '分片上传标识无效');
@@ -166,6 +209,19 @@ function handleChunkedUpload(req, res, { name, mimeType, conversationId, declare
 
   let session = CHUNK_SESSIONS.get(uploadId);
   if (!session) {
+    // 该 uploadId 已被其他并发分片提交：返回同一文件，避免误判会话过期触发整份重传
+    const completed = COMPLETED_UPLOADS.get(uploadId);
+    if (completed && completed.exp >= Date.now()
+      && String(completed.owner || '') === String(owner || '')) {
+      req.resume();
+      return ok(res, {
+        uploadId,
+        file: completed.file,
+        received: completed.total,
+        uploaded: completed.total,
+        total: completed.total,
+      }, '文件已上传');
+    }
     // 并发分片可能乱序到达：只要声明了有效的文件大小，允许任意偏移先建会话，
     // 后续分片按区间补齐，[0, total) 覆盖完整才提交
     if (offset !== 0 && (!total || total > store.FILE_LIMIT)) {
@@ -247,25 +303,57 @@ function handleChunkedUpload(req, res, { name, mimeType, conversationId, declare
       }, '分片已接收');
     }
     // [0, total) 全部覆盖：按声明大小截断后提交为正式文件
-    session.committing = true;
-    CHUNK_SESSIONS.delete(uploadId);
-    clearTimeout(session.timer);
-    try {
-      if (session.total) fs.truncateSync(session.filePath, session.total);
-    } catch (_) {
-      /* 截断失败时按实际内容提交 */
-    }
-    const result = store.commitUpload(session.record);
-    if (result.error) {
-      try { fs.unlinkSync(session.filePath); } catch (_) { /* 已不存在则忽略 */ }
-      return fail(res, 400, result.error);
-    }
-    session.committedFile = result.file;
-    ok(res, { file: result.file }, '文件已上传');
+    return commitChunkSession(session, uploadId, res);
   }));
 
   req.pipe(limiter).pipe(out);
 }
+
+/** 所有分片均确认 200 后主动请求服务端提交，避免并发乱序下最后一次提交丢失 */
+router.post('/files/upload/finalize', (req, res) => {
+  const uploadId = String(req.query.uploadId || '');
+  if (!CHUNK_ID_RE.test(uploadId)) return fail(res, 400, '分片上传标识无效');
+  const session = CHUNK_SESSIONS.get(uploadId);
+  if (!session) {
+    // 最后一次分片已触发提交并清理会话：短时记忆内可直接取回同一文件
+    const completed = COMPLETED_UPLOADS.get(uploadId);
+    if (completed && completed.exp >= Date.now()
+      && String(completed.owner || '') === String(currentOwner() || '')) {
+      return ok(res, {
+        uploadId,
+        file: completed.file,
+        received: completed.total,
+        uploaded: completed.total,
+        total: completed.total,
+      }, '文件已上传');
+    }
+    return fail(res, 409, '上传会话已过期，请重新发送');
+  }
+  if (String(session.owner || '') !== String(currentOwner() || '')) return fail(res, 403, '无权继续该上传');
+  if (session.committing) {
+    return ok(res, {
+      uploadId,
+      file: session.committedFile,
+      received: session.total,
+      uploaded: session.written,
+      total: session.total,
+    }, '文件已上传');
+  }
+  if (!session.total || session.received < session.total) {
+    return res.status(409).json({
+      code: 409,
+      data: {
+        uploadId,
+        received: session.received,
+        uploaded: session.written,
+        total: session.total,
+        missing: missingRanges(session),
+      },
+      message: '分片尚未传完，请补传缺失区间',
+    });
+  }
+  return commitChunkSession(session, uploadId, res);
+});
 
 /** 流式上传文件：直接写入磁盘，最大 10GB，支持前端进度条（带 uploadId 时为分片模式） */
 router.post('/files/upload', (req, res) => {

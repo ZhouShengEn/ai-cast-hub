@@ -31,6 +31,7 @@ export const NAV_ITEMS = [
       { path: '/tools/timestamp', label: '时间戳转换', icon: '🕒', short: 'TIME' },
       { path: '/tools/text', label: '文本处理', icon: '📝', short: 'TEXT' },
       { path: '/tools/magnet', label: '磁力下载', icon: '🧲', short: 'MAG' },
+      { path: '/tools/proxy-download', label: '反向代理下载', icon: '⬇️', short: 'PROXY' },
     ],
   },
   { path: '/monitor', label: '服务监控', icon: '🖥️', short: 'MON', ico: 'monitor', monitor: true, adminOnly: true },

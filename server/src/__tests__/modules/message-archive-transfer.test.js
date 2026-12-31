@@ -191,4 +191,95 @@ describe('并发乱序分片上传', () => {
     const second = await httpRequest('POST', `${q.replace('total=8', 'total=9')}&offset=4`, { body: Buffer.alloc(4, 2), headers: auth });
     expect(second.status).toBe(409);
   });
+
+  it('乱序分片（远端先到、近端后到）不提前提交且 finalize 后内容完整无空洞', async () => {
+    const chunk = 4;
+    const count = 10;
+    const total = chunk * count;
+    const payload = Buffer.from(Array.from({ length: total }, (_, i) => (i * 17 + 3) % 256));
+    const uploadId = 'outoforder004';
+    const auth = { Authorization: 'Bearer valid-token', 'Content-Type': 'application/octet-stream' };
+    const baseQuery = `/api/v1/message-archive/files/upload?uploadId=${uploadId}&name=outoforder.bin&total=${total}`;
+    // 复现线上 access log 的乱序模式：0,12,8,4,20,16,28,24,36,32
+    const order = [0, 12, 8, 4, 20, 16, 28, 24, 36, 32];
+    const responses = [];
+    for (const offset of order) {
+      const res = await httpRequest('POST', `${baseQuery}&offset=${offset}`, {
+        body: payload.subarray(offset, offset + chunk), headers: auth,
+      });
+      expect(res.status).toBe(200);
+      // 未传满前绝不能提前提交，否则会产生空洞损坏文件
+      if (offset !== order[order.length - 1]) expect(res.json?.data?.file).toBeFalsy();
+      responses.push(res);
+    }
+    const finalized = await httpRequest('POST', `/api/v1/message-archive/files/upload/finalize?uploadId=${uploadId}`, {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    expect(finalized.status).toBe(200);
+    const file = finalized.json.data.file;
+    expect(file.size).toBe(total);
+    expect(fs.readFileSync(mockFiles.get(file.id).filePath)).toEqual(payload);
+  });
+
+  it('finalize 报告缺失区间并按缺口补传后提交', async () => {
+    const total = 24;
+    const payload = Buffer.from('ABCDEFGHIJKLMNOPQRSTUVWX');
+    const uploadId = 'missingranges005';
+    const auth = { Authorization: 'Bearer valid-token', 'Content-Type': 'application/octet-stream' };
+    const q = `/api/v1/message-archive/files/upload?uploadId=${uploadId}&name=missing.bin&total=${total}`;
+    // 仅发送中段两片，留出首尾与中间缺口
+    for (const offset of [8, 16]) {
+      const res = await httpRequest('POST', `${q}&offset=${offset}`, {
+        body: payload.subarray(offset, offset + 4), headers: auth,
+      });
+      expect(res.status).toBe(200);
+    }
+    const incomplete = await httpRequest('POST', `/api/v1/message-archive/files/upload/finalize?uploadId=${uploadId}`, {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    expect(incomplete.status).toBe(409);
+    expect(incomplete.json.data.missing).toEqual([[0, 8], [12, 16], [20, 24]]);
+    for (const [start, end] of incomplete.json.data.missing) {
+      const res = await httpRequest('POST', `${q}&offset=${start}`, {
+        body: payload.subarray(start, end), headers: auth,
+      });
+      expect(res.status).toBe(200);
+    }
+    const done = await httpRequest('POST', `/api/v1/message-archive/files/upload/finalize?uploadId=${uploadId}`, {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    expect(done.status).toBe(200);
+    expect(fs.readFileSync(mockFiles.get(done.json.data.file.id).filePath)).toEqual(payload);
+  });
+
+  it('最后一片已提交后 finalize 仍能取回同一文件，迟到分片不触发整份重传', async () => {
+    const total = 12;
+    const payload = Buffer.from('0123456789AB');
+    const uploadId = 'latefinalize006';
+    const auth = { Authorization: 'Bearer valid-token', 'Content-Type': 'application/octet-stream' };
+    const q = `/api/v1/message-archive/files/upload?uploadId=${uploadId}&name=late.bin&total=${total}`;
+    const last = await httpRequest('POST', `${q}&offset=8`, {
+      body: payload.subarray(8, 12), headers: auth,
+    });
+    expect(last.status).toBe(200);
+    expect(last.json?.data?.file).toBeFalsy();
+    for (const offset of [0, 4]) {
+      const res = await httpRequest('POST', `${q}&offset=${offset}`, {
+        body: payload.subarray(offset, offset + 4), headers: auth,
+      });
+      expect(res.status).toBe(200);
+    }
+    // 最后一片提交时刻已由某片响应携带 file；这里模拟响应丢失后再主动 finalize
+    const finalized = await httpRequest('POST', `/api/v1/message-archive/files/upload/finalize?uploadId=${uploadId}`, {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    expect(finalized.status).toBe(200);
+    expect(fs.readFileSync(mockFiles.get(finalized.json.data.file.id).filePath)).toEqual(payload);
+    // 已提交会话的迟到分片应返回同一文件，而不是 409 让前端整份重传
+    const late = await httpRequest('POST', `${q}&offset=0`, {
+      body: payload.subarray(0, 4), headers: auth,
+    });
+    expect(late.status).toBe(200);
+    expect(late.json.data.file.id).toBe(finalized.json.data.file.id);
+  });
 });
